@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-RC3 — layout-specific remapping
+
+- Native key reassignments can be global (unchanged default) or limited to the selected keyboard layout in both AHK families. Different layouts can use the same source with different destinations; overlapping remaps, chains and cycles remain blocked by the managed editor.
+- The active selection is local project state. Restart Main after changing the selected layout to apply the remaps. This is not physical-device detection or automatic synchronization.
+- The Map projects the selected layout’s active remaps; their scope is visible in the editor and details. Existing global remaps remain compatible. Remove a layout’s scoped remaps before deleting the layout.
+- The Layers button is accessible from both Keyboard and Mouse tabs.
+
 ## 1.0.0-RC2 — hotstrings terminology and activation
 
 - Renamed the former Snippets feature to **Hotstrings** across the interface and documentation, including the Load AHK destination and all 11 UI languages.

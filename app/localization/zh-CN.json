@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "无法编码 AHK 代码。",
   "ui.snippets.invalid_destination": "热字符串文件名或目标位置无效。",
   "ui.snippets.new_file": "新建文件",
-  "ui.snippets.new_file_hint": "保存时将创建文件并将其包含到 Main 中。"
+  "ui.snippets.new_file_hint": "保存时将创建文件并将其包含到 Main 中。",
+  "ui.native_remap.layout_only": "仅限所选键盘",
+  "ui.native_remap.scope_restart": "如果 Map 管理的 Main 正在运行且已启用自动重启，则更换键盘后 Main 将自动重启。否则，如 Main 正在运行，请手动重启。",
+  "ui.native_remap.scope_select": "请明确选择键盘以使用此选项。",
+  "ui.native_remap.scope_conflict": "与其他布局中的重映射冲突。",
+  "ui.native_remap.scope_blocked": "此按键已用于另一个键盘布局的条件重映射。请将重映射限制在所选键盘，以避免冲突。",
+  "ui.native_remap.delete_referenced": "删除此键盘前，请先移除该布局专属的重映射。",
+  "ui.layout_delete.stale": "布局或当前选择已更改或不可用。请重新打开 Map 后重试。",
+  "ui.layout_delete.busy": "已有操作正在进行。",
+  "ui.layout_delete.failed": "无法删除布局。",
+  "ui.layout_delete.done": "布局已删除。",
+  "ui.native_remap.title": "重新映射按键"
 }

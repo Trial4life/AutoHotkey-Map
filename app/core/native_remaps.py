@@ -14,6 +14,7 @@ from core.v2_output_identity import SCAN_CODES, LEGACY_HOTKEY_VK
 from pathlib import Path
 import unicodedata
 from itertools import permutations
+from core.v1_active_devices import ID, ACTIVE_REL, _previous_state
 
 SOURCE='AHK/Features/MapNativeRemaps.ahk'
 MAIN='AHK/Main.ahk'
@@ -157,28 +158,77 @@ def target_label(target,data,keyboard):
         return (data.get('input_profile') or {}).get('keys',{}).get(phys,{}).get('base') or target
     return target
 
+def scope(a):
+    return a.get('keyboard_id','').casefold()
+
+def overlaps(a,b):
+    return not scope(a) or not scope(b) or scope(a)==scope(b)
+
+def effective(a,selected):
+    return not scope(a) or scope(a)==selected.casefold()
+
+def _layout_condition(family):
+    # One selection per Main session, so both Down and Up see the same scope.
+    # v1 static initialization occurs before auto-execute; v2 static is lazy.
+    if family=='v1':
+        return ('AHKMapNativeRemapKeyboard() {\n'
+                '    static selected := AHKMapNativeRemapReadKeyboard()\n'
+                '    return selected\n}\n'
+                'AHKMapNativeRemapReadKeyboard() {\n'
+                r'    IniRead, selected, %A_ScriptDir%\..\Hardware\[Local]\active.ini, Devices, keyboard, %A_Space%'+'\n'
+                '    StringLower, selected, selected\n    return Trim(selected)\n}\n')
+    return ('AHKMapNativeRemapKeyboard() {\n'
+            r'    static selected := AHKMapNativeRemapReadKeyboard()'+'\n'
+            '    return selected\n}\n'
+            'AHKMapNativeRemapReadKeyboard() {\n'
+            r'    try return StrLower(Trim(IniRead(A_ScriptDir "\..\Hardware\[Local]\active.ini", "Devices", "keyboard", "")))'+'\n'
+            '    catch\n        return ""\n}\n')
+
 def render(records,family, *, legacy_fkeys=False):
     if family not in ('v1','v2') or len(records)>128:raise TransactionError('Invalid native remap family or size')
-    sources=set();targets=set();lines=[HEADER, '#If\n' if family=='v1' else '#HotIf\n', '#InputLevel 1\n']
-    for a in sorted(records,key=lambda a:(a['physical'].casefold(),a['source'].casefold())):
+    directive='#If' if family=='v1' else '#HotIf'
+    lines=[HEADER,directive+'\n','#InputLevel 1\n']
+    for a in records:
         phys,src,target=(a[k] for k in ('physical','source','target'))
-        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or not valid_source(src) or not valid_target(target) or equivalent(src)&sources:
+        keyboard_id=a.get('keyboard_id','')
+        if set(a)-{'physical','source','target','keyboard_id'} or not isinstance(keyboard_id,str) or (keyboard_id and not ID.fullmatch(keyboard_id)) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or not valid_source(src) or not valid_target(target):
             raise TransactionError('Invalid native remap identity')
-        sources.update(equivalent(src));targets.update(equivalent(target))
-        lines.append(f'; @AHKMAP-NATIVE-REMAP: {phys} {src} {target}\n')
+        if equivalent(src)&equivalent(target):raise TransactionError('Native remap chains or cycles are not supported')
+    for i,a in enumerate(records):
+        for b in records[i+1:]:
+            if not overlaps(a,b):continue
+            if equivalent(a['source'])&equivalent(b['source']):raise TransactionError('Native remap sources overlap in a keyboard layout')
+            if equivalent(a['source'])&equivalent(b['target']) or equivalent(b['source'])&equivalent(a['target']):
+                raise TransactionError('Native remap chains or cycles are not supported')
+    if any(scope(a) for a in records):lines.append(_layout_condition(family))
+    last=''
+    for a in sorted(records,key=lambda a:(scope(a),a['physical'].casefold(),a['source'].casefold())):
+        phys,src,target=(a[k] for k in ('physical','source','target'))
+        ident=a.get('keyboard_id','')
+        if ident!=last:
+            lines.append(directive+(f' ("layout:" . AHKMapNativeRemapKeyboard()) = "layout:{ident.casefold()}"' if ident else '')+'\n');last=ident
+        lines.append(f'; @AHKMAP-NATIVE-REMAP: {phys} {src} {target}'+(f' {ident}' if ident else '')+'\n')
         lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys))
-    if sources&targets:raise TransactionError('Native remap chains or cycles are not supported')
+    if last:lines.append(directive+'\n')
     text=''.join(lines+['#InputLevel 0\n']);return text.encode('ascii' if text.isascii() else 'utf-8-sig')
 
 def parse(blob,family):
     text=blob.decode('utf-8-sig')
-    records=[dict(zip(('physical','source','target'),m.groups())) for m in re.finditer(r'(?m)^; @AHKMAP-NATIVE-REMAP: ([A-Za-z0-9_.-]{1,80}) (\S+) (\S+)\n',text)]
-    # Accept both complete canonical generations, never arbitrary manual code.
-    # Read-only operations do not upgrade old files. The next explicit remap
-    # write uses the current grammar through the existing validated transaction.
+    records=[]
+    for m in re.finditer(r'(?m)^; @AHKMAP-NATIVE-REMAP: ([A-Za-z0-9_.-]{1,80}) (\S+) (\S+)(?: ([A-Za-z0-9][A-Za-z0-9._-]{0,79}))?\n',text):
+        a=dict(zip(('physical','source','target'),m.groups()[:3]))
+        if m.group(4):a['keyboard_id']=m.group(4)
+        records.append(a)
     if render(records,family)!=blob and render(records,family,legacy_fkeys=True)!=blob:
         raise TransactionError('MapNativeRemaps contains manual or unsupported code')
     return records
+
+def guard_layout_delete(pid,family,layout_id):
+    # Keep scoped rules manageable: remove them in that layout before deletion.
+    root,main,blob,rows=inspect(pid,family)
+    if any(scope(a)==layout_id.casefold() for a in rows):
+        raise TransactionError('Remove layout-specific remaps before deleting this keyboard layout')
+    return sha256(blob) if blob is not None else None
 
 def inspect(pid,family):
     root=_root_for_id(pid);main=_path(root,MAIN).read_bytes();path=_path(root,SOURCE)
@@ -250,7 +300,13 @@ def projection(pid,data):
         # including disconnected files, not only the currently selected scope.
         with _builder_contract() as parser:headers,_=v1_headers(root,parser,exclude=(SOURCE,))
         keys=(data.get('keyboard_layout') or {}).get('keys',[])
-        all_aliases=legacy+rows
+        active_path=_path(root,ACTIVE_REL)
+        selected=_previous_state(active_path.read_bytes() if active_path.is_file() else None)['keyboard']
+        layout_id=str(data.get('active_devices',{}).get('keyboard',''))
+        scope_ready=bool(selected and selected.casefold()==layout_id.casefold() and ID.fullmatch(layout_id))
+        applicable=[a for a in rows if effective(a,selected)]
+        inactive=[a for a in rows if a not in applicable]
+        all_aliases=legacy+applicable
         profile=data.get('input_profile') or {};native_keys=profile.get('keys') or {}
         active=data.get('keyboard_layout') or {}
         keyboard=target_keyboard(data)
@@ -275,7 +331,7 @@ def projection(pid,data):
                 return source.casefold() in key_tokens(item,native_base(item,active,profile))
             return bool(identity and equivalent(identity)&equivalent(source))
         mapped={};ambiguous=set()
-        for a in rows:
+        for a in applicable:
             candidates=[k for k in keys if matches_source(k,a['source'])]
             if len(candidates)==1:
                 phys=candidates[0]['physical_id']
@@ -338,19 +394,28 @@ def projection(pid,data):
                         for t in choices if t not in targets}
         targets.extend(k for k,v in GENERIC_TARGETS.items() if v in targets)
         targets=list(dict.fromkeys([*targets,*compound_choices(targets)]))
-        for info in eligible.values():info['targets']=[t for t in targets if not identities(t)&identities(info['source'])]
+        inactive_sources=set().union(*(identities(a['source']) for a in inactive))
+        inactive_targets=set().union(*(identities(a['target']) for a in inactive))
+        for info in eligible.values():
+            info['targets']=[t for t in targets if not identities(t)&identities(info['source'])]
+            info['global_can_set']=info['can_set'] and not bool(identities(info['source'])&(inactive_sources|inactive_targets))
+            info['global_targets']=[t for t in info['targets'] if not identities(t)&inactive_sources] if info['global_can_set'] else []
+            info['scoped_can_set']=info['can_set'] and scope_ready
+            info['scoped_targets']=info['targets'] if info['scoped_can_set'] else []
         active_rows=[]
         for phys,a in mapped.items():
             if phys in legacy_phys:continue
             item=next(k for k in keys if k.get('physical_id')==phys)
             active_rows.append({**a,'physical':phys,'source':str(item.get('input','')),'target':target_label(a['target'],data,keyboard),'native_target':a['target'],'display_source':native_base(item,active,profile) or str(item.get('input',''))})
-        return {'writable':True,'rows':rows,'active_rows':active_rows,'ambiguous_physical':sorted(ambiguous),'eligible':eligible,'source_reasons':source_reasons,'targets':targets,'target_reasons':target_reasons,'target_keyboard':keyboard,'legacy_physical':list(legacy_phys),'main_hash':sha256(main),'source_hash':sha256(blob) if blob is not None else None}
+        return {'writable':True,'scope_ready':scope_ready,'rows':rows,'active_rows':active_rows,'ambiguous_physical':sorted(ambiguous),'eligible':eligible,'source_reasons':source_reasons,'targets':targets,'target_reasons':target_reasons,'target_keyboard':keyboard,'legacy_physical':list(legacy_phys),'main_hash':sha256(main),'source_hash':sha256(blob) if blob is not None else None}
     except (OSError,ValueError,TypeError,KeyError,TransactionError):
         return empty
 
 def write(pid,request,interpreter=None):
     from core.project_analysis import render_project_preview
-    if set(request)!={'physical_id','target','main_hash','source_hash','keyboard_id','keyboard_layout_hash'}:raise TransactionError('Invalid native remap request')
+    if set(request) not in ({'physical_id','target','main_hash','source_hash','keyboard_id','keyboard_layout_hash'},{'physical_id','target','main_hash','source_hash','keyboard_id','keyboard_layout_hash','layout_only'}):raise TransactionError('Invalid native remap request')
+    layout_only=request.get('layout_only',False)
+    if type(layout_only) is not bool:raise TransactionError('Invalid remap scope')
     root=_root_for_id(pid)
     def pins():
         return {p.relative_to(root).as_posix():sha256(_path(root,p.relative_to(root).as_posix()).read_bytes()) for p in (root/'AHK').rglob('*.ahk') if not p.relative_to(root).as_posix().casefold().startswith('ahk/_runtime/')}
@@ -363,10 +428,15 @@ def write(pid,request,interpreter=None):
     if request['keyboard_id']!=data.get('active_devices',{}).get('keyboard'):raise TransactionError('Active keyboard changed')
     phys=request['physical_id'];target=request['target']
     if not isinstance(phys,str) or not isinstance(target,str):raise TransactionError('Invalid native remap request')
-    eligible=state['eligible'].get(phys);prior=next((a for a in rows if eligible and a['source']==eligible.get('owner_source')),None)
-    if not eligible or (target and (not eligible['can_set'] or target not in eligible['targets'])) or (not target and not prior):raise TransactionError('Native remap source or target unavailable')
+    eligible=state['eligible'].get(phys)
+    prior=next((a for a in rows if eligible and a['source']==eligible.get('owner_source') and effective(a,request['keyboard_id'])),None)
+    mode='scoped' if layout_only else 'global'
+    if not eligible or (target and (not eligible[mode+'_can_set'] or target not in eligible[mode+'_targets'])) or (not target and not prior):raise TransactionError('Native remap source or target unavailable for this layout scope')
     new=[a for a in rows if a is not prior]
-    if target:new.append({'physical':prior['physical'] if prior else phys,'source':eligible['source'],'target':target})
+    if target:
+        record={'physical':prior['physical'] if prior else phys,'source':eligible['source'],'target':target}
+        if layout_only:record['keyboard_id']=request['keyboard_id']
+        new.append(record)
     result=render(new,family)
     if result==blob:return {'hashes':{SOURCE:sha256(blob)},'updated':[]}
     changes={SOURCE:result};expected={SOURCE:state['source_hash']}
@@ -508,7 +578,10 @@ function toggleModifierKey(item,inputValue=''){""")
         'showAliasRoute&&(normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))?route')
     one("  let html=`<div class=\"detailHeader\"><div class=\"detailKeycaps\">${caps}</div>`;", """  const combinedRoute=nativeCompoundParts(detailAliasRoute?.native_target).length&&modifierView&&modifierIsSelected(detailAliasRoute.native_target);
   const compoundCaps=combinedRoute?[route,...modifierTokens.filter(token=>!nativeCompoundParts(detailAliasRoute.native_target).some(part=>token===part||modifierFamily(part)===token)).map(detailKeycap)].join(plus):caps;
-  let html=`<div class="detailHeader"><div class="detailKeycaps">${compoundCaps}</div>`;""")
+  const scopedId=detailAliasRoute?.keyboard_id;
+  const scopedName=DATA.device_catalog?.keyboards?.find(k=>k.id===scopedId)?.name||scopedId;
+  const scopeDetail=scopedId?`<div class="detailRemapScope"><span>${esc(t('ui.native_remap.layout_only'))}: ${esc(scopedName)}</span><code>${esc(scopedId)}</code></div>`:'';
+  let html=`<div class="detailHeader"><div class="detailKeycaps">${compoundCaps}${scopeDetail}</div>`;""")
     # A compound replica's route is shown only once in modifier detail.
     one('detailKeycap(detailAliasRoute.target)', "(nativeCompoundParts(detailAliasRoute.native_target).length?nativeCompoundParts(detailAliasRoute.native_target).map(detailKeycap).join(plus):detailKeycap(detailAliasRoute.target))")
     one("  const showAliasRoute=Boolean(detailAliasRoute&&(!modifierView||modifierTokens.some(token=>normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))));", "  const showAliasRoute=Boolean(detailAliasRoute&&(!modifierView||(nativeCompoundParts(aliasToken).length&&modifierIsSelected(aliasToken))||modifierTokens.some(token=>normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))));")
@@ -552,12 +625,12 @@ function toggleModifierKey(item,inputValue=''){""")
     # Scoped modal, not an edit of the layer picker or existing legacy flow.
     markup=r'''<div class="modalBackdrop" id="nativeRemapPickerModal" aria-hidden="true"><div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="nativeRemapPickerTitle"><div class="modalHead"><h2 id="nativeRemapPickerTitle" data-i18n="ui.native_remap.choose_destination">Seleziona destinazione dalla tastiera</h2><button class="modalClose" id="nativeRemapPickerClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div><div class="newLayerLegend"><span><i></i><span data-i18n="ui.static.d7f701bdca">Disponibile</span></span><span><i class="selected"></i><span data-i18n="ui.static.1f90756000">Selezionato</span></span><span><i class="incompatible"></i><span data-i18n="ui.reviewed.incompatible">Non compatibile</span></span><span><i class="nativeRemapNeutral"></i><span data-i18n="ui.native_remap.source_key">Tasto sorgente</span></span></div><div class="newLayerKeyScroll"><svg id="nativeRemapKeyboard" xmlns="http://www.w3.org/2000/svg" role="group"></svg></div><div id="nativeRemapCompoundRow"><label class="inlineCheck" data-i18n-title="ui.native_remap.combination_hint"><input type="checkbox" id="nativeRemapMulti" data-i18n-title="ui.native_remap.combination_hint"> <span data-i18n="ui.native_remap.combination">Combinazione di tasti</span></label><div class="visualLayerRoute" id="nativeRemapPickerRoute" aria-live="polite"></div></div><div class="modalActions"><button class="secondaryButton" id="nativeRemapPickerCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="actionButton" id="nativeRemapPickerConfirm" type="button" data-i18n="ui.confirm" disabled>Conferma</button></div></div></div>'''
     one('<div class="modalBackdrop" id="virtualInputModal"',markup+'<div class="modalBackdrop" id="virtualInputModal"')
-    controls=r'''<div id="nativeRemapControls" hidden><div class="modalField"><label for="nativeRemapFKeys" data-i18n="ui.native_remap.function_keys">Tasti funzione F13–F24</label><select id="nativeRemapFKeys"></select></div><div class="modalField"><label id="nativeRemapPickCaption" data-i18n="ui.native_remap.choose_destination">Seleziona destinazione dalla tastiera</label><div class="visualLayerInputPicker"><button class="secondaryButton" id="nativeRemapPick" type="button" data-i18n-title="ui.reviewed.choose_keyboard" data-i18n-aria="ui.reviewed.choose_keyboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg></button><span id="nativeRemapTargetLabel"></span></div></div><div class="visualLayerLabel" data-i18n="ui.reviewed.result">Configurazione risultante</div><div class="visualLayerRoute" id="nativeRemapRoute" aria-live="polite"></div></div>'''
+    controls=r'''<div id="nativeRemapControls" hidden><div class="modalField"><label for="nativeRemapFKeys" data-i18n="ui.native_remap.function_keys">Tasti funzione F13–F24</label><span id="nativeRemapFKeysTip" class="nativeRemapControlTip"><select id="nativeRemapFKeys"></select></span></div><div class="modalField"><label id="nativeRemapPickCaption" data-i18n="ui.native_remap.choose_destination">Seleziona destinazione dalla tastiera</label><div class="visualLayerInputPicker"><span id="nativeRemapPickTip" class="nativeRemapControlTip"><button class="secondaryButton" id="nativeRemapPick" type="button" data-i18n-title="ui.reviewed.choose_keyboard" data-i18n-aria="ui.reviewed.choose_keyboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg></button></span><span id="nativeRemapTargetLabel"></span></div></div><div class="modalField nativeRemapScope"><label class="settingsCheck" for="nativeRemapLayoutOnly" data-i18n-title="ui.native_remap.scope_restart"><input type="checkbox" id="nativeRemapLayoutOnly" data-i18n-title="ui.native_remap.scope_restart"><span data-i18n="ui.native_remap.layout_only">Limita alla tastiera selezionata</span></label><div id="nativeRemapScopeDevice" hidden><span id="nativeRemapScopeName" data-i18n-title="ui.native_remap.scope_restart"></span><code id="nativeRemapScopeId" data-i18n-title="ui.native_remap.scope_restart"></code></div><div id="nativeRemapScopeConflict" class="nativeRemapScopeHint" hidden data-i18n="ui.native_remap.scope_conflict">Conflitto tra layout.</div><div id="nativeRemapScopeUnavailable" class="nativeRemapScopeHint" hidden data-i18n="ui.native_remap.scope_select">Seleziona esplicitamente una tastiera per usare questa opzione.</div></div><div class="visualLayerLabel" data-i18n="ui.reviewed.result">Configurazione risultante</div><div class="visualLayerRoute" id="nativeRemapRoute" aria-live="polite"></div></div>'''
     one('<select id="virtualInputTarget"></select></div>','<select id="virtualInputTarget"></select></div>'+controls)
     one('function openVirtualInputModal(item){','function openVirtualInputModal(item){\n  nativeRemapControls(false);')
     css='\n'.join(line.replace('#visualLayerCreateModal','#virtualInputModal #nativeRemapControls').replace('#visualLayerSourceLabel','#nativeRemapTargetLabel').replace('#visualLayerPickerModal','#nativeRemapPickerModal') for line in source.splitlines() if line.startswith(('#visualLayerCreateModal .visualLayer','#visualLayerCreateModal #visualLayerSourceLabel','#visualLayerPickerModal .newLayer')) )
     css+='\n'+'\n'.join(line.replace('#visualLayerCreateModal','#nativeRemapPickerModal') for line in source.splitlines() if line.startswith(('#visualLayerCreateModal .visualLayerRoute','#visualLayerCreateModal .visualLayerChip')))
-    source=source.replace('</style>',css+'\n'+'''#nativeRemapKeyboard{display:block;width:100%;min-width:800px;height:auto}#nativeRemapPickerModal .modalActions{margin-top:14px}#nativeRemapPickerModal .newLayerLegend i.nativeRemapNeutral{background:#1c2935;border-color:#425467}#nativeRemapPickerModal .newLayerKey.neutral .shape{fill:#1c2935;stroke:#425467;stroke-width:1.1;stroke-dasharray:none} #nativeRemapPickerModal .modalBox{width:min(1010px,100%);max-height:94vh;overflow:auto}body:has(#nativeRemapPickerModal.on){overflow:hidden}#nativeRemapPickerModal .newLayerKeyScroll{overscroll-behavior:contain}#nativeRemapCompoundRow{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}#nativeRemapCompoundRow[hidden]{display:none}#detail .detailRemapRoute{flex-wrap:wrap;max-width:100%}#nativeRemapFKeys{width:230px;max-width:100%}#nativeRemapControls[hidden],#virtualInputTarget[hidden]{display:none!important}</style>''',1)
+    source=source.replace('</style>',css+'\n'+'''#nativeRemapKeyboard{display:block;width:100%;min-width:800px;height:auto}#nativeRemapPickerModal .modalActions{margin-top:14px}#nativeRemapPickerModal .newLayerLegend i.nativeRemapNeutral{background:#1c2935;border-color:#425467}#nativeRemapPickerModal .newLayerKey.neutral .shape{fill:#1c2935;stroke:#425467;stroke-width:1.1;stroke-dasharray:none} #nativeRemapPickerModal .modalBox{width:min(1010px,100%);max-height:94vh;overflow:auto}body:has(#nativeRemapPickerModal.on){overflow:hidden}#nativeRemapPickerModal .newLayerKeyScroll{overscroll-behavior:contain}#nativeRemapCompoundRow{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}#nativeRemapCompoundRow[hidden]{display:none}#detail .detailRemapRoute{flex-wrap:wrap;max-width:100%}#detail .detailRemapScope{display:grid;gap:3px;flex-basis:100%;font-size:12px;color:#cbd8e6}#detail .detailRemapScope code{font-family:var(--code-font,monospace);font-size:11px;color:#91a3b7;overflow-wrap:anywhere}#nativeRemapFKeys{width:230px;max-width:100%}#nativeRemapControls .nativeRemapControlTip{display:inline-flex;align-self:flex-start;max-width:100%;min-width:0}#nativeRemapControls .nativeRemapControlTip.is-disabled{cursor:not-allowed}#nativeRemapControls .nativeRemapControlTip.is-disabled> :disabled{pointer-events:none}#nativeRemapFKeys:disabled{opacity:.45;cursor:not-allowed}#nativeRemapControls .nativeRemapScope{margin:6px 0 24px}#nativeRemapControls #nativeRemapScopeDevice{padding-left:24px;display:grid;gap:3px;font-size:12px;color:#cbd8e6}#nativeRemapScopeDevice[hidden],#nativeRemapScopeUnavailable[hidden],#nativeRemapScopeConflict[hidden]{display:none!important}#nativeRemapScopeId{font-family:var(--code-font,monospace);font-size:11px;color:#91a3b7;overflow-wrap:anywhere}.nativeRemapScopeHint{font-size:11px;color:#91a3b7;line-height:1.4}#nativeRemapControls[hidden],#virtualInputTarget[hidden]{display:none!important}</style>''',1)
     js=r'''<script>
 let nativeRemapPending=null,nativeRemapTimer=null;
 
@@ -568,7 +641,7 @@ function nativeRemapControls(on){
   document.getElementById('nativeRemapControls').hidden=!on;
   const notice=document.querySelector('#virtualInputModal .virtualInputNotice span[data-i18n]');
   if(notice){notice.dataset.i18n=on?'ui.native_remap.warning':'ui.virtual_input.full_warning';notice.textContent=t(notice.dataset.i18n);}
-  document.getElementById('virtualInputTitle').textContent=on?t('ui.virtual_input.reassign').replace(/[… .]+$/,''):t('ui.virtual_ahk_input');
+  const title=document.getElementById('virtualInputTitle');title.dataset.i18n=on?'ui.native_remap.title':'ui.virtual_ahk_input';title.textContent=t(title.dataset.i18n);
 }
 function nativeRemapLabel(target){
   if(typeof target!=='string')return '';
@@ -583,10 +656,38 @@ function nativeRemapLayer(target){
   const b=(DATA.keymap_editor?.custom_bindings||[]).find(b=>normKey(b.trigger)===normKey(logical));
   return b?((DATA.keymap_editor?.named_layers||[]).find(n=>n.map===b.map)?.name||layerOptionLabel(b.map)):'';
 }
+function nativeRemapInfo(){
+  const info=DATA.native_remap_state?.eligible?.[virtualInputItem?.physical_id];if(!info)return null;
+  const mode=document.getElementById('nativeRemapLayoutOnly').checked?'scoped':'global';
+  return {...info,can_set:info[mode+'_can_set'],targets:info[mode+'_targets']||[]};
+}
+function nativeRemapScopeRefresh(){
+  const info=nativeRemapInfo(),state=DATA.native_remap_state,flag=document.getElementById('nativeRemapLayoutOnly');
+  document.getElementById('nativeRemapScopeDevice').hidden=!flag.checked;
+  const scopeConflict=!flag.checked&&Boolean(state.eligible?.[virtualInputItem?.physical_id]?.can_set)&&!info?.can_set;
+  document.getElementById('nativeRemapScopeConflict').hidden=!scopeConflict;
+  const select=document.getElementById('virtualInputTarget');
+  for(const opt of select.options)if(opt.value)opt.disabled=!info?.targets.includes(opt.value);
+  const fkeys=document.getElementById('nativeRemapFKeys');
+  fkeys.replaceChildren(new Option(t('ui.reviewed.choose_key'),''));
+  for(let i=13;i<=24;i++){const key='F'+i,name=nativeRemapLayer(key),disabled=!info?.targets.includes(key),reason=disabled?nativeRemapReason(key,info):'',opt=new Option([key,name?t('ui.layer')+' '+name:'',reason].filter(Boolean).join(' · '),key);opt.disabled=disabled;if(reason)opt.title=reason;fkeys.add(opt);}
+  const blocked=!info?.can_set;
+  for(const [control,wrapper] of [[fkeys,document.getElementById('nativeRemapFKeysTip')],[document.getElementById('nativeRemapPick'),document.getElementById('nativeRemapPickTip')]]){
+    control.disabled=blocked;wrapper.classList.toggle('is-disabled',blocked);
+    if(blocked){
+      const key=scopeConflict?'ui.native_remap.scope_blocked':'ui.reviewed.incompatible';
+      wrapper.dataset.i18nTitle=key;wrapper.title=t(key);wrapper.dataset.i18nAria=key;wrapper.setAttribute('aria-label',t(key));wrapper.tabIndex=0;
+    }else{
+      delete wrapper.dataset.i18nTitle;delete wrapper.dataset.i18nAria;wrapper.removeAttribute('title');wrapper.removeAttribute('aria-label');wrapper.removeAttribute('tabindex');
+    }
+  }
+  document.getElementById('virtualInputAcknowledged').disabled=!info?.can_set;
+  nativeRemapUpdate();
+}
 function nativeRemapUpdate(){
   const target=document.getElementById('virtualInputTarget').value,label=nativeRemapLabel(target),name=nativeRemapLayer(target);
   document.getElementById('nativeRemapTargetLabel').textContent=target?[label,name?t('ui.layer')+' '+name:''].filter(Boolean).join(' · '):'';
-  const info=DATA.native_remap_state?.eligible?.[virtualInputItem?.physical_id];
+  const info=nativeRemapInfo();
   document.getElementById('virtualInputSave').disabled=virtualInputBusy||!info?.can_set||!info.targets.includes(target)||!document.getElementById('virtualInputAcknowledged').checked;
   const route=document.getElementById('nativeRemapRoute');route.replaceChildren();
   document.getElementById('nativeRemapFKeys').value=/^F(?:1[3-9]|2[0-4])$/.test(target)?target:'';
@@ -599,7 +700,7 @@ function nativeRemapPickerClose(){
 let nativePickerDraft=[],nativePickerMulti=false;
 function nativePickerTarget(parts){return parts.join('+');}
 function nativeRemapPickerOpen(){
-  const state=DATA.native_remap_state,info=state.eligible?.[virtualInputItem?.physical_id];if(!info?.can_set||virtualInputBusy)return;
+  const state=DATA.native_remap_state,info=nativeRemapInfo();if(!info?.can_set||virtualInputBusy)return;
   const selected=document.getElementById('virtualInputTarget').value;
   nativePickerDraft=selected==='Shift+AltGr'?['Shift','AltGr']:nativeCompoundParts(selected).length?selected.split('+'):selected?[selected]:[];
   nativePickerMulti=nativePickerDraft.length>1;
@@ -614,11 +715,11 @@ function nativeRemapPickerOpen(){
 function nativeRemapReason(target,info){
   const state=DATA.native_remap_state;
   if(state.target_reasons?.[target]==='remapped')return t('ui.native_remap.already_remapped');
-  if(state.targets.includes(target)&&!info?.targets.includes(target))return t('ui.native_remap.source_key');
+  if(state.targets.includes(target)&&!info?.targets.includes(target))return t(state.eligible?.[virtualInputItem?.physical_id]?.targets.includes(target)?'ui.native_remap.scope_conflict':'ui.native_remap.source_key');
   return t('ui.reviewed.incompatible');
 }
 function nativeRemapPickerRender(){
-  const state=DATA.native_remap_state,info=state.eligible?.[virtualInputItem?.physical_id],kb=state.target_keyboard,geo=kb.geometry,u=geo.unit_px,gap=geo.key_gap_px;
+  const state=DATA.native_remap_state,info=nativeRemapInfo(),kb=state.target_keyboard,geo=kb.geometry,u=geo.unit_px,gap=geo.key_gap_px;
   const svg=document.getElementById('nativeRemapKeyboard');svg.replaceChildren();svg.setAttribute('viewBox',geo.view_box.join(' '));
   const allowed=target=>info.targets.includes(target);
   // Same family cycle as the main keyboard, retaining the order slot when
@@ -666,31 +767,34 @@ function nativeRemapOpen(item,previous){
   const old=previous?.native_target||previous?.target||'';
   if(old&&!state.targets.includes(old))select.add(new Option(old,old));
   select.value=old;select.disabled=!info?.can_set;
-  const fkeys=document.getElementById('nativeRemapFKeys');fkeys.replaceChildren(new Option(t('ui.reviewed.choose_key'),''));
-  for(let i=13;i<=24;i++){const key='F'+i,name=nativeRemapLayer(key),disabled=!info?.targets.includes(key),reason=disabled?nativeRemapReason(key,info):'',opt=new Option([key,name?t('ui.layer')+' '+name:'',reason].filter(Boolean).join(' · '),key);opt.disabled=disabled;if(reason)opt.title=reason;fkeys.add(opt);}
-  fkeys.disabled=!info?.can_set;
-  nativeRemapControls(true);nativeRemapUpdate();
-  document.getElementById('nativeRemapPick').disabled=!info?.can_set;
-  document.getElementById('virtualInputAcknowledged').disabled=!info?.can_set;
+  const flag=document.getElementById('nativeRemapLayoutOnly');
+  flag.checked=Boolean(previous?.keyboard_id);flag.disabled=!state.scope_ready||!info?.can_set;
+  document.getElementById('nativeRemapScopeUnavailable').hidden=!!state.scope_ready;
+  const id=DATA.active_devices.keyboard;
+  const device=DATA.device_catalog?.keyboards?.find(k=>k.id===id);
+  document.getElementById('nativeRemapScopeName').textContent=device?.name||id;
+  document.getElementById('nativeRemapScopeId').textContent=id;
+  nativeRemapControls(true);nativeRemapScopeRefresh();
   document.getElementById('virtualInputRemove').hidden=!previous;
   document.getElementById('virtualInputRemove').disabled=false;
   setBackendMessage('virtualInputStatus','');
 }
 function nativeRemapRequest(remove){
   if(nativeRemapPending||virtualInputBusy)return;
-  const state=DATA.native_remap_state,item=virtualInputItem,info=state.eligible?.[item?.physical_id],target=remove?'':document.getElementById('virtualInputTarget').value;
+  const state=DATA.native_remap_state,item=virtualInputItem,info=nativeRemapInfo(),target=remove?'':document.getElementById('virtualInputTarget').value;
   if(!info||(!remove&&(!info.can_set||!info.targets.includes(target))))return;
   if(!remove&&!document.getElementById('virtualInputAcknowledged').checked){setBackendMessage('virtualInputStatus',t('ui.layer.c42_ack'),'error');return;}
   const commit=()=>{
     const request_id=createActionRequestId();nativeRemapPending=request_id;virtualInputBusy=true;
-    for(const id of ['virtualInputSave','virtualInputRemove','virtualInputTarget','virtualInputAcknowledged','virtualInputClose','virtualInputCancel','nativeRemapPick','nativeRemapFKeys'])document.getElementById(id).disabled=true;
+    for(const id of ['virtualInputSave','virtualInputRemove','virtualInputTarget','virtualInputAcknowledged','virtualInputClose','virtualInputCancel','nativeRemapPick','nativeRemapFKeys','nativeRemapLayoutOnly'])document.getElementById(id).disabled=true;
     setBackendMessage('virtualInputStatus',t('ui.layer.c42_saving'));
-    parent.postMessage({app:'AutoHotkeyMap',action:'native-remap-write',params:{request_id,physical_id:item.physical_id,target,main_hash:state.main_hash,source_hash:state.source_hash,keyboard_id:DATA.active_devices.keyboard,keyboard_layout_hash:DATA.keymap_editor.keyboard_layout_hash}},'*');
+    parent.postMessage({app:'AutoHotkeyMap',action:'native-remap-write',params:{request_id,physical_id:item.physical_id,target,main_hash:state.main_hash,source_hash:state.source_hash,keyboard_id:DATA.active_devices.keyboard,keyboard_layout_hash:DATA.keymap_editor.keyboard_layout_hash,layout_only:document.getElementById('nativeRemapLayoutOnly').checked}},'*');
     nativeRemapTimer=setTimeout(()=>{nativeRemapPending=null;virtualInputBusy=false;for(const id of ['virtualInputClose','virtualInputCancel'])document.getElementById(id).disabled=false;setBackendMessage('virtualInputStatus',t('ui.layer.c42_timeout'),'error');},90000);
   };
   // Saving and restoring use the same guarded direct request.
   commit();
 }
+document.getElementById('nativeRemapLayoutOnly').addEventListener('change',nativeRemapScopeRefresh);
 document.getElementById('virtualInputAcknowledged').addEventListener('change',()=>{if(nativeRemapItem(virtualInputItem)&&!virtualInputBusy)nativeRemapUpdate();});
 document.getElementById('nativeRemapFKeys').addEventListener('change',e=>{document.getElementById('virtualInputTarget').value=e.target.value;nativeRemapUpdate();});
 document.getElementById('nativeRemapPick').addEventListener('click',nativeRemapPickerOpen);

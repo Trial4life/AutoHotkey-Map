@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "AHK-Code konnte nicht kodiert werden.",
   "ui.snippets.invalid_destination": "Ungültiger Hotstring-Dateiname oder Zielort.",
   "ui.snippets.new_file": "Neue Datei",
-  "ui.snippets.new_file_hint": "Die Datei wird beim Speichern erstellt und in Main eingebunden."
+  "ui.snippets.new_file_hint": "Die Datei wird beim Speichern erstellt und in Main eingebunden.",
+  "ui.native_remap.layout_only": "Auf das ausgewählte Tastaturlayout beschränken",
+  "ui.native_remap.scope_restart": "Ein von der Map verwaltetes, laufendes Main wird nach einem Tastaturlayoutwechsel neu gestartet, wenn der automatische Neustart aktiviert ist. Andernfalls starte Main bei Bedarf manuell neu.",
+  "ui.native_remap.scope_select": "Wähle ein Tastaturlayout ausdrücklich aus.",
+  "ui.native_remap.scope_conflict": "Konflikt mit einer Neubelegung in einem anderen Layout.",
+  "ui.native_remap.scope_blocked": "Diese Taste ist bereits an einer layoutspezifischen Neubelegung für ein anderes Tastaturlayout beteiligt. Beschränke die Neubelegung auf das ausgewählte Layout, um den Konflikt zu vermeiden.",
+  "ui.native_remap.delete_referenced": "Entferne die layoutspezifischen Neubelegungen, bevor du dieses Tastaturlayout löschst.",
+  "ui.layout_delete.stale": "Das Layout oder die aktive Auswahl wurde geändert oder ist nicht verfügbar. Öffne die Map erneut und versuche es noch einmal.",
+  "ui.layout_delete.busy": "Ein Vorgang läuft bereits.",
+  "ui.layout_delete.failed": "Das Layout konnte nicht gelöscht werden.",
+  "ui.layout_delete.done": "Layout gelöscht.",
+  "ui.native_remap.title": "Taste neu zuweisen"
 }

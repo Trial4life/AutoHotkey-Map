@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "Could not encode the AHK code.",
   "ui.snippets.invalid_destination": "Invalid hotstring filename or destination.",
   "ui.snippets.new_file": "New file",
-  "ui.snippets.new_file_hint": "The file will be created and included in Main when you save."
+  "ui.snippets.new_file_hint": "The file will be created and included in Main when you save.",
+  "ui.native_remap.layout_only": "Limit to the selected keyboard layout",
+  "ui.native_remap.scope_restart": "A running Map-managed Main will restart after changing the keyboard layout if automatic restart is enabled. Otherwise, restart Main manually if it is running.",
+  "ui.native_remap.scope_select": "Select a keyboard layout explicitly to use this option.",
+  "ui.native_remap.scope_conflict": "Conflicts with a remap in another layout.",
+  "ui.native_remap.scope_blocked": "This key is already involved in a layout-specific remap for another keyboard layout. Limit the remap to the selected keyboard layout to avoid the conflict.",
+  "ui.native_remap.delete_referenced": "Remove the layout-specific remaps before deleting this keyboard layout.",
+  "ui.layout_delete.stale": "The layout or active selection has changed or is unavailable. Reopen the Map and try again.",
+  "ui.layout_delete.busy": "An operation is already in progress.",
+  "ui.layout_delete.failed": "Could not delete the layout.",
+  "ui.layout_delete.done": "Layout deleted.",
+  "ui.native_remap.title": "Reassign key"
 }

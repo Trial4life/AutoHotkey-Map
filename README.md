@@ -8,11 +8,11 @@ AutoHotkey Map is for people who want to see what their shortcuts do without sea
 
 ![Keyboard Map with shortcut highlights, character outputs, layer filters and project statistics](docs/images/01-map-overview.png)
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths.
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate RC3’s layout-specific remapping and the Layers button on the Mouse tab.
 
 ## Get started
 
-**Release status:** 1.0.0-RC2 is the second public release candidate, not a stable release. Choose the **Portable ZIP** and its `SHA256SUMS.txt` from [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases), not GitHub's automatic Source code archives.
+**Release status:** 1.0.0-RC3 is the third public release candidate, not a stable release. Choose the **Portable ZIP** and its `SHA256SUMS.txt` from [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases), not GitHub's automatic Source code archives.
 
 1. Extract the complete Portable ZIP into a writable Windows folder.
 2. Install [AutoHotkey](https://www.autohotkey.com/) v1.1 or v2.0 separately. System Python and pip are not required; the portable includes its own Python runtime.
@@ -45,6 +45,7 @@ AutoHotkey Map is for people who want to see what their shortcuts do without sea
 - Customize keyboard/mouse layouts, input profiles and key legends.
 - Group shortcuts and character outputs with visual layers.
 - Use supported native key reassignments to provide alternative sources for a logical input.
+- Keep a shared project across computers: optionally limit each native remap to a selected keyboard layout, while keeping the same hotkeys and layers. Select the local layout and restart Main after a change. See [layout-specific remapping](docs/user-guide.md#layout-specific-remapping).
 
 Visual layers do not remap keys by themselves; layout editing does not program firmware.
 

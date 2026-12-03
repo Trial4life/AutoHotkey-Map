@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "Nie można zakodować kodu AHK.",
   "ui.snippets.invalid_destination": "Nieprawidłowa nazwa pliku lub miejsce docelowe hotstringa.",
   "ui.snippets.new_file": "Nowy plik",
-  "ui.snippets.new_file_hint": "Plik zostanie utworzony i dołączony do Main podczas zapisu."
+  "ui.snippets.new_file_hint": "Plik zostanie utworzony i dołączony do Main podczas zapisu.",
+  "ui.native_remap.layout_only": "Ogranicz do wybranej klawiatury",
+  "ui.native_remap.scope_restart": "Uruchomiony Main zarządzany przez Map zostanie uruchomiony ponownie po zmianie klawiatury, jeśli automatyczny restart jest włączony. W przeciwnym razie uruchom go ponownie ręcznie, jeśli działa.",
+  "ui.native_remap.scope_select": "Wybierz jawnie klawiaturę, aby użyć tej opcji.",
+  "ui.native_remap.scope_conflict": "Konflikt z przypisaniem w innym układzie.",
+  "ui.native_remap.scope_blocked": "Ten klawisz jest już objęty przypisaniem specyficznym dla innego układu klawiatury. Ogranicz przypisanie do wybranej klawiatury, aby uniknąć konfliktu.",
+  "ui.native_remap.delete_referenced": "Usuń przypisania specyficzne dla tego układu przed usunięciem klawiatury.",
+  "ui.layout_delete.stale": "Układ lub aktywny wybór został zmieniony albo jest niedostępny. Otwórz ponownie Map i spróbuj jeszcze raz.",
+  "ui.layout_delete.busy": "Inna operacja jest już w toku.",
+  "ui.layout_delete.failed": "Nie można usunąć układu.",
+  "ui.layout_delete.done": "Układ usunięty.",
+  "ui.native_remap.title": "Przypisz klawisz ponownie"
 }

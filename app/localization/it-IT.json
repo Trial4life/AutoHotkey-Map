@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "Impossibile codificare il codice AHK.",
   "ui.snippets.invalid_destination": "Nome file o destinazione hotstring non validi.",
   "ui.snippets.new_file": "Nuovo file",
-  "ui.snippets.new_file_hint": "Il file verrà creato e incluso nel Main al salvataggio."
+  "ui.snippets.new_file_hint": "Il file verrà creato e incluso nel Main al salvataggio.",
+  "ui.native_remap.layout_only": "Limita alla tastiera selezionata",
+  "ui.native_remap.scope_restart": "Il Main in esecuzione gestito dalla Map sarà riavviato dopo aver cambiato tastiera, se il riavvio automatico è attivo. Altrimenti, riavvialo manualmente se è in esecuzione.",
+  "ui.native_remap.scope_select": "Seleziona esplicitamente una tastiera per usare questa opzione.",
+  "ui.native_remap.scope_conflict": "Conflitto con una riassegnazione in un altro layout.",
+  "ui.native_remap.scope_blocked": "Questo tasto è già coinvolto in una riassegnazione condizionale per un altro layout di tastiera. Limita la riassegnazione alla tastiera selezionata per evitare il conflitto.",
+  "ui.native_remap.delete_referenced": "Rimuovi le riassegnazioni specifiche di questo layout prima di eliminare la tastiera.",
+  "ui.layout_delete.stale": "Il layout o la selezione attiva è cambiato o non è disponibile. Riapri la Map e riprova.",
+  "ui.layout_delete.busy": "È già in corso un’operazione.",
+  "ui.layout_delete.failed": "Impossibile eliminare il layout.",
+  "ui.layout_delete.done": "Layout eliminato.",
+  "ui.native_remap.title": "Riassegna tasto"
 }

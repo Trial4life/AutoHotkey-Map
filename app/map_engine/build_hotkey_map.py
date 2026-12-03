@@ -5217,13 +5217,12 @@ function updateDeviceToolbar(){
   settings.classList.remove('hidden');
   settings.title=t(kind==='mouse'?'ui.configure_mouse_layout':'ui.configure_keyboard_layout');
   settings.setAttribute('aria-label',settings.title);
-  document.getElementById('layerManagerButton').classList.toggle('hidden',kind!=='keyboard');
   const info=activeDeviceInfo(kind);
   const missing=!deviceCatalog(kind).length;
   name.textContent=missing?t('onboarding.no_layout'):info?.name||activeDeviceId(kind);
   button.disabled=missing;
   settings.disabled=missing;
-  document.getElementById('layerManagerButton').classList.toggle('hidden',kind!=='keyboard'||missing);
+  document.getElementById('layerManagerButton').classList.toggle('hidden',missing);
   const configured=!!DATA.active_devices_configured?.[kind];
   // Badge appearance reflects a real loaded layout, not a stale/local selection marker.
   button.classList.toggle('unconfigured',!info);
@@ -5309,6 +5308,14 @@ function closeDeviceQuickDelete(){
   document.getElementById('deviceQuickDeleteModal').setAttribute('aria-hidden','true');
   deviceQuickDeleteTarget=null;
 }
+function layoutDeleteError(message){
+  const raw=String(message||'');
+  if(raw==='Remove layout-specific remaps before deleting this keyboard layout')return t('ui.native_remap.delete_referenced');
+  if(raw==='An operation is already in progress.')return t('ui.layout_delete.busy');
+  if(/^(?:Invalid (?:v2 )?layout deletion(?: request; reopen the Map)?|Layout (?:is no longer in this project; reopen the Map|no longer uniquely available|source is ambiguous; reopen the Map|changed since (?:the )?Map (?:was )?opened(?:; reopen the Map)?)|Active (?:layout changed since the Map opened; reopen the Map|selection changed since the Map opened; reopen the Map|device references an unavailable layout)|Current device(?: selection)? changed; reopen Map)$/.test(raw))return t('ui.layout_delete.stale');
+  // Preserve unknown interpreter/transaction diagnostics, with a localized heading.
+  return t('ui.layout_delete.failed')+(raw?' — '+raw:'');
+}
 function confirmDeviceQuickDelete(){
   const target=deviceQuickDeleteTarget;
   if(deviceSelectionPending||!target||target.kind!==selectingDeviceType)return;
@@ -5326,10 +5333,10 @@ function confirmDeviceQuickDelete(){
       setDeviceSelectionBusy(false);
       for(const id of ['deviceQuickDeleteClose','deviceQuickDeleteCancel','deviceQuickDeleteConfirm'])
         document.getElementById(id).disabled=false;
-      setBackendMessage('deviceQuickDeleteStatus',ack?.message||t('ui.action_failed'),'error');
+      setBackendMessage('deviceQuickDeleteStatus',layoutDeleteError(ack?.message),'error');
       return;
     }
-    setBackendMessage('deviceQuickDeleteStatus','✓ '+(ack.message||t('ui.delete_layout')),'success');
+    setBackendMessage('deviceQuickDeleteStatus','✓ '+t('ui.layout_delete.done'),'success');
     setTimeout(reloadMapAfterHotkeyChange,350);
   });
 }
@@ -6739,13 +6746,13 @@ function mouseCfgDeleteClose(){
 function mouseCfgDeleteConfirm(){
   if(mouseCfgBusy||!mouseCfgOriginal)return;
   const requestId=createActionRequestId();
-  mouseCfgSetBusy(true,'Eliminazione layout e rigenerazione mappa…');
-  setBackendMessage('mouseCfgDeleteStatus','Eliminazione…','pending');
+  mouseCfgSetBusy(true,t('ui.delete_layout')+'…');
+  setBackendMessage('mouseCfgDeleteStatus',t('ui.delete_layout')+'…','pending');
   window.location.href=actionProtocolUri('layout-delete',{request_id:requestId,kind:'mouse',layout_id:mouseCfgOriginal.id});
   waitForActionBackend(requestId,ack=>{
-    if(!ack?.ok){mouseCfgSetBusy(false);setBackendMessage('mouseCfgDeleteStatus',ack?.message||'Eliminazione non confermata.','error');mouseCfgStatus(ack?.message||'Eliminazione non confermata.','error');return}
-    setBackendMessage('mouseCfgDeleteStatus',`✓ ${ack.message||'Layout eliminato.'}`,'success');
-    mouseCfgStatus(`✓ ${ack.message||'Layout eliminato.'}`,'success');
+    if(!ack?.ok){mouseCfgSetBusy(false);const message=layoutDeleteError(ack?.message);setBackendMessage('mouseCfgDeleteStatus',message,'error');mouseCfgStatus(message,'error');return}
+    setBackendMessage('mouseCfgDeleteStatus','✓ '+t('ui.layout_delete.done'),'success');
+    mouseCfgStatus('✓ '+t('ui.layout_delete.done'),'success');
     // Preserve the Mouse tab (and current view state) after the fallback device is activated.
     setTimeout(reloadMapAfterHotkeyChange,500);
   });
@@ -7180,18 +7187,19 @@ function deleteCurrentKeyboardLayout(){
   if(keyboardEditorBusy||!keyboardEditorOriginal)return;
   const fallback=keyboardDeleteFallback();
   const requestId=createActionRequestId();
-  setKeyboardEditorBusy(true,'Eliminazione layout e rigenerazione mappa…');
-  setBackendMessage('layoutDeleteStatus','Eliminazione…','pending');
+  setKeyboardEditorBusy(true,t('ui.delete_layout')+'…');
+  setBackendMessage('layoutDeleteStatus',t('ui.delete_layout')+'…','pending');
   window.location.href=actionProtocolUri('layout-delete',{request_id:requestId,kind:'keyboard',layout_id:keyboardEditorOriginal.id});
   waitForActionBackend(requestId,ack=>{
     if(!ack?.ok){
       setKeyboardEditorBusy(false);
-      setBackendMessage('layoutDeleteStatus',ack?.message||'Eliminazione non confermata.','error');
-      setConfiguratorStatus(ack?.message||'Eliminazione non confermata.','error');
+      const message=layoutDeleteError(ack?.message);
+      setBackendMessage('layoutDeleteStatus',message,'error');
+      setConfiguratorStatus(message,'error');
       return;
     }
-    setBackendMessage('layoutDeleteStatus',`✓ ${ack.message||'Layout eliminato.'}`,'success');
-    setConfiguratorStatus(`✓ ${ack.message||'Layout eliminato.'}`,'success');
+    setBackendMessage('layoutDeleteStatus','✓ '+t('ui.layout_delete.done'),'success');
+    setConfiguratorStatus('✓ '+t('ui.layout_delete.done'),'success');
     setTimeout(()=>window.location.reload(),500);
   });
 }

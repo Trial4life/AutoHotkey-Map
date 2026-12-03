@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "Não foi possível codificar o código AHK.",
   "ui.snippets.invalid_destination": "Nome de arquivo ou destino da hotstring inválido.",
   "ui.snippets.new_file": "Novo arquivo",
-  "ui.snippets.new_file_hint": "O arquivo será criado e incluído no Main ao salvar."
+  "ui.snippets.new_file_hint": "O arquivo será criado e incluído no Main ao salvar.",
+  "ui.native_remap.layout_only": "Limitar ao teclado selecionado",
+  "ui.native_remap.scope_restart": "Se o Main estiver em execução sob o controle do Map e o reinício automático estiver ativado, ele será reiniciado após a troca de teclado. Caso contrário, reinicie o Main manualmente se estiver em execução.",
+  "ui.native_remap.scope_select": "Selecione explicitamente um teclado para usar esta opção.",
+  "ui.native_remap.scope_conflict": "Conflito com um remapeamento em outro layout.",
+  "ui.native_remap.scope_blocked": "Esta tecla já faz parte de um remapeamento específico de outro layout de teclado. Limite o remapeamento ao teclado selecionado para evitar o conflito.",
+  "ui.native_remap.delete_referenced": "Remova os remapeamentos específicos deste layout antes de excluir o teclado.",
+  "ui.layout_delete.stale": "O layout ou a seleção ativa mudou ou não está disponível. Reabra o Map e tente novamente.",
+  "ui.layout_delete.busy": "Já existe uma operação em andamento.",
+  "ui.layout_delete.failed": "Não foi possível excluir o layout.",
+  "ui.layout_delete.done": "Layout excluído.",
+  "ui.native_remap.title": "Remapear tecla"
 }

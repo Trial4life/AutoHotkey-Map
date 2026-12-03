@@ -12,6 +12,7 @@ AutoHotkey Map supports separately installed AutoHotkey v1.1 and v2.0 interprete
 | Multiple standard modifiers (`^!k`) | Supported | Supported |
 | Single custom trigger + second key (`F14 & x`, `F2 & k`, `j & k`) | Supported | Supported |
 | Same custom trigger supplied by a native remap | Supported; test hardware | Supported; test hardware |
+| Layout-specific native remap | Supported; select layout and restart Main | Supported; select layout and restart Main |
 | Static application contexts (`#If` / `#HotIf`) | Supported subset | Supported subset |
 | Recognized static one-line definitions | Supported subset | Supported subset |
 | Custom trigger + standard modifier + second key | Not created by editor | Not created by editor |
@@ -56,6 +57,8 @@ Consult the native [v1 hotkey reference](https://www.autohotkey.com/docs/v1/Hotk
 - **Unsupported definitions:** use a trusted external editor, then Refresh.
 
 ## Native reassignments and hardware
+
+RC3 supports layout-specific native remaps through native `#If` (v1.1) / `#HotIf` (v2.0) conditions in the managed remap file. The optional scope uses the selected keyboard layout ID stored in `Hardware/[Local]/active.ini`, not the originating physical HID device. The native session caches the selection (v1 at initialization, v2 at first condition evaluation); restart Main after a layout change. Keep keys released when restarting. Global and scoped rules with overlapping source identities or chains/cycles are not accepted by the managed remap writer. Existing unscoped files retain their original canonical grammar. RC2 cannot edit the new scoped grammar; do not downgrade a project with new scoped remaps without a compatible backup. Static checks do not replace testing actual key-down/key-up behavior on Windows.
 
 The layout describes the inputs emitted by your hardware; it does not program firmware or Windows scan codes. A visual layer belongs to a logical AHK input, not a physical position. It can have multiple alternative sources or none. Native remaps use `AHK/Features/MapNativeRemaps.ahk`; supported F1–F24 destinations and compound modifiers use explicit down/up `SendEvent` declarations. Older shorthand can depend on Main's SendMode. Reassigning an input replaces its normal behavior, including combinations with other modifiers. The picker excludes incompatible or already-owned inputs; chains, cycles and simultaneous equivalent presses from multiple sources are not supported.
 

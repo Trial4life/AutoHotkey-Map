@@ -166,6 +166,9 @@ def delete_v2_hardware(pid: str, *, kind: str, layout_id: str, source_hash: str,
     removing_active = current.casefold() == layout_id.casefold()
     excluded = {target[2], ACTIVE_REL} if removing_active else {target[2]}
     deps = _dependencies(pid, root, excluded)
+    if kind=='keyboard':
+        from core.native_remaps import guard_layout_delete, SOURCE
+        deps[SOURCE]=guard_layout_delete(pid,'v2',layout_id)
     changes = {target[2]: None}
     expected = {target[2]: source_hash.casefold()}
     if removing_active:

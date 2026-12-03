@@ -657,5 +657,16 @@
   "ui.hotkey.error_encode": "AHK コードをエンコードできませんでした。",
   "ui.snippets.invalid_destination": "ホットストリングのファイル名または保存先が無効です。",
   "ui.snippets.new_file": "新しいファイル",
-  "ui.snippets.new_file_hint": "保存時にファイルが作成され、Main に追加されます。"
+  "ui.snippets.new_file_hint": "保存時にファイルが作成され、Main に追加されます。",
+  "ui.native_remap.layout_only": "選択中のキーボードに限定",
+  "ui.native_remap.scope_restart": "Map が管理する Main が実行中で、自動再起動が有効な場合、キーボードの変更後に Main が再起動します。それ以外の場合は、実行中の Main を手動で再起動してください。",
+  "ui.native_remap.scope_select": "このオプションを使用するにはキーボードを明示的に選択してください。",
+  "ui.native_remap.scope_conflict": "別のレイアウトのキー割り当てと競合しています。",
+  "ui.native_remap.scope_blocked": "このキーは別のキーボードレイアウト固有の再割り当てに既に使用されています。競合を避けるには、再割り当てを選択中のキーボードに限定してください。",
+  "ui.native_remap.delete_referenced": "このキーボードを削除する前に、このレイアウト固有の再割り当てを削除してください。",
+  "ui.layout_delete.stale": "レイアウトまたは選択内容が変更されたか、利用できません。Map を開き直して再試行してください。",
+  "ui.layout_delete.busy": "別の操作が進行中です。",
+  "ui.layout_delete.failed": "レイアウトを削除できませんでした。",
+  "ui.layout_delete.done": "レイアウトを削除しました。",
+  "ui.native_remap.title": "キーを再割り当て"
 }
