@@ -1,0 +1,944 @@
+{
+  "layout_schema": 1,
+  "type": "keyboard",
+  "id": "105-ISO-fullsize",
+  "name": "105 ISO Full-size",
+  "template": true,
+  "standard": "ISO",
+  "form_factor": "full-size",
+  "physical_id_scheme": "keyboard-code-v1",
+  "geometry": {
+    "unit": "u",
+    "unit_px": 57,
+    "key_gap_px": 5,
+    "start_x_px": 12,
+    "start_y_px": 14,
+    "view_box": [
+      0,
+      0,
+      1365,
+      411
+    ],
+    "min_width_px": 1320
+  },
+  "keys": [
+    {
+      "id": "esc",
+      "input": "Esc",
+      "label": "Esc",
+      "x": 0,
+      "y": 0,
+      "physical_id": "Escape"
+    },
+    {
+      "id": "f1",
+      "input": "F1",
+      "label": "F1",
+      "x": 2,
+      "y": 0,
+      "physical_id": "F1"
+    },
+    {
+      "id": "f2",
+      "input": "F2",
+      "label": "F2",
+      "x": 3,
+      "y": 0,
+      "physical_id": "F2"
+    },
+    {
+      "id": "f3",
+      "input": "F3",
+      "label": "F3",
+      "x": 4,
+      "y": 0,
+      "physical_id": "F3"
+    },
+    {
+      "id": "f4",
+      "input": "F4",
+      "label": "F4",
+      "x": 5,
+      "y": 0,
+      "physical_id": "F4"
+    },
+    {
+      "id": "f5",
+      "input": "F5",
+      "label": "F5",
+      "x": 6.5,
+      "y": 0,
+      "physical_id": "F5"
+    },
+    {
+      "id": "f6",
+      "input": "F6",
+      "label": "F6",
+      "x": 7.5,
+      "y": 0,
+      "physical_id": "F6"
+    },
+    {
+      "id": "f7",
+      "input": "F7",
+      "label": "F7",
+      "x": 8.5,
+      "y": 0,
+      "physical_id": "F7"
+    },
+    {
+      "id": "f8",
+      "input": "F8",
+      "label": "F8",
+      "x": 9.5,
+      "y": 0,
+      "physical_id": "F8"
+    },
+    {
+      "id": "f9",
+      "input": "F9",
+      "label": "F9",
+      "x": 11,
+      "y": 0,
+      "physical_id": "F9"
+    },
+    {
+      "id": "f10",
+      "input": "F10",
+      "label": "F10",
+      "x": 12,
+      "y": 0,
+      "physical_id": "F10"
+    },
+    {
+      "id": "f11",
+      "input": "F11",
+      "label": "F11",
+      "x": 13,
+      "y": 0,
+      "physical_id": "F11"
+    },
+    {
+      "id": "f12",
+      "input": "F12",
+      "label": "F12",
+      "x": 14,
+      "y": 0,
+      "physical_id": "F12"
+    },
+    {
+      "id": "printscreen",
+      "input": "PrintScreen",
+      "label": "PrtSc",
+      "x": 15.25,
+      "y": 0,
+      "physical_id": "PrintScreen",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "scrolllock",
+      "input": "ScrollLock",
+      "label": "ScrLk",
+      "x": 16.25,
+      "y": 0,
+      "physical_id": "ScrollLock",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "pause",
+      "input": "Pause",
+      "label": "Pause",
+      "x": 17.25,
+      "y": 0,
+      "physical_id": "Pause",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "backquote",
+      "input": "`",
+      "label": "`",
+      "x": 0,
+      "y": 1.25,
+      "physical_id": "Backquote"
+    },
+    {
+      "id": "digit1",
+      "input": "1",
+      "label": "1",
+      "x": 1,
+      "y": 1.25,
+      "physical_id": "Digit1"
+    },
+    {
+      "id": "digit2",
+      "input": "2",
+      "label": "2",
+      "x": 2,
+      "y": 1.25,
+      "physical_id": "Digit2"
+    },
+    {
+      "id": "digit3",
+      "input": "3",
+      "label": "3",
+      "x": 3,
+      "y": 1.25,
+      "physical_id": "Digit3"
+    },
+    {
+      "id": "digit4",
+      "input": "4",
+      "label": "4",
+      "x": 4,
+      "y": 1.25,
+      "physical_id": "Digit4"
+    },
+    {
+      "id": "digit5",
+      "input": "5",
+      "label": "5",
+      "x": 5,
+      "y": 1.25,
+      "physical_id": "Digit5"
+    },
+    {
+      "id": "digit6",
+      "input": "6",
+      "label": "6",
+      "x": 6,
+      "y": 1.25,
+      "physical_id": "Digit6"
+    },
+    {
+      "id": "digit7",
+      "input": "7",
+      "label": "7",
+      "x": 7,
+      "y": 1.25,
+      "physical_id": "Digit7"
+    },
+    {
+      "id": "digit8",
+      "input": "8",
+      "label": "8",
+      "x": 8,
+      "y": 1.25,
+      "physical_id": "Digit8"
+    },
+    {
+      "id": "digit9",
+      "input": "9",
+      "label": "9",
+      "x": 9,
+      "y": 1.25,
+      "physical_id": "Digit9"
+    },
+    {
+      "id": "digit0",
+      "input": "0",
+      "label": "0",
+      "x": 10,
+      "y": 1.25,
+      "physical_id": "Digit0"
+    },
+    {
+      "id": "minus",
+      "input": "-",
+      "label": "-",
+      "x": 11,
+      "y": 1.25,
+      "physical_id": "Minus"
+    },
+    {
+      "id": "equal",
+      "input": "=",
+      "label": "=",
+      "x": 12,
+      "y": 1.25,
+      "physical_id": "Equal"
+    },
+    {
+      "id": "backspace",
+      "input": "Backspace",
+      "label": "Backspace",
+      "x": 13,
+      "y": 1.25,
+      "physical_id": "Backspace",
+      "w": 2
+    },
+    {
+      "id": "tab",
+      "input": "Tab",
+      "label": "Tab",
+      "x": 0,
+      "y": 2.25,
+      "physical_id": "Tab",
+      "w": 1.5
+    },
+    {
+      "id": "q",
+      "input": "Q",
+      "label": "Q",
+      "x": 1.5,
+      "y": 2.25,
+      "physical_id": "KeyQ"
+    },
+    {
+      "id": "w",
+      "input": "W",
+      "label": "W",
+      "x": 2.5,
+      "y": 2.25,
+      "physical_id": "KeyW"
+    },
+    {
+      "id": "e",
+      "input": "E",
+      "label": "E",
+      "x": 3.5,
+      "y": 2.25,
+      "physical_id": "KeyE"
+    },
+    {
+      "id": "r",
+      "input": "R",
+      "label": "R",
+      "x": 4.5,
+      "y": 2.25,
+      "physical_id": "KeyR"
+    },
+    {
+      "id": "t",
+      "input": "T",
+      "label": "T",
+      "x": 5.5,
+      "y": 2.25,
+      "physical_id": "KeyT"
+    },
+    {
+      "id": "y",
+      "input": "Y",
+      "label": "Y",
+      "x": 6.5,
+      "y": 2.25,
+      "physical_id": "KeyY"
+    },
+    {
+      "id": "u",
+      "input": "U",
+      "label": "U",
+      "x": 7.5,
+      "y": 2.25,
+      "physical_id": "KeyU"
+    },
+    {
+      "id": "i",
+      "input": "I",
+      "label": "I",
+      "x": 8.5,
+      "y": 2.25,
+      "physical_id": "KeyI"
+    },
+    {
+      "id": "o",
+      "input": "O",
+      "label": "O",
+      "x": 9.5,
+      "y": 2.25,
+      "physical_id": "KeyO"
+    },
+    {
+      "id": "p",
+      "input": "P",
+      "label": "P",
+      "x": 10.5,
+      "y": 2.25,
+      "physical_id": "KeyP"
+    },
+    {
+      "id": "bracket-left",
+      "input": "[",
+      "label": "[",
+      "x": 11.5,
+      "y": 2.25,
+      "physical_id": "BracketLeft"
+    },
+    {
+      "id": "bracket-right",
+      "input": "]",
+      "label": "]",
+      "x": 12.5,
+      "y": 2.25,
+      "physical_id": "BracketRight"
+    },
+    {
+      "id": "enter",
+      "input": "Enter",
+      "label": "Enter",
+      "x": 13.5,
+      "y": 2.25,
+      "physical_id": "Enter",
+      "h": 2,
+      "iso_enter": true,
+      "top_w": 1.5,
+      "bottom_w": 1.25
+    },
+    {
+      "id": "capslock",
+      "input": "CapsLock",
+      "label": "Caps",
+      "x": 0,
+      "y": 3.25,
+      "physical_id": "CapsLock",
+      "w": 1.75
+    },
+    {
+      "id": "a",
+      "input": "A",
+      "label": "A",
+      "x": 1.75,
+      "y": 3.25,
+      "physical_id": "KeyA"
+    },
+    {
+      "id": "s",
+      "input": "S",
+      "label": "S",
+      "x": 2.75,
+      "y": 3.25,
+      "physical_id": "KeyS"
+    },
+    {
+      "id": "d",
+      "input": "D",
+      "label": "D",
+      "x": 3.75,
+      "y": 3.25,
+      "physical_id": "KeyD"
+    },
+    {
+      "id": "f",
+      "input": "F",
+      "label": "F",
+      "x": 4.75,
+      "y": 3.25,
+      "physical_id": "KeyF"
+    },
+    {
+      "id": "g",
+      "input": "G",
+      "label": "G",
+      "x": 5.75,
+      "y": 3.25,
+      "physical_id": "KeyG"
+    },
+    {
+      "id": "h",
+      "input": "H",
+      "label": "H",
+      "x": 6.75,
+      "y": 3.25,
+      "physical_id": "KeyH"
+    },
+    {
+      "id": "j",
+      "input": "J",
+      "label": "J",
+      "x": 7.75,
+      "y": 3.25,
+      "physical_id": "KeyJ"
+    },
+    {
+      "id": "k",
+      "input": "K",
+      "label": "K",
+      "x": 8.75,
+      "y": 3.25,
+      "physical_id": "KeyK"
+    },
+    {
+      "id": "l",
+      "input": "L",
+      "label": "L",
+      "x": 9.75,
+      "y": 3.25,
+      "physical_id": "KeyL"
+    },
+    {
+      "id": "semicolon",
+      "input": ";",
+      "label": ";",
+      "x": 10.75,
+      "y": 3.25,
+      "physical_id": "Semicolon"
+    },
+    {
+      "id": "quote",
+      "input": "'",
+      "label": "'",
+      "x": 11.75,
+      "y": 3.25,
+      "physical_id": "Quote"
+    },
+    {
+      "id": "backslash",
+      "input": "\\",
+      "label": "\\",
+      "x": 12.75,
+      "y": 3.25,
+      "physical_id": "Backslash"
+    },
+    {
+      "id": "shift",
+      "input": "LShift",
+      "label": "Shift",
+      "x": 0,
+      "y": 4.25,
+      "physical_id": "ShiftLeft",
+      "w": 1.25
+    },
+    {
+      "id": "intl-backslash",
+      "input": "<",
+      "label": "<",
+      "x": 1.25,
+      "y": 4.25,
+      "physical_id": "IntlBackslash"
+    },
+    {
+      "id": "z",
+      "input": "Z",
+      "label": "Z",
+      "x": 2.25,
+      "y": 4.25,
+      "physical_id": "KeyZ"
+    },
+    {
+      "id": "x",
+      "input": "X",
+      "label": "X",
+      "x": 3.25,
+      "y": 4.25,
+      "physical_id": "KeyX"
+    },
+    {
+      "id": "c",
+      "input": "C",
+      "label": "C",
+      "x": 4.25,
+      "y": 4.25,
+      "physical_id": "KeyC"
+    },
+    {
+      "id": "v",
+      "input": "V",
+      "label": "V",
+      "x": 5.25,
+      "y": 4.25,
+      "physical_id": "KeyV"
+    },
+    {
+      "id": "b",
+      "input": "B",
+      "label": "B",
+      "x": 6.25,
+      "y": 4.25,
+      "physical_id": "KeyB"
+    },
+    {
+      "id": "n",
+      "input": "N",
+      "label": "N",
+      "x": 7.25,
+      "y": 4.25,
+      "physical_id": "KeyN"
+    },
+    {
+      "id": "m",
+      "input": "M",
+      "label": "M",
+      "x": 8.25,
+      "y": 4.25,
+      "physical_id": "KeyM"
+    },
+    {
+      "id": "comma",
+      "input": ",",
+      "label": ",",
+      "x": 9.25,
+      "y": 4.25,
+      "physical_id": "Comma"
+    },
+    {
+      "id": "period",
+      "input": ".",
+      "label": ".",
+      "x": 10.25,
+      "y": 4.25,
+      "physical_id": "Period"
+    },
+    {
+      "id": "slash",
+      "input": "/",
+      "label": "/",
+      "x": 11.25,
+      "y": 4.25,
+      "physical_id": "Slash"
+    },
+    {
+      "id": "rshift",
+      "input": "RShift",
+      "label": "Shift",
+      "x": 12.25,
+      "y": 4.25,
+      "physical_id": "ShiftRight",
+      "w": 2.75
+    },
+    {
+      "id": "ctrl",
+      "input": "LCtrl",
+      "label": "Ctrl",
+      "x": 0,
+      "y": 5.25,
+      "physical_id": "ControlLeft",
+      "w": 1.25
+    },
+    {
+      "id": "lwin",
+      "input": "LWin",
+      "label": "Win",
+      "x": 1.25,
+      "y": 5.25,
+      "physical_id": "MetaLeft",
+      "w": 1.25
+    },
+    {
+      "id": "alt",
+      "input": "LAlt",
+      "label": "Alt",
+      "x": 2.5,
+      "y": 5.25,
+      "physical_id": "AltLeft",
+      "w": 1.25
+    },
+    {
+      "id": "space",
+      "input": "Space",
+      "label": "",
+      "x": 3.75,
+      "y": 5.25,
+      "physical_id": "Space",
+      "w": 6.25
+    },
+    {
+      "id": "altgr",
+      "input": "RAlt",
+      "label": "Alt Gr",
+      "x": 10,
+      "y": 5.25,
+      "physical_id": "AltRight",
+      "w": 1.25,
+      "alt_gr": true
+    },
+    {
+      "id": "rwin",
+      "input": "RWin",
+      "label": "Win",
+      "x": 11.25,
+      "y": 5.25,
+      "physical_id": "MetaRight",
+      "w": 1.25
+    },
+    {
+      "id": "apps",
+      "input": "AppsKey",
+      "label": "Menu",
+      "x": 12.5,
+      "y": 5.25,
+      "physical_id": "ContextMenu",
+      "w": 1.25
+    },
+    {
+      "id": "rctrl",
+      "input": "RCtrl",
+      "label": "Ctrl",
+      "x": 13.75,
+      "y": 5.25,
+      "physical_id": "ControlRight",
+      "w": 1.25
+    },
+    {
+      "id": "insert",
+      "input": "Insert",
+      "label": "Ins",
+      "x": 15.25,
+      "y": 1.25,
+      "physical_id": "Insert",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "home",
+      "input": "Home",
+      "label": "Home",
+      "x": 16.25,
+      "y": 1.25,
+      "physical_id": "Home",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "pgup",
+      "input": "PgUp",
+      "label": "PgUp",
+      "x": 17.25,
+      "y": 1.25,
+      "physical_id": "PageUp",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "delete",
+      "input": "Delete",
+      "label": "Del",
+      "x": 15.25,
+      "y": 2.25,
+      "physical_id": "Delete",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "end",
+      "input": "End",
+      "label": "End",
+      "x": 16.25,
+      "y": 2.25,
+      "physical_id": "End",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "pgdn",
+      "input": "PgDn",
+      "label": "PgDn",
+      "x": 17.25,
+      "y": 2.25,
+      "physical_id": "PageDown",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "up",
+      "input": "Up",
+      "label": "↑",
+      "x": 16.25,
+      "y": 4.25,
+      "physical_id": "ArrowUp",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "left",
+      "input": "Left",
+      "label": "←",
+      "x": 15.25,
+      "y": 5.25,
+      "physical_id": "ArrowLeft",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "down",
+      "input": "Down",
+      "label": "↓",
+      "x": 16.25,
+      "y": 5.25,
+      "physical_id": "ArrowDown",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "right",
+      "input": "Right",
+      "label": "→",
+      "x": 17.25,
+      "y": 5.25,
+      "physical_id": "ArrowRight",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numlock",
+      "input": "NumLock",
+      "label": "Num Lock",
+      "x": 18.5,
+      "y": 1.25,
+      "physical_id": "NumLock",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpaddiv",
+      "input": "NumpadDiv",
+      "label": "/",
+      "x": 19.5,
+      "y": 1.25,
+      "physical_id": "NumpadDivide",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpadmult",
+      "input": "NumpadMult",
+      "label": "*",
+      "x": 20.5,
+      "y": 1.25,
+      "physical_id": "NumpadMultiply",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpadsub",
+      "input": "NumpadSub",
+      "label": "−",
+      "x": 21.5,
+      "y": 1.25,
+      "physical_id": "NumpadSubtract",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad7",
+      "input": "Numpad7",
+      "label": "7",
+      "x": 18.5,
+      "y": 2.25,
+      "physical_id": "Numpad7",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad8",
+      "input": "Numpad8",
+      "label": "8",
+      "x": 19.5,
+      "y": 2.25,
+      "physical_id": "Numpad8",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad9",
+      "input": "Numpad9",
+      "label": "9",
+      "x": 20.5,
+      "y": 2.25,
+      "physical_id": "Numpad9",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpadadd",
+      "input": "NumpadAdd",
+      "label": "+",
+      "x": 21.5,
+      "y": 2.25,
+      "physical_id": "NumpadAdd",
+      "h": 2,
+      "w": 1
+    },
+    {
+      "id": "numpad4",
+      "input": "Numpad4",
+      "label": "4",
+      "x": 18.5,
+      "y": 3.25,
+      "physical_id": "Numpad4",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad5",
+      "input": "Numpad5",
+      "label": "5",
+      "x": 19.5,
+      "y": 3.25,
+      "physical_id": "Numpad5",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad6",
+      "input": "Numpad6",
+      "label": "6",
+      "x": 20.5,
+      "y": 3.25,
+      "physical_id": "Numpad6",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad1",
+      "input": "Numpad1",
+      "label": "1",
+      "x": 18.5,
+      "y": 4.25,
+      "physical_id": "Numpad1",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad2",
+      "input": "Numpad2",
+      "label": "2",
+      "x": 19.5,
+      "y": 4.25,
+      "physical_id": "Numpad2",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpad3",
+      "input": "Numpad3",
+      "label": "3",
+      "x": 20.5,
+      "y": 4.25,
+      "physical_id": "Numpad3",
+      "w": 1,
+      "h": 1
+    },
+    {
+      "id": "numpadenter",
+      "input": "NumpadEnter",
+      "label": "Enter",
+      "x": 21.5,
+      "y": 4.25,
+      "physical_id": "NumpadEnter",
+      "h": 2,
+      "w": 1
+    },
+    {
+      "id": "numpad0",
+      "input": "Numpad0",
+      "label": "0",
+      "x": 18.5,
+      "y": 5.25,
+      "physical_id": "Numpad0",
+      "w": 2,
+      "h": 1
+    },
+    {
+      "id": "numpaddot",
+      "input": "NumpadDot",
+      "label": ".",
+      "x": 20.5,
+      "y": 5.25,
+      "physical_id": "NumpadDecimal",
+      "w": 1,
+      "h": 1
+    }
+  ]
+}

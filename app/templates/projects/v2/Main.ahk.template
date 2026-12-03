@@ -1,0 +1,12 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+Persistent() ; Keep an otherwise empty AHK v2 project available for explicit managed Stop.
+
+; AutoHotkey Map - AHK v2 starter. No custom hotkeys or personal data.
+; Bindings are added by the Map writers; this starter also remains open when empty.
+; Do not mix AHK v1 source or Keymaps v1 with this Main.
+
+; ============================================================================
+; FEATURES (managed by dedicated Map writers)
+; ============================================================================
+#Include %A_ScriptDir%\Features\Snippets.ahk

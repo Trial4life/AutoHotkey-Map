@@ -1,0 +1,24 @@
+# User projects, preferences, snapshots and local state
+/data/
+# Embedded Python is supplied by the portable build, not Git
+/runtime/python/
+/dist/
+# Private development overlays and local material
+/tools/
+/_private/
+/_development/
+# Caches, temporary files and user exports
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+*.tmp
+*.lock
+*.ahkproj
+*.zip
+# Local OS/editor metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+/.vscode/
+/.idea/

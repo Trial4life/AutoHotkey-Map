@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>AutoHotkey Map</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="shell.css">
+<script src="shell.js" defer></script>
+</head>
+<body>
+<header class="header">
+  <div class="header-left">
+    <div class="title-line">
+      <span id="shell-home" class="wordmark">AutoHotkey Map</span>
+      <span class="version" id="version">v1.0.0</span>
+    </div>
+    <div class="header-subtitle-slot" aria-hidden="true"></div>
+  </div>
+  <div class="header-right">
+    <label for="language" class="sr-only" data-i18n="language">Language</label>
+    <select id="language" aria-label="Language"><option value="en-US">English</option><option value="it-IT">Italiano</option><option value="es-ES">Español</option><option value="de-DE">Deutsch</option><option value="fr-FR">Français</option><option value="pt-BR">Português (BR)</option><option value="zh-CN">简体中文</option><option value="ja-JP">日本語</option><option value="ru-RU">Русский</option><option value="ko-KR">한국어</option><option value="pl-PL">Polski</option></select>
+    <button class="home-settings" id="home-settings" type="button" disabled data-i18n-aria="ui.general_settings" aria-label="General settings" title="General settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.2 13.4a7.7 7.7 0 0 0 0-2.8l2-1.5-2-3.4-2.5 1a8.5 8.5 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.7a8.5 8.5 0 0 0-2.4 1.4l-2.5-1-2 3.4 2 1.5a7.7 7.7 0 0 0 0 2.8l-2 1.5 2 3.4 2.5-1a8.5 8.5 0 0 0 2.4 1.4l.4 2.7h4l.4-2.7a8.5 8.5 0 0 0 2.4-1.4l2.5 1 2-3.4-2.1-1.5Z"></path></svg></button>
+    <button class="exit" id="exit" type="button" data-i18n-aria="exit" aria-label="Exit" title="Exit"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 17l5-5-5-5M15 12H3" transform="translate(6 0)"/><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/></svg></button>
+  </div>
+</header>
+<main class="shell" id="home-view">
+  <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+    <div class="hero-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="13" width="52" height="37" rx="6"/><path d="M15 23h4m7 0h4m7 0h4m7 0h2M15 31h4m7 0h4m7 0h4m7 0h2M19 39h26"/><path d="M23 56h18" opacity=".5"/></svg></div>
+    <p class="eyebrow" data-i18n="eyebrow">AUTOHOTKEY SHORTCUT MANAGER</p>
+    <h1 id="welcome-title" data-i18n="title">Welcome to AutoHotkey Map</h1>
+    <p class="lead" id="welcome-description"><span data-i18n="description_line1">Manage shortcuts, keyboard/mouse layouts,</span><span data-i18n="description_line2">layers and snippets</span></p>
+  </section>
+  <section id="projects-view" class="projects-view" hidden aria-labelledby="projects-title">
+    <div class="projects-heading"><div><h1 id="projects-title" data-i18n="projects_title">Your projects</h1><p class="muted" data-i18n="projects_intro">Select a project or create another one</p></div><div class="projects-top-actions"><button type="button" id="new-project" class="primary" data-i18n="create_action">Create project</button><button type="button" id="import-project" data-i18n="import_action">Import project</button></div></div>
+    <div class="project-grid" id="project-grid"></div>
+    <div id="project-detail" class="project-detail" hidden><div class="detail-row"><div><h2 id="detail-title"></h2><p class="muted" id="detail-meta"></p></div><div class="detail-status"><button class="home-settings" id="project-settings" type="button" data-i18n-aria="project_settings_title" aria-label="Project settings" title="Project settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.2 13.4a7.7 7.7 0 0 0 0-2.8l2-1.5-2-3.4-2.5 1a8.5 8.5 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.7a8.5 8.5 0 0 0-2.4 1.4l-2.5-1-2 3.4 2 1.5a7.7 7.7 0 0 0 0 2.8l-2 1.5 2 3.4 2.5-1a8.5 8.5 0 0 0 2.4 1.4l.4 2.7h4l.4-2.7a8.5 8.5 0 0 0 2.4-1.4l2.5 1 2-3.4-2.1-1.5Z"></path></svg></button></div></div><div class="project-stats" id="project-stats" aria-live="off" hidden></div><div id="v2-source-index" class="v2-source-index" hidden>
+    <details id="v2-diagnostics-details" class="v2-bindings" hidden><summary data-i18n="v2_diagnostics_title">Forms not indexed (source/line)</summary><div id="v2-diagnostics-list"></div></details>
+  </div>
+    <div class="detail-actions" role="group" aria-label="Project actions"><button type="button" id="preview-project" class="primary" data-i18n="preview_open" hidden>Open map</button><button type="button" id="manage-includes" data-i18n="include_manage" hidden>Load AHK…</button><button type="button" id="open-project-folder" data-i18n="open_project_folder">Open project folder</button><a id="export-project" class="button-link" href="#" download data-i18n="export">Export .ahkproj</a><button type="button" id="open-snapshots" data-i18n="snapshot_action">Snapshot…</button><button type="button" id="delete-project" class="dangerButton" data-i18n="delete_project">Delete project</button></div></div>
+    <section id="managed-process" class="managed-process" hidden aria-labelledby="managed-process-title">
+      <div class="managed-process-copy">
+        <strong id="managed-process-title" data-i18n="process_manager_title">Process manager</strong>
+        <p id="managed-process-status" role="status" aria-live="polite"></p>
+        <p id="managed-process-pending" role="status" aria-live="polite" hidden></p>
+        <p class="muted tiny" data-i18n="process_manager_help">Selection never starts a project. Starting executes its Main; stop affects only the process launched by this Map session.</p>
+      </div>
+      <div class="managed-process-actions">
+        <button type="button" id="managed-start" class="primary" data-i18n="process_manager_start">Start selected</button>
+        <button type="button" id="managed-stop" data-i18n="process_manager_stop">Stop managed</button>
+        <button type="button" id="managed-apply" data-i18n="process_manager_apply" disabled>Apply changes</button>
+      </div>
+    </section>
+  </section>
+  <section class="actions" id="starter-actions" aria-label="Projects">
+    <div class="action-card"><div class="action-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></div><h2 data-i18n="create">Create a project</h2><p data-i18n="create_detail">Start a clean AHK v1.1 or v2 project without any sample shortcuts or devices.</p><button class="primary" id="welcome-create" type="button" data-i18n="create_action">Create project</button></div>
+    <div class="action-card"><div class="action-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5h7l2 2h8v10h-17z"/><path d="M3.5 7.5V5h7"/></svg></div><h2 data-i18n="import">Import a project</h2><p data-i18n="import_detail">Import your AHK configuration into a dedicated project without changing the original.</p><button id="welcome-import" type="button" data-i18n="import_action">Import project</button></div>
+  </section>
+  <div class="footnote" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status" data-i18n="status_ready">Projects will be saved locally.</span></div>
+</main>
+<main class="shell" id="closed-view" hidden aria-labelledby="closed-title">
+  <section class="welcome closed-welcome" role="status">
+    <div class="hero-icon closed-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="24"/><path d="m20 32 8 8 16-17"/></svg></div>
+    <p class="eyebrow" data-i18n="closed_status">SESSION ENDED</p>
+    <h1 id="closed-title" tabindex="-1" data-i18n="closed_title">AutoHotkey Map is closed</h1>
+    <p class="lead closed-lead" data-i18n="closed_detail">The application has stopped successfully.
+All AHK processes managed by this session have been terminated.</p>
+    <p class="closed-note muted" data-i18n="closed_note">You can safely close this browser tab. See you next time!</p>
+  </section>
+</main>
+<footer><span data-i18n="footer">Trial4life · 2026</span> · <a class="footer-repository" href="https://github.com/Trial4life/AutoHotkey-Map" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+<dialog id="home-settings-dialog" aria-labelledby="home-settings-title">
+  <div class="modal-form ahkmapSettingsSurface">
+    <div class="modal-heading settingsHead"><h2 id="home-settings-title" data-i18n="ui.general_settings">General settings</h2><button class="close settingsClose" type="button" data-home-settings-close data-i18n-aria="ui.static.a3be8a9af8" aria-label="Close">×</button></div>
+    <div class="home-setting-field settingsField"><label for="home-settings-language" data-i18n="ui.static.8bfe8ec988"></label><select id="home-settings-language"></select></div>
+    <div class="home-setting-field settingsField"><label for="home-settings-font" data-i18n="ui.static.661ea6edc2"></label><select id="home-settings-font"></select></div><div id="home-settings-preview" class="settingsPreview">F13 &amp; ^!k::Send, Hello 123</div>
+    <div class="home-setting-field settingsField"><label for="home-settings-editor" data-i18n="ui.editor.label"></label><div class="home-setting-picker settingsPicker"><input id="home-settings-editor" readonly><button type="button" data-picker="editor" data-op="choose" data-i18n="ui.editor.browse"></button><button type="button" data-picker="editor" data-op="reset" data-i18n="ui.editor.reset"></button></div></div>
+    <div class="home-setting-field settingsField"><label for="home-settings-v1" data-i18n="ui.ahk.v1"></label><div class="home-setting-picker settingsPicker"><input id="home-settings-v1" readonly><button type="button" data-picker="v1" data-op="choose" data-i18n="ui.editor.browse"></button><button type="button" data-picker="v1" data-op="reset" data-i18n="ui.ahk.auto"></button></div></div>
+    <div class="home-setting-field settingsField"><label for="home-settings-v2" data-i18n="ui.ahk.v2"></label><div class="home-setting-picker settingsPicker"><input id="home-settings-v2" readonly><button type="button" data-picker="v2" data-op="choose" data-i18n="ui.editor.browse"></button><button type="button" data-picker="v2" data-op="reset" data-i18n="ui.ahk.auto"></button></div></div>
+    <label class="home-settings-check settingsCheck"><input id="home-settings-restore" type="checkbox"><span data-i18n="restore_session_label"></span></label>
+    <label class="home-settings-check settingsCheck"><input id="home-settings-auto-restart" type="checkbox"><span data-i18n="process_auto_restart_setting"></span></label>
+    <label class="home-settings-check settingsCheck"><input id="home-settings-highlight-outputs" type="checkbox" checked><span data-i18n="highlight_outputs"></span></label>
+    <p id="home-settings-notice" class="settingsNotice" role="status" aria-live="polite" hidden></p>
+    <div class="modal-actions settingsActions"><button type="button" id="home-settings-reset" data-i18n="ui.static.a9de6307cf"></button><button type="button" data-home-settings-close data-i18n="ui.static.a3be8a9af8"></button></div>
+  </div>
+</dialog>
+<dialog id="exit-managed-dialog" aria-labelledby="exit-managed-title">
+ <div class="modal-form">
+  <div class="modal-heading"><h2 id="exit-managed-title" data-i18n="exit_managed_title">Exit AutoHotkey Map?</h2><button type="button" class="close" data-close="exit-managed-dialog" aria-label="Close">×</button></div>
+  <p id="exit-managed-message" class="muted exit-managed-message"></p>
+  <p id="exit-managed-error" class="inline-warning" role="alert" hidden></p>
+  <div class="modal-actions"><button type="button" id="exit-managed-cancel" data-i18n="cancel">Cancel</button><button type="button" id="exit-managed-confirm" class="dangerButton" data-i18n="exit_managed_confirm">Exit</button></div>
+ </div>
+</dialog>
+<dialog id="switch-managed-dialog" aria-labelledby="switch-managed-title" aria-describedby="switch-managed-message">
+ <form method="dialog" class="modal-form">
+  <div class="modal-heading"><h2 id="switch-managed-title" data-i18n="switch_confirm_title">Switch running project?</h2><button type="button" class="close" data-close="switch-managed-dialog" data-i18n-aria="cancel" aria-label="Close">×</button></div>
+  <p id="switch-managed-message" class="muted tiny"></p>
+  <label id="snapshot-restart-option" class="settingsCheck" hidden><input type="checkbox" id="snapshot-restart-after-restore"><span data-i18n="snapshot_restart_after_restore">Restart Main after restore</span></label>
+  <div class="modal-actions"><button id="switch-managed-cancel" value="cancel" data-i18n="cancel" autofocus>Cancel</button><button id="switch-managed-confirm" value="confirm" class="primary" data-i18n="switch_confirm_action">Stop and start</button></div>
+ </form>
+</dialog>
+<dialog id="wizard" aria-labelledby="wizard-title">
+  <form id="wizard-form" class="modal-form"><div class="modal-heading"><h2 id="wizard-title" data-i18n="create">Create a project</h2><button type="button" class="close" data-close="wizard" aria-label="Close">×</button></div><label for="project-name" data-i18n="name_label">Project name</label><input id="project-name" maxlength="120" required placeholder="My Project" autocomplete="off"><p class="inline-warning" id="project-name-warning" role="status" aria-live="polite" hidden></p><fieldset><legend data-i18n="ahk_family">AutoHotkey interpreter</legend><label class="option"><input type="radio" name="family" value="v2" checked><span><strong>AutoHotkey v2</strong></span></label><label class="option"><input type="radio" name="family" value="v1"><span><strong>AutoHotkey v1.1</strong></span></label></fieldset><p class="muted tiny" data-i18n="family_fixed">The interpreter family is fixed for each project. Changing it requires a separate project.</p><label for="create-tray-mode" data-i18n="tray_tooltip_label">Tray icon tooltip</label><select id="create-tray-mode"><option value="default" data-i18n="tray_tooltip_default">Default</option><option value="project" data-i18n="name_label">Project name</option><option value="custom" data-i18n="tray_tooltip_custom">Custom</option></select><div id="create-tray-custom-row" hidden><input id="create-tray-custom" maxlength="127" data-i18n-aria="tray_tooltip_custom" aria-label="Custom" autocomplete="off"></div><label class="settingsCheck"><input type="checkbox" id="create-startup"><span data-i18n="project_startup_label">Start project with Windows</span></label><p id="create-startup-note" class="muted tiny" hidden></p><p id="create-settings-error" class="inline-warning" role="alert" hidden></p><div class="modal-actions"><button type="button" data-close="wizard" data-i18n="cancel">Cancel</button><button class="primary" id="create-project-submit" type="submit" data-i18n="create_action" disabled>Create project</button></div></form>
+</dialog>
+<dialog id="snapshots-dialog" aria-labelledby="snapshots-title">
+  <div class="modal-form"><div class="modal-heading"><h2 id="snapshots-title" data-i18n="snapshot_title">Project snapshots</h2><button type="button" class="close" data-close="snapshots-dialog" data-i18n-aria="cancel" aria-label="Close">×</button></div>
+    <p class="muted tiny" data-i18n="snapshot_intro">Create snapshots, preview differences, and restore previous states.</p>
+    <label for="snapshot-label" data-i18n="snapshot_label">Description (optional)</label>
+    <div class="snapshot-create-row"><input type="text" id="snapshot-label" maxlength="80" autocomplete="off" data-i18n-placeholder="snapshot_placeholder" placeholder="Snapshot name"><button type="button" id="snapshot-create" class="primary" data-i18n="snapshot_create">Create snapshot</button></div>
+    <div class="snapshot-workspace">
+      <div class="snapshot-section"><strong data-i18n="snapshot_list_title">Saved snapshots</strong><p class="muted tiny" id="snapshot-empty" data-i18n="snapshot_empty">No snapshots yet.</p><div id="snapshot-list" class="snapshot-list" aria-label="Saved snapshots"></div></div>
+      <div class="snapshot-details-panel">
+        <p id="snapshot-details-placeholder" class="snapshot-details-placeholder muted tiny" data-i18n="snapshot_select_hint">Select a snapshot to view its details.</p>
+        <section id="snapshot-preview" class="snapshot-preview" aria-live="polite" hidden>
+          <div class="snapshot-preview-heading"><strong id="snapshot-preview-title"></strong><button type="button" id="snapshot-preview-close" class="snapshot-preview-close" data-i18n-aria="snapshot_preview_close" aria-label="Close details">×</button></div>
+          <p class="snapshot-preview-subtitle" id="snapshot-preview-meta"></p>
+          <div class="snapshot-diff-summary" id="snapshot-diff-summary"></div>
+          <div class="snapshot-diff-list" id="snapshot-diff-list"></div>
+          <p id="snapshot-open-error" class="snapshot-open-error" role="alert" hidden></p>
+          <div class="snapshot-restore-actions"><p id="snapshot-restore-error" class="snapshot-restore-error" role="alert" hidden></p><button type="button" id="snapshot-rename" data-i18n="snapshot_rename_short" data-i18n-aria="snapshot_rename_action" aria-label="Rename snapshot">Rename</button><button type="button" id="snapshot-delete" data-i18n="snapshot_delete_short" data-i18n-aria="snapshot_delete_action" aria-label="Delete snapshot">Delete</button><button type="button" id="snapshot-restore" class="dangerButton" data-i18n="snapshot_restore_short" data-i18n-aria="snapshot_restore_action" aria-label="Restore snapshot">Restore</button></div>
+          <div id="snapshot-restore-confirm" class="snapshot-restore-confirm" hidden>
+            <p id="snapshot-confirm-message" data-i18n="snapshot_restore_warning">Restore this snapshot? A preventive backup will be created automatically. The current project files will be replaced. Restore is refused if its Main is running.</p>
+            <input id="snapshot-rename-field" type="text" maxlength="80" autocomplete="off" data-i18n-aria="snapshot_rename_action" aria-label="Rename snapshot" hidden>
+            <div class="snapshot-restore-confirm-actions"><button type="button" id="snapshot-restore-cancel" data-i18n="cancel">Cancel</button><button type="button" id="snapshot-restore-accept" class="dangerButton" data-i18n="snapshot_restore_confirm">Confirm restore</button></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</dialog>
+<dialog id="import-dialog" aria-labelledby="import-title"><div class="modal-form"><div class="modal-heading"><h2 id="import-title" data-i18n="import">Import a project</h2><button type="button" class="close" data-close="import-dialog" aria-label="Close">×</button></div><div class="import-section"><label for="archive-file" data-i18n="archive_label">Import a .ahkproj archive</label><input type="file" accept=".ahkproj" id="archive-file"><p class="inline-warning" id="archive-warning" role="status" aria-live="polite" hidden></p><div id="archive-name-wrap" class="archive-name-wrap"><label id="archive-name-label" for="archive-name" data-i18n="import_optional_name">Project name (optional)</label><input id="archive-name" maxlength="120" autocomplete="off" placeholder="My Project"><p class="muted tiny" id="archive-name-help" data-i18n="import_optional_name_help">Leave blank to keep the name from the archive. The archive will not be modified.</p></div><button id="archive-submit" class="primary" type="button" disabled data-i18n="archive_action">Import archive</button></div><details class="legacy-import"><summary data-i18n="or_existing">Copy an existing AHK directory (advanced)</summary><form id="legacy-form" class="inner-form"><label for="legacy-path" data-i18n="legacy_path">Absolute path to the source directory</label><div class="legacy-folder-row"><input id="legacy-path" required placeholder="C:\MyAutoHotkey" autocomplete="off"><button type="button" id="legacy-browse-folder" data-i18n="legacy_browse_folder">Browse…</button></div><label for="legacy-name" data-i18n="name_label">Project name</label><input id="legacy-name" required maxlength="120" autocomplete="off"><p class="inline-warning" id="legacy-name-warning" role="status" aria-live="polite" hidden></p><label for="legacy-family" data-i18n="legacy_family">Interpreter used by the existing scripts</label><select id="legacy-family"><option value="v1">AutoHotkey v1.1</option><option value="v2">AutoHotkey v2</option></select><p class="muted tiny" data-i18n="legacy_warning">No conversion is performed. Choose the AutoHotkey version already used by the source files. The files are copied into LegacySource, without execution or Main integration.</p><div class="modal-actions"><button type="button" data-close="import-dialog" data-i18n="cancel">Cancel</button><button type="submit" data-i18n="legacy_action">Copy legacy source</button></div></form></details></div></dialog>
+<dialog id="include-dialog" aria-labelledby="include-title"><div class="modal-form">
+  <div class="modal-heading"><h2 id="include-title" data-i18n="include_title">Load AHK files</h2><button type="button" class="close" data-close="include-dialog" data-i18n-aria="cancel" aria-label="Close">×</button></div>
+  <p class="muted tiny" data-i18n="include_intro">Choose one or more AHK v1.1 files. The originals stay untouched.</p>
+  <div class="import-section include-picker"><label for="include-files" data-i18n="include_choose">Select .ahk files or resources</label><div class="include-file-picker"><input id="include-files" class="include-file-native" type="file" accept=".ahk,.png,.jpg,.jpeg,.gif,.bmp,.ico,.txt,.ini,.json" multiple><button type="button" id="include-browse" data-i18n="include_browse">Browse…</button><span id="include-file-status" class="muted tiny" aria-live="polite" data-i18n="include_files_none">No files selected.</span></div><p class="muted tiny" data-i18n="include_destination_help">Choose the destination folder for each file.</p><p class="muted tiny" id="include-v2-scope" data-i18n="include_v2_review_note" hidden></p></div>
+  <div id="include-uploads" class="include-list" role="group" data-i18n-aria="include_file_group" aria-label="Files to upload" hidden></div>
+  <button id="include-clear" type="button" data-i18n="include_clear" hidden>Clear selection</button>
+  <details id="include-existing" class="include-existing"><summary data-i18n="include_existing">Files already in the project folders</summary><p class="muted tiny" data-i18n="include_review_note">Files with unsupported dependencies need manual review.</p><div id="include-list" class="include-list" role="group" data-i18n-aria="include_existing_group" aria-label="Existing AHK files"></div></details>
+  <div class="include-preview"><strong data-i18n="include_preview">Files and includes to add to Main.ahk</strong><pre id="include-lines" aria-live="polite">—</pre></div>
+  <label class="include-confirm"><input id="include-confirm" type="checkbox"><span data-i18n="include_confirm">I reviewed these files. Their code may run when I later launch Main.ahk.</span></label>
+  <p id="include-warning" class="inline-warning" role="status" aria-live="polite" hidden></p>
+  <details id="include-ahk-diagnostic" class="include-ahk-diagnostic" hidden><summary data-i18n="include_v2_original_diagnostic">Dettagli tecnici originali AutoHotkey</summary><pre id="include-ahk-diagnostic-text"></pre></details>
+  <div class="modal-actions"><button type="button" data-close="include-dialog" data-i18n="cancel">Cancel</button><button id="include-save" class="primary" type="button" data-i18n="include_upload_action" disabled>Load and link</button></div>
+</div></dialog>
+<dialog id="rename-dialog" aria-labelledby="rename-title"><form id="rename-form" class="modal-form"><div class="modal-heading"><h2 id="rename-title" data-i18n="project_settings_title">Project settings</h2><button type="button" class="close" data-close="rename-dialog" aria-label="Close">×</button></div><label for="rename-value" data-i18n="name_label">Project name</label><input id="rename-value" required maxlength="120"><p class="inline-warning" id="rename-name-warning" role="status" aria-live="polite" hidden></p><label for="edit-tray-mode" data-i18n="tray_tooltip_label">Tray icon tooltip</label><select id="edit-tray-mode"><option value="default" data-i18n="tray_tooltip_default">Default</option><option value="project" data-i18n="name_label">Project name</option><option value="custom" data-i18n="tray_tooltip_custom">Custom</option></select><div id="edit-tray-custom-row" hidden><input id="edit-tray-custom" maxlength="127" data-i18n-aria="tray_tooltip_custom" aria-label="Custom" autocomplete="off"></div><label class="settingsCheck"><input type="checkbox" id="edit-startup"><span data-i18n="project_startup_label">Start project with Windows</span></label><p id="edit-startup-note" class="muted tiny" hidden></p><p id="edit-settings-error" class="inline-warning" role="alert" hidden></p><div class="modal-actions"><button type="button" data-close="rename-dialog" data-i18n="cancel">Cancel</button><button class="primary" type="submit" data-i18n="project_settings_apply">Apply</button></div></form></dialog>
+<section id="map-view" class="map-view" hidden aria-label="AutoHotkey Map"><iframe id="preview-frame" title="AutoHotkey Map (limited editing)" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><div id="map-loading" class="map-loading" role="status" aria-live="polite"><span class="map-loading-spinner" aria-hidden="true"></span><span data-i18n="map_loading">Loading map…</span></div></section>
+<dialog id="delete-dialog" aria-labelledby="delete-title"><form id="delete-form" class="modal-form"><div class="modal-heading"><h2 id="delete-title" data-i18n="delete_project">Delete project</h2><button type="button" class="close" data-close="delete-dialog" aria-label="Close">×</button></div><p id="delete-description" class="muted tiny" data-i18n="delete_warning">This permanently removes the entire project, including scripts, layouts and snapshots. Export a .ahkproj first if you need a copy.</p><label for="delete-name" data-i18n="delete_confirm_label">Type the project name to confirm</label><input id="delete-name" autocomplete="off" spellcheck="false" required><p class="inline-warning" id="delete-warning" role="status" aria-live="polite" hidden></p><div class="modal-actions"><button type="button" data-close="delete-dialog" data-i18n="cancel">Cancel</button><button type="submit" id="delete-confirm" class="dangerButton" data-i18n="delete_confirm" disabled>Delete permanently</button></div></form></dialog>
+</body></html>

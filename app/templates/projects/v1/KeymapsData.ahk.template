@@ -1,0 +1,18 @@
+; Public starter: no custom outputs or physical remaps.
+; Standard layers remain available for configuration in the Map.
+Keymaps_LoadData()
+{
+    global BaseMap, ShiftMap, AltGrMap, ShiftAltGrMap
+    global Keymaps_LayerBindings
+
+    BaseMap := {}
+    ShiftMap := {}
+    AltGrMap := {}
+    ShiftAltGrMap := {}
+
+    Keymaps_LayerBindings := []
+    Keymaps_LayerBindings.Push({name: "BaseMap", map: BaseMap, prefix: "$", layer: "Base"})
+    Keymaps_LayerBindings.Push({name: "ShiftMap", map: ShiftMap, prefix: "$+", layer: "Shift"})
+    Keymaps_LayerBindings.Push({name: "AltGrMap", map: AltGrMap, prefix: "<^>!", layer: "AltGr"})
+    Keymaps_LayerBindings.Push({name: "ShiftAltGrMap", map: ShiftAltGrMap, prefix: "+<^>!", layer: "Shift+AltGr"})
+}

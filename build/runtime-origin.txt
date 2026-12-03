@@ -1,0 +1,6 @@
+﻿Python: 3.14.10, official CPython Windows embeddable 64-bit package
+Original URL: https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip
+Official original archive SHA-256: 90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159
+Verified against official release page and original archive bytes.
+Copyright/license: see LICENSE.txt in this directory (PSF and bundled notices).
+The distributed Python binary is NOT licensed under this project GPL.

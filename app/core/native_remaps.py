@@ -1,0 +1,708 @@
+"""Independent, source-owned native AHK remaps, qualified by RemapGate02r2.
+Legacy alias writers and runtime remain separate. One held source at a time.
+"""
+from __future__ import annotations
+import json
+import re
+from core.project_transactions import TransactionError, _root_for_id, _path, sha256, commit_validated
+from core.visual_layers import EXCLUDED
+from core.v1_virtual_source_c53 import VIRTUAL_SOURCES
+from core.layer_trigger_conflicts import v1_headers
+from core.v1_hotkey_operations import _builder_contract
+from core.v1_keymap_outputs import _active_keyboard
+from core.v2_output_identity import SCAN_CODES, LEGACY_HOTKEY_VK
+from pathlib import Path
+import unicodedata
+from itertools import permutations
+
+SOURCE='AHK/Features/MapNativeRemaps.ahk'
+MAIN='AHK/Main.ahk'
+INCLUDE=r'#Include %A_ScriptDir%\Features\MapNativeRemaps.ahk'
+HEADER='; AutoHotkey Map - native remaps (managed, alternate sources only).\n'
+# Scan identities retained for Numpad, conflict checking and old records.
+NUMPAD_SC=dict(zip(('Numpad0','Numpad1','Numpad2','Numpad3','Numpad4','Numpad5','Numpad6','Numpad7','Numpad8','Numpad9','NumpadDot','NumpadDiv','NumpadMult','NumpadSub','NumpadAdd'),('052','04f','050','051','04b','04c','04d','047','048','049','053','135','037','04a','04e')))
+NUMPAD_OFF=dict(zip(('Numpad0','Numpad1','Numpad2','Numpad3','Numpad4','Numpad5','Numpad6','Numpad7','Numpad8','Numpad9','NumpadDot'),('NumpadIns','NumpadEnd','NumpadDown','NumpadPgDn','NumpadLeft','NumpadClear','NumpadRight','NumpadHome','NumpadUp','NumpadPgUp','NumpadDel')))
+CHAR_SC={p:'sc'+v.upper() for p,v in SCAN_CODES.items()}
+NUMPAD_SOURCE={k:'sc'+v.upper() for k,v in NUMPAD_SC.items()}
+NUMPAD_VK={**{f'Numpad{i}':f'{0x60+i:02x}' for i in range(10)},'NumpadDot':'6e','NumpadDiv':'6f','NumpadMult':'6a','NumpadSub':'6d','NumpadAdd':'6b'}
+NUMPAD_OFF_VK=dict(zip(NUMPAD_OFF,('2d','23','28','22','25','0c','27','24','26','21','2e')))
+def literal(value):
+    return isinstance(value,str) and len(value)==1 and value.isprintable() and not value.isspace() and unicodedata.category(value)[0] in 'LNPS' and value not in '{}%:'
+
+# The supported alphabet is derived from shipped input profiles, not a hardcoded punctuation list.
+# Custom one-character profile inputs are admitted by the same validation rule.
+def valid_source(value):
+    return value in SOURCES.values() or literal(value)
+
+def valid_target(value):
+    return value in TARGETS or literal(value) or bool(compound_keys(value))
+
+def ahk_glyph(value,source=False):
+    if len(value)==1 and source and value in (';', '`'):
+        return '`'+value
+    return value
+
+STANDARD_MODIFIER_TARGETS=('LCtrl','RCtrl','LShift','RShift','LAlt','RAlt','LWin','RWin')
+# These are semantic destinations, not literal AHK key names. Their generated
+# down/up declarations use only native SendEvent, with the same input level
+# as the existing remaps. No dispatcher, timers, runtime or ownership state.
+ALTGR_TARGETS={'AltGr':('LCtrl','RAlt'),'Shift+AltGr':('LShift','LCtrl','RAlt')}
+MODIFIER_FAMILY={k:k[1:] for k in STANDARD_MODIFIER_TARGETS}
+# Generic destinations are semantic choices. Windows needs a concrete key;
+# use the already qualified left-hand event for a generic modifier.
+GENERIC_TARGETS={'Ctrl':'LCtrl','Shift':'LShift','Alt':'LAlt','Win':'LWin'}
+MODIFIER_FAMILY.update({k:k for k in GENERIC_TARGETS})
+MODIFIER_FAMILY['AltGr']='AltGr'
+
+def compound_keys(target):
+    if target in ALTGR_TARGETS:return ALTGR_TARGETS[target]
+    parts=target.split('+') if isinstance(target,str) else []
+    if not 2<=len(parts)<=3 or any(k not in MODIFIER_FAMILY for k in parts):return ()
+    families=[MODIFIER_FAMILY[k] for k in parts]
+    # AltGr already owns Ctrl and Alt. Do not permit overlapping families.
+    if len(set(families))!=len(families) or ('AltGr' in families and set(families)&{'Ctrl','Alt'}):return ()
+    keys=tuple(key for part in parts for key in ALTGR_TARGETS.get(part,(GENERIC_TARGETS.get(part,part),)))
+    return keys if len(keys)<=3 else ()
+
+def compound_choices(choices):
+    mods=[k for k in choices if k in MODIFIER_FAMILY]
+    return list(dict.fromkeys('+'.join(parts)
+      for n in (2,3) for parts in permutations(mods,n) if compound_keys('+'.join(parts))))
+
+def remap_lines(src,target,family, *, legacy_fkeys=False):
+    lhs=ahk_glyph(src,source=True)
+    keys=compound_keys(target)
+    # Function-key destinations may be prefixes of hook hotkeys. Native
+    # shorthand inherits the Main's SendMode (Input can bypass that hook).
+    # Use the same explicit event contract as compound modifier remaps.
+    if not keys and not legacy_fkeys and re.fullmatch(r'F(?:[1-9]|1[0-9]|2[0-4])',target):
+        keys=(target,)
+    if not keys:
+        return [f'{lhs}::{ahk_glyph(GENERIC_TARGETS.get(target,target))}\n']
+    down='{Blind}'+''.join('{'+k+' DownR}' for k in keys)
+    up='{Blind}'+''.join('{'+k+' Up}' for k in reversed(keys))
+    def line(header,sequence):
+        if family=='v1':return f'{header}::SendEvent, {sequence}\n'
+        return f'{header}::SendEvent("{sequence}")\n'
+    return [line('*'+lhs,down),line('*'+lhs+' Up',up)]
+
+def right_alt_is_altgr(data):
+    # A profile with AltGr or a hardware role explicitly marked AltGr is not
+    # equivalent to a single RAlt remap. Offer the explicit AltGr destination.
+    profile=data.get('input_profile') or {}
+    layout=data.get('keyboard_layout') or {}
+    return any('altgr' in k or 'shift_altgr' in k for k in profile.get('keys',{}).values()) or any(
+        str(k.get('input','')).casefold()=='ralt' and k.get('alt_gr') is True for k in layout.get('keys',[]))
+
+TARGETS=tuple(dict.fromkeys([*STANDARD_MODIFIER_TARGETS,*GENERIC_TARGETS,*ALTGR_TARGETS,*(f'F{i}' for i in range(1,25)),*'abcdefghijklmnopqrstuvwxyz0123456789', 'Esc','Backspace','Tab','Space','Enter','NumpadEnter','Home','End','PgUp','PgDn','Insert','Delete','Up','Down','Left','Right','AppsKey','PrintScreen','CapsLock','NumLock','ScrollLock',*NUMPAD_SC,*NUMPAD_OFF.values(),*CHAR_SC.values()]))
+# Literal keyboard inputs with an ordinary down/up contract. Character keys
+# are admitted only after checking actual project hotkeys/outputs and layout.
+SOURCES={s.casefold():s for s in (*VIRTUAL_SOURCES, 'Esc','Backspace', *'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') if s.casefold() not in EXCLUDED}
+SOURCES.update({s.casefold():s for s in (*CHAR_SC.values(),*NUMPAD_SOURCE.values())})
+# Physical aliases of the navigation and function keys (including VK forms).
+NAMED_SC=dict(zip(('home','end','pgup','pgdn','insert','delete','up','down','left','right','esc','backspace','appskey'),('147','14f','149','151','152','153','148','150','14b','14d','001','00e','15d')))
+NAMED_VK=dict(zip(('home','end','pgup','pgdn','insert','delete','up','down','left','right','esc','backspace','appskey'),('24','23','21','22','2d','2e','26','28','25','27','1b','08','5d')))
+NAMED_SC.update({f'f{i}':f'{(0x3a+i if i<=10 else 0x57+i-11 if i<=12 else 0x64+i-13 if i<=23 else 0x76):03x}' for i in range(1,25)})
+NAMED_VK.update({f'f{i}':f'{0x6f+i:02x}' for i in range(1,25)})
+
+def equivalent(token):
+    value=token.casefold();out={value}
+    for name,sc in NUMPAD_SOURCE.items():
+        group={name.casefold(),sc.casefold(),NUMPAD_OFF.get(name,name).casefold()}
+        if value in group:out|=group
+    for name,sc in NAMED_SC.items():
+        if value in {name,'sc'+sc}:out|={name,'sc'+sc}
+    return out
+
+def source_identity(item,base=None):
+    phys=item.get('physical_id');src=str(item.get('input') or '')
+    if src.casefold() in EXCLUDED or item.get('configurable') is False:return None
+    numpad=next((k for k in NUMPAD_SOURCE if k.casefold()==src.casefold()),None)
+    if numpad:return NUMPAD_SOURCE[numpad]
+    if phys in CHAR_SC:
+        value=str(base or src).lower()
+        return value if literal(value) else None
+    return SOURCES.get(src.casefold())
+
+def native_base(item,layout,profile):
+    phys=item.get('physical_id');base=(profile.get('keys',{}).get(phys) or {}).get('base',item.get('input',''))
+    if layout.get('input_profile_mode')=='custom':base=(layout.get('input_overrides',{}).get(phys) or {}).get('base',base)
+    return str(base or '')
+
+def target_keyboard(data):
+    active=data.get('keyboard_layout') or {};profile=data.get('input_profile') or {}
+    standard='104-ANSI-fullsize' if str(active.get('standard','')).upper()=='ANSI' else '105-ISO-fullsize'
+    template=json.loads((Path(__file__).resolve().parents[1]/'defaults/layouts/Keyboards'/f'{standard}.json').read_text(encoding='utf-8-sig'))
+    for item in template['keys']:
+        phys=item['physical_id'];base=native_base(item,{},profile)
+        if phys in CHAR_SC:
+            item['scan_identity']=CHAR_SC[phys]
+            item['target']=base.lower() if literal(base.lower()) else ''
+            item['label']=base.upper() if base.isascii() and base.isalpha() else base
+        else:item['target']=str(item.get('input',''))
+        if phys=='AltRight':
+            item['label']='Alt Gr' if right_alt_is_altgr(data) else 'Alt'
+            if right_alt_is_altgr(data):item['target']='AltGr'
+        # The current input profile supplies the displayed glyph; no project aliases are copied.
+        item['target']=next((x for x in TARGETS if x.casefold()==item['target'].casefold()),item['target'])
+    template['input_profile']=active.get('input_profile') or profile.get('id')
+    return template
+
+def target_label(target,data,keyboard):
+    if target.lower().startswith('sc'):
+        for item in keyboard['keys']:
+            if item['target'].casefold()==target.casefold():
+                return native_base(item,{},data.get('input_profile') or {}) or target
+        phys=next((p for p,v in CHAR_SC.items() if v.casefold()==target.casefold()),None)
+        return (data.get('input_profile') or {}).get('keys',{}).get(phys,{}).get('base') or target
+    return target
+
+def render(records,family, *, legacy_fkeys=False):
+    if family not in ('v1','v2') or len(records)>128:raise TransactionError('Invalid native remap family or size')
+    sources=set();targets=set();lines=[HEADER, '#If\n' if family=='v1' else '#HotIf\n', '#InputLevel 1\n']
+    for a in sorted(records,key=lambda a:(a['physical'].casefold(),a['source'].casefold())):
+        phys,src,target=(a[k] for k in ('physical','source','target'))
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or not valid_source(src) or not valid_target(target) or equivalent(src)&sources:
+            raise TransactionError('Invalid native remap identity')
+        sources.update(equivalent(src));targets.update(equivalent(target))
+        lines.append(f'; @AHKMAP-NATIVE-REMAP: {phys} {src} {target}\n')
+        lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys))
+    if sources&targets:raise TransactionError('Native remap chains or cycles are not supported')
+    text=''.join(lines+['#InputLevel 0\n']);return text.encode('ascii' if text.isascii() else 'utf-8-sig')
+
+def parse(blob,family):
+    text=blob.decode('utf-8-sig')
+    records=[dict(zip(('physical','source','target'),m.groups())) for m in re.finditer(r'(?m)^; @AHKMAP-NATIVE-REMAP: ([A-Za-z0-9_.-]{1,80}) (\S+) (\S+)\n',text)]
+    # Accept both complete canonical generations, never arbitrary manual code.
+    # Read-only operations do not upgrade old files. The next explicit remap
+    # write uses the current grammar through the existing validated transaction.
+    if render(records,family)!=blob and render(records,family,legacy_fkeys=True)!=blob:
+        raise TransactionError('MapNativeRemaps contains manual or unsupported code')
+    return records
+
+def inspect(pid,family):
+    root=_root_for_id(pid);main=_path(root,MAIN).read_bytes();path=_path(root,SOURCE)
+    blob=path.read_bytes() if path.exists() else None
+    matches=re.findall(r'(?im)^\s*#Include\s+%A_ScriptDir%\\Features\\MapNativeRemaps\.ahk[ \t]*$',main.decode('utf-8-sig'))
+    if len(matches)>1 or bool(matches)!=(blob is not None) or main.lower().count(b'mapnativeremaps.ahk')!=len(matches):
+        raise TransactionError('Native remap include is ambiguous or missing')
+    for candidate in (root/'AHK').rglob('*.ahk'):
+        rel=candidate.relative_to(root).as_posix()
+        if rel.casefold() in (MAIN.casefold(),SOURCE.casefold()) or rel.casefold().startswith('ahk/_runtime/'):continue
+        if re.search(rb'(?im)^\s*#Include(?:Again)?\b[^\r\n]*MapNativeRemaps\.ahk',_path(root,rel).read_bytes()):raise TransactionError('Native remap include already referenced elsewhere')
+    return root,main,blob,parse(blob,family) if blob is not None else []
+
+def key_tokens(item,base=None):
+    src=str(item.get('input') or '').casefold();phys=item.get('physical_id');tokens={str(base).casefold() if phys in CHAR_SC and base else src}
+    sc=SCAN_CODES.get(phys) or NAMED_SC.get(src) or NUMPAD_SC.get(str(item.get('input','')))
+    identity=source_identity(item,base)
+    if identity:tokens.update(equivalent(identity))
+    if phys in LEGACY_HOTKEY_VK:tokens.add(LEGACY_HOTKEY_VK[phys].casefold())
+    vk_key=str(base).casefold() if phys in CHAR_SC and base else src
+    vk=NAMED_VK.get(vk_key) or (f'{ord(vk_key.upper()):02x}' if re.fullmatch(r'[a-z0-9]',vk_key) else None)
+    if sc:tokens.add('sc'+sc.casefold())
+    if vk:tokens.add('vk'+vk.casefold())
+    if sc and vk:tokens.add('vk'+vk.casefold()+'sc'+sc.casefold())
+    for name,scan in NUMPAD_SOURCE.items():
+        if identity==scan:
+            for code in filter(None,(NUMPAD_VK.get(name),NUMPAD_OFF_VK.get(name))):
+                tokens.add('vk'+code+'sc'+scan[2:].casefold())
+                # Plain navigation VKs may also match the NumLock-off position.
+                tokens.add('vk'+code)
+    # A named VK and the actual physical character may differ on custom layouts.
+    if src=='esc':tokens.add('escape')
+    if src=='pgup':tokens.add('prior')
+    if src=='pgdn':tokens.add('next')
+    if src=='delete':tokens.add('del')
+    if src=='insert':tokens.add('ins')
+    if src=='backspace':tokens.add('bs')
+    return tokens
+
+def _uses(header,tokens):
+    # Match actual keys, not the '+', '<' or '&' syntax of other hotkeys.
+    header=str(header).strip()
+    if not header:return False
+    header=header.split('::',1)[0].strip()
+    header=re.sub(r'(?i)\s+up$','',header)
+    for key in re.split(r'\s+&\s+',header):
+        key=key.strip()
+        while len(key)>1 and key[0] in '~*$<>!^+#':key=key[1:]
+        if key in ('`;', '``'):key=key[1:]
+        key=key.casefold()
+        aliases={key}
+        m=re.fullmatch(r'vk([0-9a-f]{2})sc([0-9a-f]{3})',key)
+        if m:aliases.update(('vk'+m[1],'sc'+m[2]))
+        if tokens&aliases:return True
+    return False
+
+def _legacy_targets(data,legacy):
+    editor=data.get('keymap_editor') or {}
+    return {str(a.get('target','')).casefold() for a in legacy}|{str(b.get('trigger','')).casefold() for b in editor.get('custom_bindings',[])}|{str(b.get('trigger','')).casefold() for b in editor.get('standard_projections',[])}
+
+def projection(pid,data):
+    """Return UI eligibility and authoritative records. Read errors fail closed."""
+    editor=data.get('keymap_editor') or {};legacy=list(editor.get('virtual_inputs',[]))
+    family='v2' if data.get('v2_index') else 'v1'
+    empty={'writable':False,'rows':[],'eligible':{},'targets':[],'legacy_physical':[a['physical'] for a in legacy]}
+    try:
+        root,main,blob,rows=inspect(pid,family)
+        # Both source families are inspected across the complete project,
+        # including disconnected files, not only the currently selected scope.
+        with _builder_contract() as parser:headers,_=v1_headers(root,parser,exclude=(SOURCE,))
+        keys=(data.get('keyboard_layout') or {}).get('keys',[])
+        all_aliases=legacy+rows
+        profile=data.get('input_profile') or {};native_keys=profile.get('keys') or {}
+        active=data.get('keyboard_layout') or {}
+        keyboard=target_keyboard(data)
+        # Only the active profile defines which named character shares a scan.
+        # Do not allow a chain through two spellings of one keyboard input.
+        char_groups=[]
+        for phys,scan in CHAR_SC.items():
+            value=native_base({'physical_id':phys},active,profile)
+            if isinstance(value,str) and value:char_groups.append({scan.casefold(),value.casefold()})
+        def identities(token):
+            result=equivalent(token)
+            return result.union(*(group for group in char_groups if result&group))
+        used=set().union(*(identities(a['source']) for a in all_aliases));dest=set().union(*(identities(a['target']) for a in all_aliases))
+        source_ids={k.get('physical_id'):source_identity(k,native_base(k,active,profile)) for k in keys}
+        # Resolve the saved source by AHK identity in the current layout, not
+        # by the position where the remap was originally created. Old scans
+        # remain physical; named/glyph sources follow the active profile.
+        def matches_source(item,source):
+            phys=item.get('physical_id'); identity=source_ids.get(phys)
+            if item.get('configurable') is False:return False
+            if source.casefold().startswith('sc'):
+                return source.casefold() in key_tokens(item,native_base(item,active,profile))
+            return bool(identity and equivalent(identity)&equivalent(source))
+        mapped={};ambiguous=set()
+        for a in rows:
+            candidates=[k for k in keys if matches_source(k,a['source'])]
+            if len(candidates)==1:
+                phys=candidates[0]['physical_id']
+                if phys in ambiguous:continue
+                if phys in mapped:
+                    # A new input profile can make a saved literal and an old
+                    # scan coincide. Preserve both records, but do not expose
+                    # an ambiguous edit or erase unrelated projections.
+                    ambiguous.add(phys);mapped.pop(phys);continue
+                mapped[phys]=a
+                if not source_ids.get(phys):source_ids[phys]=a['source']
+        occupied=_legacy_targets(data,legacy)
+        # Visual layers are metadata, not source ownership. A remap can
+        # leave a visual layer without a physical source; its trigger and
+        # metadata remain intact. Real hotkeys/outputs still reserve inputs.
+        managed_keys={str(k).casefold() for values in (editor.get('outputs') or {}).values() for k,v in values.items() if v}
+        entries=[e for e in data.get('entries',[]) if e.get('kind')=='hotkey' and str(e.get('source','')).replace('\\','/').casefold()!=SOURCE.casefold()]
+        # Mouse layout source identities must not be intercepted by a keyboard alias.
+        mouse=set()
+        for path in (root/'Hardware/Layouts/Mice').glob('*.json'):
+            mouse.update(str(c.get('input','')).casefold() for c in json.loads(_path(root,path.relative_to(root).as_posix()).read_text(encoding='utf-8-sig')).get('controls',[]) if isinstance(c,dict))
+        eligible={};source_reasons={};owned=mapped;legacy_phys={a['physical'] for a in legacy}
+        # A custom legacy layer is a legitimate destination, not a source.
+        # Only named custom bindings qualify here: standard replicas and
+        # targets of pre-existing legacy remaps still need separate migration.
+        # Do not change source eligibility or the legacy runtime.
+        legacy_blocked={str(a.get('target','')).casefold() for a in legacy}
+        legacy_blocked|={str(b.get('trigger','')).casefold() for b in editor.get('standard_projections',[])}
+        legacy_blocked|={str(b.get('trigger','')).casefold() for b in editor.get('custom_bindings',[]) if not str(b.get('map','')).startswith('Keymaps_Custom_')}
+        for item in keys:
+            phys=item.get('physical_id');src=str(item.get('input') or '').casefold();base=native_base(item,active,profile)
+            tokens=key_tokens(item,base);identity=source_ids.get(phys)
+            if base:tokens.add(base.casefold())
+            if phys in CHAR_SC and identity:
+                glyphs=dict(native_keys.get(phys) or {})
+                if (data.get('keyboard_layout') or {}).get('input_profile_mode')=='custom':glyphs.update((data.get('keyboard_layout') or {}).get('input_overrides',{}).get(phys) or {})
+                tokens.update(str(v).casefold() for v in glyphs.values() if isinstance(v,str) and len(v)==1)
+            if not isinstance(phys,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or phys in legacy_phys or phys in ambiguous or not identity or src in EXCLUDED or item.get('configurable') is False:continue
+            if sum(source_ids.get(k.get('physical_id'))==identity for k in keys)!=1:
+                source_reasons[phys]='unavailable';continue
+            if phys in owned:
+                # Preserve old scan-based and uppercase records without rewriting.
+                if matches_source(item,owned[phys]['source']):eligible[phys]={'source':owned[phys]['source'],'can_set':False,'owner_source':owned[phys]['source']}
+                else:continue
+            reason=None
+            if tokens&dest or (identities(identity)&used and phys not in owned):reason='remap'
+            elif tokens&(occupied|mouse):reason='reserved'
+            elif tokens&managed_keys:reason='output'
+            elif any(_uses(h,tokens) for h in headers) or any(tokens&{str(e.get('key','')).casefold(),*(str(m).casefold() for m in e.get('modifiers',[])),*(str(m).casefold() for m in e.get('held_keys',[]))} or _uses(e.get('raw',''),tokens) for e in entries):reason='hotkey'
+            if reason:source_reasons[phys]=reason
+            else:eligible[phys]={'source':owned[phys]['source'] if phys in owned else identity,'can_set':True,**({'owner_source':owned[phys]['source']} if phys in owned else {})}
+        # Named custom layers do not reserve the destination. The existing
+        # AHK declarations and runtime are not migrated or rewritten.
+        # The keypad already represents the physical positions. NumLock-off
+        # variants remain readable in old records, but are not new choices.
+        choices=list(dict.fromkeys([*(f'F{i}' for i in range(13,25)),*(k['target'] for k in keyboard['keys'] if k['target']),*(['Shift+AltGr'] if right_alt_is_altgr(data) else [])]))
+        targets=[t for t in choices if valid_target(t) and not identities(t)&(used|legacy_blocked) and not (t=='RAlt' and right_alt_is_altgr(data))]
+        # Presentation only: the existing target list is still authoritative.
+        target_reasons={t:('remapped' if identities(t)&used else 'incompatible')
+                        for t in choices if t not in targets}
+        targets.extend(k for k,v in GENERIC_TARGETS.items() if v in targets)
+        targets=list(dict.fromkeys([*targets,*compound_choices(targets)]))
+        for info in eligible.values():info['targets']=[t for t in targets if not identities(t)&identities(info['source'])]
+        active_rows=[]
+        for phys,a in mapped.items():
+            if phys in legacy_phys:continue
+            item=next(k for k in keys if k.get('physical_id')==phys)
+            active_rows.append({**a,'physical':phys,'source':str(item.get('input','')),'target':target_label(a['target'],data,keyboard),'native_target':a['target'],'display_source':native_base(item,active,profile) or str(item.get('input',''))})
+        return {'writable':True,'rows':rows,'active_rows':active_rows,'ambiguous_physical':sorted(ambiguous),'eligible':eligible,'source_reasons':source_reasons,'targets':targets,'target_reasons':target_reasons,'target_keyboard':keyboard,'legacy_physical':list(legacy_phys),'main_hash':sha256(main),'source_hash':sha256(blob) if blob is not None else None}
+    except (OSError,ValueError,TypeError,KeyError,TransactionError):
+        return empty
+
+def write(pid,request,interpreter=None):
+    from core.project_analysis import render_project_preview
+    if set(request)!={'physical_id','target','main_hash','source_hash','keyboard_id','keyboard_layout_hash'}:raise TransactionError('Invalid native remap request')
+    root=_root_for_id(pid)
+    def pins():
+        return {p.relative_to(root).as_posix():sha256(_path(root,p.relative_to(root).as_posix()).read_bytes()) for p in (root/'AHK').rglob('*.ahk') if not p.relative_to(root).as_posix().casefold().startswith('ahk/_runtime/')}
+    before=pins()
+    data=json.JSONDecoder().raw_decode(render_project_preview(pid).decode('utf-8').split('const DATA = ',1)[1])[0]
+    state=data['native_remap_state'];family='v2' if data.get('v2_index') else 'v1'
+    root,main,blob,rows=inspect(pid,family)
+    if pins()!=before or not state['writable'] or any(request[k]!=state[k] for k in ('main_hash','source_hash')):raise TransactionError('Native remap source changed; reopen Map')
+    layout,layout_rel,active_hash=_active_keyboard(root,request['keyboard_id'],request['keyboard_layout_hash'])
+    if request['keyboard_id']!=data.get('active_devices',{}).get('keyboard'):raise TransactionError('Active keyboard changed')
+    phys=request['physical_id'];target=request['target']
+    if not isinstance(phys,str) or not isinstance(target,str):raise TransactionError('Invalid native remap request')
+    eligible=state['eligible'].get(phys);prior=next((a for a in rows if eligible and a['source']==eligible.get('owner_source')),None)
+    if not eligible or (target and (not eligible['can_set'] or target not in eligible['targets'])) or (not target and not prior):raise TransactionError('Native remap source or target unavailable')
+    new=[a for a in rows if a is not prior]
+    if target:new.append({'physical':prior['physical'] if prior else phys,'source':eligible['source'],'target':target})
+    result=render(new,family)
+    if result==blob:return {'hashes':{SOURCE:sha256(blob)},'updated':[]}
+    changes={SOURCE:result};expected={SOURCE:state['source_hash']}
+    if blob is None:
+        nl=b'\r\n' if b'\r\n' in main else b'\n'
+        changes[MAIN]=main+(b'' if main.endswith(b'\n') else nl)+INCLUDE.encode('ascii')+nl
+        expected[MAIN]=state['main_hash']
+    deps={rel:digest for rel,digest in before.items() if rel not in changes}
+    deps[layout_rel]=request['keyboard_layout_hash'];deps['Hardware/[Local]/active.ini']=active_hash
+    # The shared transaction can derive legacy alias edits. Reject unexpected
+    # staged changes, rather than allowing this independent writer to alter them.
+    def validate(stage):
+        after={p.relative_to(stage).as_posix():sha256(p.read_bytes()) for p in (stage/'AHK').rglob('*.ahk') if not p.relative_to(stage).as_posix().casefold().startswith('ahk/_runtime/')}
+        wanted=dict(before);wanted.update({rel:sha256(raw) for rel,raw in changes.items()})
+        if after!=wanted:raise TransactionError('Native remap would modify legacy sources; conversion required')
+        if family=='v1':
+            from core.project_write_adapter import validate_v1_stage
+            validate_v1_stage(stage,interpreter,tuple(changes))
+        else:
+            from core.v2_interpreter import validate_v2_staged_main
+            validate_v2_staged_main(stage)
+    return commit_validated(pid,changes,expected,validate,dependencies=deps)
+
+
+def inject(html,pid):
+    # Windows worker serializes HTML as CRLF; all asserted hooks use LF.
+    source=html.decode('utf-8').replace('\r\n','\n');at=source.index('const DATA = ')+len('const DATA = ')
+    data,end=json.JSONDecoder().raw_decode(source[at:]);state=projection(pid,data)
+    data['native_remap_state']=state
+    if state['writable']:
+        editor=data['keymap_editor'];editor['virtual_inputs']=[*editor.get('virtual_inputs',[]),*state['active_rows']]
+        editor['virtual_input_sources']=sorted(set(editor.get('virtual_input_sources',[]))|{x['source'] for x in state['eligible'].values()})
+        if state['rows']:
+            data['entries']=[e for e in data.get('entries',[]) if str(e.get('source','')).replace('\\','/').casefold()!=SOURCE.casefold()]
+    source=source[:at]+json.dumps(data,ensure_ascii=False).replace('</','<\\/')+source[at+end:]
+    def one(old,new):
+        nonlocal source
+        if source.count(old)!=1:raise RuntimeError('Native remap preview contract: '+old[:80])
+        source=source.replace(old,new,1)
+    one('function canReassignVirtualInput(item){', '''const nativeSingleModifiers=['LCtrl','RCtrl','LShift','RShift','LAlt','RAlt','LWin','RWin','AltGr','Ctrl','Shift','Alt','Win'];
+function nativeCompoundParts(token){if(token==='Shift+AltGr')return ['Shift','AltGr'];return typeof token==='string'&&token.includes('+')&&token.split('+').every(x=>nativeSingleModifiers.includes(x))?token.split('+'):[];}
+function nativeModifierParts(token){return nativeSingleModifiers.includes(token)?[token]:nativeCompoundParts(token);}
+function renderPickerLegends(g,item,w,h,remapped,layoutObj){
+  const native=profileNativeForItem(item,layoutObj);
+  if(native&&isSingleProfileCharacter(native.base)){
+    const letter=isNormalLetterNative(native);
+    if(remapped){addCornerLegend(g,letter?native.shift:native.base,8,letter?17:h-8,'start');return;}
+    const value=(field)=>native[field];
+    addCornerLegend(g,value('shift','Shift'),8,17,'start');
+    if(!letter)addCornerLegend(g,value('base','Base'),8,h-8,'start');
+    addCornerLegend(g,value('shift_altgr','Shift+AltGr'),w-8,17,'end');
+    addCornerLegend(g,value('altgr','AltGr'),w-8,h-8,'end');return;
+  }
+  const text=document.createElementNS(NS,'text');text.setAttribute('x','8');text.setAttribute('y','17');setTrimmedTextWithTooltip(g,text,String(item.label||item.input||item.target||''),Math.max(3,Math.floor(w/8)));g.append(text);
+}
+function nativeRemapBadgeReserved(item){const n=profileNativeForItem(item);return n&&isSingleProfileCharacter(n.base)&&!isNormalLetterNative(n)?16:0;}
+function fitNativeRemapBadge(badge,w,reserved=0){
+  const ctx=document.createElement('canvas').getContext('2d');if(!ctx)return;
+  ctx.font='600 10px Inter, Segoe UI, Arial, sans-serif';
+  const full=badge.textContent,available=Math.max(0,w-11-reserved);
+  if(ctx.measureText(full).width>available){badge.textContent='→ …';}
+  // The key's SVG title retains the complete destination. Never shrink or
+  // horizontally compress the default 10px badge to fit long combinations.
+  badge.style.fontSize='10px';
+}
+function nativeRemapForItem(item){return item&&DATA.native_remap_state?.active_rows?.find(a=>a.physical===item.physical_id&&normKey(a.source)===normKey(item.input));}
+function nativeRemapForKey(key){return nativeRemapForItem(keyboardLayoutItem(key));}
+function nativeRemapHotkeyTarget(key){const a=nativeRemapForKey(key);if(!a)return key;const target=a.native_target;return (target===';'||target==='`')?'`'+target:target;}
+function nativeRemapIsTrigger(key){const a=nativeRemapForKey(key);return Boolean(a&&modifierDefForItem(keyboardLayoutItem(key),key));}
+function canReassignVirtualInput(item){
+  if(item&&!DATA.native_remap_state?.legacy_physical?.includes(item.physical_id))return Boolean(DATA.native_remap_state?.eligible?.[item.physical_id]);''')
+    source=source.replace("/^F(?:1[3-9]|2[0-4])$/.test(softwareAlias.target)","(softwareAlias.native_target||/^F(?:1[3-9]|2[0-4])$/.test(softwareAlias.target))")
+    source=source.replace("/^F(?:1[3-9]|2[0-4])$/.test(v.target)","(v.native_target||/^F(?:1[3-9]|2[0-4])$/.test(v.target))")
+    one('    if(isStandardCharKey(item)||(historicalOutputInput(item)&&(previewHasStandardOutput(item)||namedOutputPreview!==null))){', '''    if(softwareAlias&&isStandardCharKey(item)){
+      renderPickerLegends(g,item,w,h,true,KEYBOARD_LAYOUT);
+    }else if(isStandardCharKey(item)||(historicalOutputInput(item)&&(previewHasStandardOutput(item)||namedOutputPreview!==null))){''')
+    # Both selectors share native corner placement; no changes to unassigned main keys.
+    start=source.index("    const text=document.createElementNS(NS,'text');",source.index('function openVisualLayerPicker(){'))
+    stop=source.index('    const secondaryLabel=',start)
+    source=source[:start]+"    renderPickerLegends(g,item,U*Number(item.w||1)-KEY_GAP_PX,U*Number(item.h||1)-KEY_GAP_PX,Boolean(softwareAlias),KEYBOARD_LAYOUT);\n"+source[stop:]
+    # The same badge also occurs in the layer picker; fit both badges.
+    pos=source.index("badge.textContent='→ '+softwareAlias.target;",source.index('function renderKeyboard('))
+    end=pos+len("badge.textContent='→ '+softwareAlias.target;")
+    source=source[:end]+"fitNativeRemapBadge(badge,w,nativeRemapBadgeReserved(item));"+source[end:]
+    pos=source.index("badge.textContent='→ '+softwareAlias.target;",source.index('function openVisualLayerPicker('))
+    end=pos+len("badge.textContent='→ '+softwareAlias.target;")
+    source=source[:end]+"fitNativeRemapBadge(badge,w,nativeRemapBadgeReserved(item));"+source[end:]
+    source=source.replace('detailKeycap(detailAliasRoute.source)', 'detailKeycap(detailAliasRoute.display_source||detailAliasRoute.source)')
+    # Resolve new directional modifier remaps using the same native modifier
+    # selection path as actual keys, not a synthetic custom layer. Existing
+    # legacy aliases and ordinary keys retain their original logic.
+    one("function modifierDefForItem(item,inputValue=''){", """function modifierDefForItem(item,inputValue=''){
+  const nativeModifier=nativeRemapForItem(item)?.native_target;
+  if(nativeModifierParts(nativeModifier).length)return {token:nativeModifier,label:nativeModifier.split('+').join(' + ')};""")
+    # The combined replica selects the two existing native filters. Never
+    # insert a synthetic compound token into activeModifiers or the writers.
+    one('function modifierIsSelected(token){', """function modifierIsSelected(token){
+  if(token==='Shift+AltGr')return activeModifiers.has('AltGr')&&modifierIsSelected('LShift');
+  const parts=nativeCompoundParts(token);if(parts.length)return parts.every(modifierIsSelected);""")
+    # Keep visual-layer filters logical, but remember the clicked physical
+    # source independently of selectedKey (which is reserved for inspection).
+    one("function toggleModifierKey(item,inputValue=''){", """const visualSelectionSources=new Map();
+function toggleModifierKey(item,inputValue=''){""")
+    one('function rerender(){', """function rerender(){
+  for(const token of visualSelectionSources.keys())if(!activeModifiers.has(token))visualSelectionSources.delete(token);""")
+    one('  if(!toggleFamilyModifier(def.token)){', """  if(visualLayerForInput(def.token)){
+    const token=def.token,was=activeModifiers.has(token);
+    // A rebuilt page may restore the logical filter without click history.
+    // Prefer its restored inspected source, otherwise the direct source.
+    const candidates=visualLayerItems(token);
+    const inspected=selectedKey?keyboardLayoutItem(selectedKey):null;
+    const prior=visualSelectionSources.get(token)||
+      (candidates.includes(inspected)?inspected:candidates.find(k=>!virtualInputForItem(k))||candidates[0]);
+    if(was&&prior===item){activeModifiers.delete(token);visualSelectionSources.delete(token);}
+    else{activeModifiers.add(token);visualSelectionSources.set(token,item);}
+  }else if(nativeCompoundParts(def.token).length){
+    const parts=nativeCompoundParts(def.token),was=modifierIsSelected(def.token);
+    for(const part of parts){const family=modifierFamily(part)||part;for(const token of [...activeModifiers])if(token===family||token===part||modifierFamily(token)===family)activeModifiers.delete(token);}
+    if(!was)for(const part of parts)activeModifiers.add(part);
+  }else if(!toggleFamilyModifier(def.token)){""")
+    # Keep a remapped visual-layer source inspectable only while its layer
+    # is selected. On toggle-off clear the physical selection too, just as
+    # for a direct visual trigger; other active modifier filters stay intact.
+    one('selectedKey=virtualInputForItem(item)?layoutItemInput(item):null;',
+        'selectedKey=virtualInputForItem(item)&&!(nativeRemapForItem(item)&&visualLayerForInput(def.token)&&!modifierIsSelected(def.token))?layoutItemInput(item):null;')
+    # Restore native selectors even if a compact keyboard lacks a physical
+    # AltGr/Shift key but contains the compound remap.
+    one("    for(const family of ['Ctrl','Shift','Alt','Win'])if(availableFamilySides(family).length)valid.add(family);", """    for(const family of ['Ctrl','Shift','Alt','Win'])if(availableFamilySides(family).length)valid.add(family);
+    for(const token of [...valid])if(nativeCompoundParts(token).length){valid.delete(token);for(const part of nativeCompoundParts(token)){valid.add(part);if(modifierFamily(part))valid.add(modifierFamily(part));}}""")
+    one("const visualLayerExcluded=new Set(['ctrl'", "const visualLayerExcluded=new Set(['shift+altgr','ctrl'")
+    one('if(visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical)))', 'if(nativeModifierParts(nativeRemapForItem(item)?.native_target).length||visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical)))')
+    # Generic family selection must keep the aliased physical key inspectable
+    # and retain the restore button, including its first (generic) click.
+    one('modifiers.includes(modifierDefForItem(selectedItem,selectedKey)?.token);',
+        '(modifiers.includes(modifierDefForItem(selectedItem,selectedKey)?.token)||(nativeRemapForItem(selectedItem)&&modifierIsSelected(modifierDefForItem(selectedItem,selectedKey)?.token)));')
+    one('modifierTokens.some(token=>normKey(token)===normKey(aliasToken))',
+        'modifierTokens.some(token=>normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))')
+    one('showAliasRoute&&normKey(token)===normKey(aliasToken)?route',
+        'showAliasRoute&&(normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))?route')
+    one("  let html=`<div class=\"detailHeader\"><div class=\"detailKeycaps\">${caps}</div>`;", """  const combinedRoute=nativeCompoundParts(detailAliasRoute?.native_target).length&&modifierView&&modifierIsSelected(detailAliasRoute.native_target);
+  const compoundCaps=combinedRoute?[route,...modifierTokens.filter(token=>!nativeCompoundParts(detailAliasRoute.native_target).some(part=>token===part||modifierFamily(part)===token)).map(detailKeycap)].join(plus):caps;
+  let html=`<div class="detailHeader"><div class="detailKeycaps">${compoundCaps}</div>`;""")
+    # A compound replica's route is shown only once in modifier detail.
+    one('detailKeycap(detailAliasRoute.target)', "(nativeCompoundParts(detailAliasRoute.native_target).length?nativeCompoundParts(detailAliasRoute.native_target).map(detailKeycap).join(plus):detailKeycap(detailAliasRoute.target))")
+    one("  const showAliasRoute=Boolean(detailAliasRoute&&(!modifierView||modifierTokens.some(token=>normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))));", "  const showAliasRoute=Boolean(detailAliasRoute&&(!modifierView||(nativeCompoundParts(aliasToken).length&&modifierIsSelected(aliasToken))||modifierTokens.some(token=>normKey(token)===normKey(aliasToken)||(nativeRemapForItem(item)&&modifierFamily(aliasToken)===token))));")
+    # Protect the physical source from older editors. Read logical records.
+    # Direct visual triggers used to discard the physical item for details.
+    # Keep modifier-only selection semantics, but pass the physical item to
+    # the detail renderer when exactly one visual layer is active. The same
+    # existing output/remap editors can then enforce their normal gates.
+    one('    renderDetail(detailModifierMatches(),bridged?selectedKey:null,modifiers);', """    const visualToken=!selectedKey&&modifiers.length===1&&visualLayerForInput(modifiers[0])?modifiers[0]:null;
+    const candidates=visualToken?visualLayerItems(visualToken):[];
+    const remembered=visualSelectionSources.get(visualToken);
+    const direct=candidates.includes(remembered)?remembered:candidates.find(item=>!virtualInputForItem(item));
+    renderDetail(detailModifierMatches(),bridged?selectedKey:direct?layoutItemInput(direct):null,modifiers);""")
+    one('html+=`<button class="secondaryButton" type="button" disabled>${esc(t(\'ui.virtual_input.reassign\'))}</button>`;', """const reason=DATA.native_remap_state?.source_reasons?.[item?.physical_id]||'unavailable';
+    const hint=t('ui.native_remap.source_disabled.'+reason);
+    html+=`<span title="${esc(hint)}" tabindex="0" aria-label="${esc(hint)}" style="display:inline-flex;cursor:not-allowed"><button class="secondaryButton" type="button" disabled style="pointer-events:none" title="${esc(hint)}">${esc(t('ui.virtual_input.reassign'))}</button></span>`;""")
+    one('function keyboardMatches(key, entries){', """function keyboardMatches(key, entries){
+  const alias=nativeRemapForKey(key);if(alias)return entries.filter(e=>normKey(e.key)===normKey(alias.target));""")
+    one('function entryUsesKey(e,key){', """function entryUsesKey(e,key){
+  const alias=nativeRemapForKey(key);if(alias)return normKey(e.key)===normKey(alias.target)||(e.held_keys||[]).some(k=>normKey(k)===normKey(alias.target));""")
+    one('function currentComboHotkeys(key){', """function currentComboHotkeys(key){
+  const alias=nativeRemapForKey(key);if(alias)key=alias.target;""")
+    one('function isOutputEditableKey(item,layoutObj=KEYBOARD_LAYOUT){', """function isOutputEditableKey(item,layoutObj=KEYBOARD_LAYOUT){
+  if(nativeRemapForItem(item))return false;""")
+    one('function currentAhkLhs(key){', """function currentAhkLhs(key){
+  key=nativeRemapHotkeyTarget(key);""")
+    one('concat([keyDisplayName(key)]);', 'concat([nativeRemapForKey(key)?.target||keyDisplayName(key)]);')
+    one('function openAddHotkeyModal(key){', """function openAddHotkeyModal(key){
+  if(nativeRemapIsTrigger(key))return;""")
+    # The v2 wrapper calculates the suffix before calling the original modal.
+    # Pass the AHK target directly, bypassing physical/profile translation.
+    if data.get('v2_index'):
+        one(' const suffixFor=(key,modified)=>{', """ const suffixFor=(key,modified)=>{
+   if(nativeRemapIsTrigger(key))return null;
+   const alias=nativeRemapForKey(key);
+   if(alias){const target=alias.native_target;const candidate=target===';'?'`;':/^[a-z]$/i.test(target)?target.toUpperCase():target;return suffix.test(candidate)?candidate:null;}""")
+    # Keep all legacy adapters untouched; branch only in the final HTML.
+    one("    bound?t('ui.layer.c42_bound'):'');\n}","    bound?t('ui.layer.c42_bound'):'');\n  if(nativeRemapItem(item))nativeRemapOpen(item,previous);\n}")
+    one('  function c42VirtualRequest(remove,event){','''  function c42VirtualRequest(remove,event){
+    if(virtualInputItem&&nativeRemapItem(virtualInputItem)){event.preventDefault();event.stopImmediatePropagation();nativeRemapRequest(remove);return;}''')
+    # Scoped modal, not an edit of the layer picker or existing legacy flow.
+    markup=r'''<div class="modalBackdrop" id="nativeRemapPickerModal" aria-hidden="true"><div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="nativeRemapPickerTitle"><div class="modalHead"><h2 id="nativeRemapPickerTitle" data-i18n="ui.native_remap.choose_destination">Seleziona destinazione dalla tastiera</h2><button class="modalClose" id="nativeRemapPickerClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div><div class="newLayerLegend"><span><i></i><span data-i18n="ui.static.d7f701bdca">Disponibile</span></span><span><i class="selected"></i><span data-i18n="ui.static.1f90756000">Selezionato</span></span><span><i class="incompatible"></i><span data-i18n="ui.reviewed.incompatible">Non compatibile</span></span><span><i class="nativeRemapNeutral"></i><span data-i18n="ui.native_remap.source_key">Tasto sorgente</span></span></div><div class="newLayerKeyScroll"><svg id="nativeRemapKeyboard" xmlns="http://www.w3.org/2000/svg" role="group"></svg></div><div id="nativeRemapCompoundRow"><label class="inlineCheck" data-i18n-title="ui.native_remap.combination_hint"><input type="checkbox" id="nativeRemapMulti" data-i18n-title="ui.native_remap.combination_hint"> <span data-i18n="ui.native_remap.combination">Combinazione di tasti</span></label><div class="visualLayerRoute" id="nativeRemapPickerRoute" aria-live="polite"></div></div><div class="modalActions"><button class="secondaryButton" id="nativeRemapPickerCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="actionButton" id="nativeRemapPickerConfirm" type="button" data-i18n="ui.confirm" disabled>Conferma</button></div></div></div>'''
+    one('<div class="modalBackdrop" id="virtualInputModal"',markup+'<div class="modalBackdrop" id="virtualInputModal"')
+    controls=r'''<div id="nativeRemapControls" hidden><div class="modalField"><label for="nativeRemapFKeys" data-i18n="ui.native_remap.function_keys">Tasti funzione F13–F24</label><select id="nativeRemapFKeys"></select></div><div class="modalField"><label id="nativeRemapPickCaption" data-i18n="ui.native_remap.choose_destination">Seleziona destinazione dalla tastiera</label><div class="visualLayerInputPicker"><button class="secondaryButton" id="nativeRemapPick" type="button" data-i18n-title="ui.reviewed.choose_keyboard" data-i18n-aria="ui.reviewed.choose_keyboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg></button><span id="nativeRemapTargetLabel"></span></div></div><div class="visualLayerLabel" data-i18n="ui.reviewed.result">Configurazione risultante</div><div class="visualLayerRoute" id="nativeRemapRoute" aria-live="polite"></div></div>'''
+    one('<select id="virtualInputTarget"></select></div>','<select id="virtualInputTarget"></select></div>'+controls)
+    one('function openVirtualInputModal(item){','function openVirtualInputModal(item){\n  nativeRemapControls(false);')
+    css='\n'.join(line.replace('#visualLayerCreateModal','#virtualInputModal #nativeRemapControls').replace('#visualLayerSourceLabel','#nativeRemapTargetLabel').replace('#visualLayerPickerModal','#nativeRemapPickerModal') for line in source.splitlines() if line.startswith(('#visualLayerCreateModal .visualLayer','#visualLayerCreateModal #visualLayerSourceLabel','#visualLayerPickerModal .newLayer')) )
+    css+='\n'+'\n'.join(line.replace('#visualLayerCreateModal','#nativeRemapPickerModal') for line in source.splitlines() if line.startswith(('#visualLayerCreateModal .visualLayerRoute','#visualLayerCreateModal .visualLayerChip')))
+    source=source.replace('</style>',css+'\n'+'''#nativeRemapKeyboard{display:block;width:100%;min-width:800px;height:auto}#nativeRemapPickerModal .modalActions{margin-top:14px}#nativeRemapPickerModal .newLayerLegend i.nativeRemapNeutral{background:#1c2935;border-color:#425467}#nativeRemapPickerModal .newLayerKey.neutral .shape{fill:#1c2935;stroke:#425467;stroke-width:1.1;stroke-dasharray:none} #nativeRemapPickerModal .modalBox{width:min(1010px,100%);max-height:94vh;overflow:auto}body:has(#nativeRemapPickerModal.on){overflow:hidden}#nativeRemapPickerModal .newLayerKeyScroll{overscroll-behavior:contain}#nativeRemapCompoundRow{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}#nativeRemapCompoundRow[hidden]{display:none}#detail .detailRemapRoute{flex-wrap:wrap;max-width:100%}#nativeRemapFKeys{width:230px;max-width:100%}#nativeRemapControls[hidden],#virtualInputTarget[hidden]{display:none!important}</style>''',1)
+    js=r'''<script>
+let nativeRemapPending=null,nativeRemapTimer=null;
+
+function nativeRemapItem(item){return Boolean(item&&!DATA.native_remap_state?.legacy_physical?.includes(item.physical_id));}
+function nativeRemapControls(on){
+  const select=document.getElementById('virtualInputTarget');select.hidden=on;
+  const label=select.parentElement.querySelector('label');if(label)label.hidden=on;
+  document.getElementById('nativeRemapControls').hidden=!on;
+  const notice=document.querySelector('#virtualInputModal .virtualInputNotice span[data-i18n]');
+  if(notice){notice.dataset.i18n=on?'ui.native_remap.warning':'ui.virtual_input.full_warning';notice.textContent=t(notice.dataset.i18n);}
+  document.getElementById('virtualInputTitle').textContent=on?t('ui.virtual_input.reassign').replace(/[… .]+$/,''):t('ui.virtual_ahk_input');
+}
+function nativeRemapLabel(target){
+  if(typeof target!=='string')return '';
+  if(nativeCompoundParts(target).length)return target.split('+').join(' + ');
+  const k=DATA.native_remap_state?.target_keyboard?.keys?.find(k=>k.target===target||k.scan_identity===target);
+  const extra={'sc073':'IntlRo','sc07D':'IntlYen','sc056':'IntlBackslash'};
+  return target.toLowerCase().startsWith('sc')?(k?.label||DATA.input_profile?.keys?.[extra[target]]?.base||target):target;
+}
+function nativeRemapLayer(target){
+  const logical=nativeRemapLabel(target),visual=visualLayerForInput(logical);
+  if(visual)return visual.name;
+  const b=(DATA.keymap_editor?.custom_bindings||[]).find(b=>normKey(b.trigger)===normKey(logical));
+  return b?((DATA.keymap_editor?.named_layers||[]).find(n=>n.map===b.map)?.name||layerOptionLabel(b.map)):'';
+}
+function nativeRemapUpdate(){
+  const target=document.getElementById('virtualInputTarget').value,label=nativeRemapLabel(target),name=nativeRemapLayer(target);
+  document.getElementById('nativeRemapTargetLabel').textContent=target?[label,name?t('ui.layer')+' '+name:''].filter(Boolean).join(' · '):'';
+  const info=DATA.native_remap_state?.eligible?.[virtualInputItem?.physical_id];
+  document.getElementById('virtualInputSave').disabled=virtualInputBusy||!info?.can_set||!info.targets.includes(target)||!document.getElementById('virtualInputAcknowledged').checked;
+  const route=document.getElementById('nativeRemapRoute');route.replaceChildren();
+  document.getElementById('nativeRemapFKeys').value=/^F(?:1[3-9]|2[0-4])$/.test(target)?target:'';
+  const append=(value,cls)=>{const el=document.createElement('span');el.className=cls;el.textContent=value;route.append(el);};
+  append(profileNativeForItem(virtualInputItem)?.base||virtualInputItem?.label||virtualInputItem?.input||'','visualLayerChip');append('→','muted');const parts=nativeCompoundParts(target);(parts.length?parts:[target]).forEach((part,i)=>{if(i)append('+','muted');append(nativeRemapLabel(part)||'—','visualLayerChip');});if(name){append('→','muted');append(name,'visualLayerChip layer');}
+}
+function nativeRemapPickerClose(){
+  visualLayerToggle('nativeRemapPickerModal',false);visualLayerToggle('virtualInputModal',true);document.getElementById('nativeRemapPick').focus();
+}
+let nativePickerDraft=[],nativePickerMulti=false;
+function nativePickerTarget(parts){return parts.join('+');}
+function nativeRemapPickerOpen(){
+  const state=DATA.native_remap_state,info=state.eligible?.[virtualInputItem?.physical_id];if(!info?.can_set||virtualInputBusy)return;
+  const selected=document.getElementById('virtualInputTarget').value;
+  nativePickerDraft=selected==='Shift+AltGr'?['Shift','AltGr']:nativeCompoundParts(selected).length?selected.split('+'):selected?[selected]:[];
+  nativePickerMulti=nativePickerDraft.length>1;
+  const flag=document.getElementById('nativeRemapMulti');flag.checked=nativePickerMulti;
+  flag.onchange=()=>{nativePickerMulti=flag.checked;nativePickerDraft=[];nativeRemapPickerRender();};
+  document.getElementById('nativeRemapPickerConfirm').onclick=()=>{
+    const target=nativePickerTarget(nativePickerDraft);if(!info.targets.includes(target)||(nativePickerMulti&&nativePickerDraft.length<2))return;
+    document.getElementById('virtualInputTarget').value=target;nativeRemapUpdate();nativeRemapPickerClose();
+  };
+  nativeRemapPickerRender();visualLayerToggle('virtualInputModal',false);visualLayerToggle('nativeRemapPickerModal',true);document.getElementById('nativeRemapPickerClose').focus();
+}
+function nativeRemapReason(target,info){
+  const state=DATA.native_remap_state;
+  if(state.target_reasons?.[target]==='remapped')return t('ui.native_remap.already_remapped');
+  if(state.targets.includes(target)&&!info?.targets.includes(target))return t('ui.native_remap.source_key');
+  return t('ui.reviewed.incompatible');
+}
+function nativeRemapPickerRender(){
+  const state=DATA.native_remap_state,info=state.eligible?.[virtualInputItem?.physical_id],kb=state.target_keyboard,geo=kb.geometry,u=geo.unit_px,gap=geo.key_gap_px;
+  const svg=document.getElementById('nativeRemapKeyboard');svg.replaceChildren();svg.setAttribute('viewBox',geo.view_box.join(' '));
+  const allowed=target=>info.targets.includes(target);
+  // Same family cycle as the main keyboard, retaining the order slot when
+  // switching a generic modifier to the clicked side.
+  const familyOf=target=>modifierFamily(target)||target;
+  const isSelected=target=>nativePickerDraft.includes(target)||nativePickerDraft.includes(modifierFamily(target));
+  const nextDraft=target=>{
+    if(!allowed(target)||nativePickerMulti&&!nativeSingleModifiers.includes(target))return null;
+    const family=modifierFamily(target);
+    const i=nativePickerDraft.findIndex(part=>familyOf(part)===familyOf(target));
+    const next=nativePickerMulti?[...nativePickerDraft]:[];
+    let token=target;
+    if(family&&i<0&&allowed(family))token=family;
+    else if(i>=0){
+      const old=nativePickerDraft[i];
+      if(family&&old===family)token=target;
+      else token=null;
+    }
+    if(nativePickerMulti){if(i>=0){if(token)next[i]=token;else next.splice(i,1);}else if(token)next.push(token);}
+    else if(token)next.push(token);
+    return !next.length||allowed(nativePickerTarget(next))?next:null;
+  };
+  const selectable=target=>nextDraft(target)!==null;
+  const choose=target=>{const next=nextDraft(target);if(next===null)return;nativePickerDraft=next;nativeRemapPickerRender();svg.querySelectorAll('g[data-target]').forEach(g=>{if(g.dataset.target===target)g.focus();});};
+  for(const item of kb.keys){
+    const target=item.target,neutral=item.physical_id===virtualInputItem?.physical_id,ok=!neutral&&selectable(target),w=u*Number(item.w||1)-gap,h=u*Number(item.h||1)-gap;
+    const g=document.createElementNS(NS,'g');g.dataset.target=target;g.setAttribute('class','newLayerKey '+(neutral?'neutral':ok?'selectable':'blocked incompatible')+(isSelected(target)?' selected':''));
+    g.setAttribute('transform',`translate(${geo.start_x_px+Number(item.x||0)*u},${geo.start_y_px+Number(item.y||0)*u})`);
+    const shape=document.createElementNS(NS,layoutProp(item,'iso_enter','isoEnter')?'path':'rect');if(shape.tagName.toLowerCase()==='path')shape.setAttribute('d',isoEnterPathD(item,u,gap));else{shape.setAttribute('rx','6');shape.setAttribute('width',w);shape.setAttribute('height',h);}shape.setAttribute('class','shape');g.append(shape);
+    const alias=virtualInputForItem(item);renderPickerLegends(g,item,w,h,Boolean(alias),kb);
+    const name=nativeRemapLayer(target),title=document.createElementNS(NS,'title');title.textContent=[target||item.input||item.label,name? t('ui.layer')+' '+name:'',neutral?t('ui.native_remap.source_key'):ok?t('ui.static.d7f701bdca'):nativeRemapReason(target,info)].filter(Boolean).join(' · ');g.append(title);g.setAttribute('role','button');g.setAttribute('aria-label',title.textContent);g.setAttribute('aria-disabled',String(!ok));g.setAttribute('aria-pressed',String(isSelected(target)));if(ok){g.setAttribute('tabindex','0');g.onclick=()=>choose(target);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(target);}};}svg.append(g);
+  }
+  const target=nativePickerTarget(nativePickerDraft),route=document.getElementById('nativeRemapPickerRoute');route.replaceChildren();
+  const append=(value,cls)=>{const el=document.createElement('span');el.className=cls;el.textContent=value;route.append(el);};
+  append(profileNativeForItem(virtualInputItem)?.base||virtualInputItem?.label||virtualInputItem?.input||'','visualLayerChip');append('→','muted');
+  if(!nativePickerDraft.length)append('—','muted');
+  nativePickerDraft.forEach((part,i)=>{if(i)append('+','muted');append(nativeRemapLabel(part),'visualLayerChip');});
+  const name=nativeRemapLayer(target);if(name){append('→','muted');append(name,'visualLayerChip layer');}
+  document.getElementById('nativeRemapPickerConfirm').disabled=!allowed(target)||(nativePickerMulti&&nativePickerDraft.length<2);
+}
+function nativeRemapOpen(item,previous){
+  const state=DATA.native_remap_state,info=state.eligible?.[item.physical_id],select=document.getElementById('virtualInputTarget');
+  select.replaceChildren();select.add(new Option(t('ui.reviewed.choose_key'),''));
+  for(const target of state.targets){select.add(new Option(target,target));}
+  const old=previous?.native_target||previous?.target||'';
+  if(old&&!state.targets.includes(old))select.add(new Option(old,old));
+  select.value=old;select.disabled=!info?.can_set;
+  const fkeys=document.getElementById('nativeRemapFKeys');fkeys.replaceChildren(new Option(t('ui.reviewed.choose_key'),''));
+  for(let i=13;i<=24;i++){const key='F'+i,name=nativeRemapLayer(key),disabled=!info?.targets.includes(key),reason=disabled?nativeRemapReason(key,info):'',opt=new Option([key,name?t('ui.layer')+' '+name:'',reason].filter(Boolean).join(' · '),key);opt.disabled=disabled;if(reason)opt.title=reason;fkeys.add(opt);}
+  fkeys.disabled=!info?.can_set;
+  nativeRemapControls(true);nativeRemapUpdate();
+  document.getElementById('nativeRemapPick').disabled=!info?.can_set;
+  document.getElementById('virtualInputAcknowledged').disabled=!info?.can_set;
+  document.getElementById('virtualInputRemove').hidden=!previous;
+  document.getElementById('virtualInputRemove').disabled=false;
+  setBackendMessage('virtualInputStatus','');
+}
+function nativeRemapRequest(remove){
+  if(nativeRemapPending||virtualInputBusy)return;
+  const state=DATA.native_remap_state,item=virtualInputItem,info=state.eligible?.[item?.physical_id],target=remove?'':document.getElementById('virtualInputTarget').value;
+  if(!info||(!remove&&(!info.can_set||!info.targets.includes(target))))return;
+  if(!remove&&!document.getElementById('virtualInputAcknowledged').checked){setBackendMessage('virtualInputStatus',t('ui.layer.c42_ack'),'error');return;}
+  const commit=()=>{
+    const request_id=createActionRequestId();nativeRemapPending=request_id;virtualInputBusy=true;
+    for(const id of ['virtualInputSave','virtualInputRemove','virtualInputTarget','virtualInputAcknowledged','virtualInputClose','virtualInputCancel','nativeRemapPick','nativeRemapFKeys'])document.getElementById(id).disabled=true;
+    setBackendMessage('virtualInputStatus',t('ui.layer.c42_saving'));
+    parent.postMessage({app:'AutoHotkeyMap',action:'native-remap-write',params:{request_id,physical_id:item.physical_id,target,main_hash:state.main_hash,source_hash:state.source_hash,keyboard_id:DATA.active_devices.keyboard,keyboard_layout_hash:DATA.keymap_editor.keyboard_layout_hash}},'*');
+    nativeRemapTimer=setTimeout(()=>{nativeRemapPending=null;virtualInputBusy=false;for(const id of ['virtualInputClose','virtualInputCancel'])document.getElementById(id).disabled=false;setBackendMessage('virtualInputStatus',t('ui.layer.c42_timeout'),'error');},90000);
+  };
+  // Saving and restoring use the same guarded direct request.
+  commit();
+}
+document.getElementById('virtualInputAcknowledged').addEventListener('change',()=>{if(nativeRemapItem(virtualInputItem)&&!virtualInputBusy)nativeRemapUpdate();});
+document.getElementById('nativeRemapFKeys').addEventListener('change',e=>{document.getElementById('virtualInputTarget').value=e.target.value;nativeRemapUpdate();});
+document.getElementById('nativeRemapPick').addEventListener('click',nativeRemapPickerOpen);
+for(const id of ['nativeRemapPickerClose','nativeRemapPickerCancel'])document.getElementById(id).addEventListener('click',nativeRemapPickerClose);
+document.getElementById('nativeRemapPickerModal').addEventListener('click',e=>{if(e.target.id==='nativeRemapPickerModal')nativeRemapPickerClose();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('nativeRemapPickerModal').classList.contains('on')){e.preventDefault();e.stopImmediatePropagation();nativeRemapPickerClose();}},true);
+window.addEventListener('message',e=>{if(e.source!==parent||e.data?.app!=='AutoHotkeyMap'||e.data.action!=='native-remap-result'||e.data.request_id!==nativeRemapPending)return;
+  clearTimeout(nativeRemapTimer);nativeRemapPending=null;virtualInputBusy=false;
+  if(e.data.ok){setBackendMessage('virtualInputStatus',t('ui.layer.c42_saved'),'success');window.location.reload();return;}
+  for(const id of ['virtualInputClose','virtualInputCancel'])document.getElementById(id).disabled=false;
+  setBackendMessage('virtualInputStatus',e.data.message||t('ui.layer.c42_failed'),'error');
+});
+</script>'''
+    one('</body>',js+'</body>')
+    return source.encode('utf-8')

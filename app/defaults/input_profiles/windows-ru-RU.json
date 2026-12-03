@@ -1,0 +1,203 @@
+{
+  "input_profile_schema": 1,
+  "id": "windows-ru-RU",
+  "name": "Русский (ru-RU)",
+  "platform": "windows",
+  "locale": "ru-RU",
+  "keys": {
+    "Backquote": {
+      "base": "ё",
+      "shift": "Ё"
+    },
+    "Digit1": {
+      "base": "1",
+      "shift": "!"
+    },
+    "Digit2": {
+      "base": "2",
+      "shift": "\""
+    },
+    "Digit3": {
+      "base": "3",
+      "shift": "№"
+    },
+    "Digit4": {
+      "base": "4",
+      "shift": ";"
+    },
+    "Digit5": {
+      "base": "5",
+      "shift": "%"
+    },
+    "Digit6": {
+      "base": "6",
+      "shift": ":"
+    },
+    "Digit7": {
+      "base": "7",
+      "shift": "?"
+    },
+    "Digit8": {
+      "base": "8",
+      "shift": "*",
+      "altgr": "₽"
+    },
+    "Digit9": {
+      "base": "9",
+      "shift": "("
+    },
+    "Digit0": {
+      "base": "0",
+      "shift": ")"
+    },
+    "Minus": {
+      "base": "-",
+      "shift": "_"
+    },
+    "Equal": {
+      "base": "=",
+      "shift": "+"
+    },
+    "BracketLeft": {
+      "base": "х",
+      "shift": "Х"
+    },
+    "BracketRight": {
+      "base": "ъ",
+      "shift": "Ъ"
+    },
+    "Semicolon": {
+      "base": "ж",
+      "shift": "Ж"
+    },
+    "Quote": {
+      "base": "э",
+      "shift": "Э"
+    },
+    "Backslash": {
+      "base": "\\",
+      "shift": "/"
+    },
+    "IntlBackslash": {
+      "base": "\\",
+      "shift": "/"
+    },
+    "Comma": {
+      "base": "б",
+      "shift": "Б"
+    },
+    "Period": {
+      "base": "ю",
+      "shift": "Ю"
+    },
+    "Slash": {
+      "base": ".",
+      "shift": ","
+    },
+    "KeyQ": {
+      "base": "й",
+      "shift": "Й"
+    },
+    "KeyW": {
+      "base": "ц",
+      "shift": "Ц"
+    },
+    "KeyE": {
+      "base": "у",
+      "shift": "У"
+    },
+    "KeyR": {
+      "base": "к",
+      "shift": "К"
+    },
+    "KeyT": {
+      "base": "е",
+      "shift": "Е"
+    },
+    "KeyY": {
+      "base": "н",
+      "shift": "Н"
+    },
+    "KeyU": {
+      "base": "г",
+      "shift": "Г"
+    },
+    "KeyI": {
+      "base": "ш",
+      "shift": "Ш"
+    },
+    "KeyO": {
+      "base": "щ",
+      "shift": "Щ"
+    },
+    "KeyP": {
+      "base": "з",
+      "shift": "З"
+    },
+    "KeyA": {
+      "base": "ф",
+      "shift": "Ф"
+    },
+    "KeyS": {
+      "base": "ы",
+      "shift": "Ы"
+    },
+    "KeyD": {
+      "base": "в",
+      "shift": "В"
+    },
+    "KeyF": {
+      "base": "а",
+      "shift": "А"
+    },
+    "KeyG": {
+      "base": "п",
+      "shift": "П"
+    },
+    "KeyH": {
+      "base": "р",
+      "shift": "Р"
+    },
+    "KeyJ": {
+      "base": "о",
+      "shift": "О"
+    },
+    "KeyK": {
+      "base": "л",
+      "shift": "Л"
+    },
+    "KeyL": {
+      "base": "д",
+      "shift": "Д"
+    },
+    "KeyZ": {
+      "base": "я",
+      "shift": "Я"
+    },
+    "KeyX": {
+      "base": "ч",
+      "shift": "Ч"
+    },
+    "KeyC": {
+      "base": "с",
+      "shift": "С"
+    },
+    "KeyV": {
+      "base": "м",
+      "shift": "М"
+    },
+    "KeyB": {
+      "base": "и",
+      "shift": "И"
+    },
+    "KeyN": {
+      "base": "т",
+      "shift": "Т"
+    },
+    "KeyM": {
+      "base": "ь",
+      "shift": "Ь"
+    }
+  },
+  "profile_note": "Windows Russian ЙЦУКЕН; optional ruble shortcut can vary by Windows version."
+}

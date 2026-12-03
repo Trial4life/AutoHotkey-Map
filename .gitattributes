@@ -1,0 +1,2 @@
+# Preserve exact source bytes (BOM and existing LF/CRLF); do not normalize on checkout.
+* -text

@@ -1,0 +1,211 @@
+{
+  "input_profile_schema": 1,
+  "id": "windows-de-DE",
+  "name": "Deutsch (de-DE)",
+  "platform": "windows",
+  "locale": "de-DE",
+  "keys": {
+    "Backquote": {
+      "base": "^",
+      "shift": "°"
+    },
+    "Digit1": {
+      "base": "1",
+      "shift": "!"
+    },
+    "Digit2": {
+      "base": "2",
+      "shift": "\""
+    },
+    "Digit3": {
+      "base": "3",
+      "shift": "§"
+    },
+    "Digit4": {
+      "base": "4",
+      "shift": "$"
+    },
+    "Digit5": {
+      "base": "5",
+      "shift": "%"
+    },
+    "Digit6": {
+      "base": "6",
+      "shift": "&"
+    },
+    "Digit7": {
+      "base": "7",
+      "shift": "/",
+      "altgr": "{"
+    },
+    "Digit8": {
+      "base": "8",
+      "shift": "(",
+      "altgr": "["
+    },
+    "Digit9": {
+      "base": "9",
+      "shift": ")",
+      "altgr": "]"
+    },
+    "Digit0": {
+      "base": "0",
+      "shift": "=",
+      "altgr": "}"
+    },
+    "Minus": {
+      "base": "ß",
+      "shift": "?",
+      "altgr": "\\"
+    },
+    "Equal": {
+      "base": "´",
+      "shift": "`"
+    },
+    "BracketLeft": {
+      "base": "ü",
+      "shift": "Ü"
+    },
+    "BracketRight": {
+      "base": "+",
+      "shift": "*",
+      "altgr": "~"
+    },
+    "Semicolon": {
+      "base": "ö",
+      "shift": "Ö"
+    },
+    "Quote": {
+      "base": "ä",
+      "shift": "Ä"
+    },
+    "Backslash": {
+      "base": "#",
+      "shift": "'"
+    },
+    "IntlBackslash": {
+      "base": "<",
+      "shift": ">",
+      "altgr": "|"
+    },
+    "Comma": {
+      "base": ",",
+      "shift": ";"
+    },
+    "Period": {
+      "base": ".",
+      "shift": ":"
+    },
+    "Slash": {
+      "base": "-",
+      "shift": "_"
+    },
+    "KeyQ": {
+      "base": "q",
+      "shift": "Q",
+      "altgr": "@"
+    },
+    "KeyW": {
+      "base": "w",
+      "shift": "W"
+    },
+    "KeyE": {
+      "base": "e",
+      "shift": "E",
+      "altgr": "€"
+    },
+    "KeyR": {
+      "base": "r",
+      "shift": "R"
+    },
+    "KeyT": {
+      "base": "t",
+      "shift": "T"
+    },
+    "KeyY": {
+      "base": "z",
+      "shift": "Z"
+    },
+    "KeyU": {
+      "base": "u",
+      "shift": "U"
+    },
+    "KeyI": {
+      "base": "i",
+      "shift": "I"
+    },
+    "KeyO": {
+      "base": "o",
+      "shift": "O"
+    },
+    "KeyP": {
+      "base": "p",
+      "shift": "P"
+    },
+    "KeyA": {
+      "base": "a",
+      "shift": "A"
+    },
+    "KeyS": {
+      "base": "s",
+      "shift": "S"
+    },
+    "KeyD": {
+      "base": "d",
+      "shift": "D"
+    },
+    "KeyF": {
+      "base": "f",
+      "shift": "F"
+    },
+    "KeyG": {
+      "base": "g",
+      "shift": "G"
+    },
+    "KeyH": {
+      "base": "h",
+      "shift": "H"
+    },
+    "KeyJ": {
+      "base": "j",
+      "shift": "J"
+    },
+    "KeyK": {
+      "base": "k",
+      "shift": "K"
+    },
+    "KeyL": {
+      "base": "l",
+      "shift": "L"
+    },
+    "KeyZ": {
+      "base": "y",
+      "shift": "Y"
+    },
+    "KeyX": {
+      "base": "x",
+      "shift": "X"
+    },
+    "KeyC": {
+      "base": "c",
+      "shift": "C"
+    },
+    "KeyV": {
+      "base": "v",
+      "shift": "V"
+    },
+    "KeyB": {
+      "base": "b",
+      "shift": "B"
+    },
+    "KeyN": {
+      "base": "n",
+      "shift": "N"
+    },
+    "KeyM": {
+      "base": "m",
+      "shift": "M"
+    }
+  },
+  "profile_note": "German Windows QWERTZ; dead keys shown as spacing legends (not dead-key state)."
+}

@@ -1,0 +1,60 @@
+{
+  "layout_schema": 1,
+  "type": "mouse",
+  "id": "standard",
+  "name": "Standard",
+  "geometry": {
+    "unit": "px",
+    "canvas_width": 1100,
+    "canvas_height": 300,
+    "snap_px": 5
+  },
+  "controls": [
+    {
+      "id": "lbutton",
+      "input": "LButton",
+      "label": "LButton",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 215
+    },
+    {
+      "id": "wheel-up",
+      "input": "WheelUp",
+      "label": "Wheel ↑",
+      "x": 110,
+      "y": 0,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "mbutton",
+      "input": "MButton",
+      "label": "MButton",
+      "x": 110,
+      "y": 75,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "wheel-down",
+      "input": "WheelDown",
+      "label": "Wheel ↓",
+      "x": 110,
+      "y": 150,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "rbutton",
+      "input": "RButton",
+      "label": "RButton",
+      "x": 200,
+      "y": 0,
+      "w": 100,
+      "h": 215
+    }
+  ],
+  "template": true
+}

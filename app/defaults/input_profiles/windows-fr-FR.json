@@ -1,0 +1,214 @@
+{
+  "input_profile_schema": 1,
+  "id": "windows-fr-FR",
+  "name": "Français (fr-FR)",
+  "platform": "windows",
+  "locale": "fr-FR",
+  "keys": {
+    "Backquote": {
+      "base": "²",
+      "shift": "²"
+    },
+    "Digit1": {
+      "base": "&",
+      "shift": "1"
+    },
+    "Digit2": {
+      "base": "é",
+      "shift": "2",
+      "altgr": "~"
+    },
+    "Digit3": {
+      "base": "\"",
+      "shift": "3",
+      "altgr": "#"
+    },
+    "Digit4": {
+      "base": "'",
+      "shift": "4",
+      "altgr": "{"
+    },
+    "Digit5": {
+      "base": "(",
+      "shift": "5",
+      "altgr": "["
+    },
+    "Digit6": {
+      "base": "-",
+      "shift": "6",
+      "altgr": "|"
+    },
+    "Digit7": {
+      "base": "è",
+      "shift": "7",
+      "altgr": "`"
+    },
+    "Digit8": {
+      "base": "_",
+      "shift": "8",
+      "altgr": "\\"
+    },
+    "Digit9": {
+      "base": "ç",
+      "shift": "9",
+      "altgr": "^"
+    },
+    "Digit0": {
+      "base": "à",
+      "shift": "0",
+      "altgr": "@"
+    },
+    "Minus": {
+      "base": ")",
+      "shift": "°",
+      "altgr": "]"
+    },
+    "Equal": {
+      "base": "=",
+      "shift": "+",
+      "altgr": "}"
+    },
+    "BracketLeft": {
+      "base": "^",
+      "shift": "¨"
+    },
+    "BracketRight": {
+      "base": "$",
+      "shift": "£"
+    },
+    "Semicolon": {
+      "base": "m",
+      "shift": "M"
+    },
+    "Quote": {
+      "base": "ù",
+      "shift": "%"
+    },
+    "Backslash": {
+      "base": "*",
+      "shift": "µ"
+    },
+    "IntlBackslash": {
+      "base": "<",
+      "shift": ">"
+    },
+    "Comma": {
+      "base": ";",
+      "shift": "."
+    },
+    "Period": {
+      "base": ":",
+      "shift": "/"
+    },
+    "Slash": {
+      "base": "!",
+      "shift": "§"
+    },
+    "KeyQ": {
+      "base": "a",
+      "shift": "A"
+    },
+    "KeyW": {
+      "base": "z",
+      "shift": "Z"
+    },
+    "KeyE": {
+      "base": "e",
+      "shift": "E",
+      "altgr": "€"
+    },
+    "KeyR": {
+      "base": "r",
+      "shift": "R"
+    },
+    "KeyT": {
+      "base": "t",
+      "shift": "T"
+    },
+    "KeyY": {
+      "base": "y",
+      "shift": "Y"
+    },
+    "KeyU": {
+      "base": "u",
+      "shift": "U"
+    },
+    "KeyI": {
+      "base": "i",
+      "shift": "I"
+    },
+    "KeyO": {
+      "base": "o",
+      "shift": "O"
+    },
+    "KeyP": {
+      "base": "p",
+      "shift": "P"
+    },
+    "KeyA": {
+      "base": "q",
+      "shift": "Q"
+    },
+    "KeyS": {
+      "base": "s",
+      "shift": "S"
+    },
+    "KeyD": {
+      "base": "d",
+      "shift": "D"
+    },
+    "KeyF": {
+      "base": "f",
+      "shift": "F"
+    },
+    "KeyG": {
+      "base": "g",
+      "shift": "G"
+    },
+    "KeyH": {
+      "base": "h",
+      "shift": "H"
+    },
+    "KeyJ": {
+      "base": "j",
+      "shift": "J"
+    },
+    "KeyK": {
+      "base": "k",
+      "shift": "K"
+    },
+    "KeyL": {
+      "base": "l",
+      "shift": "L"
+    },
+    "KeyZ": {
+      "base": "w",
+      "shift": "W"
+    },
+    "KeyX": {
+      "base": "x",
+      "shift": "X"
+    },
+    "KeyC": {
+      "base": "c",
+      "shift": "C"
+    },
+    "KeyV": {
+      "base": "v",
+      "shift": "V"
+    },
+    "KeyB": {
+      "base": "b",
+      "shift": "B"
+    },
+    "KeyN": {
+      "base": "n",
+      "shift": "N"
+    },
+    "KeyM": {
+      "base": ",",
+      "shift": "?"
+    }
+  },
+  "profile_note": "French Windows Legacy AZERTY; dead keys shown as spacing legends. New French Standard AZERTY is a distinct variant."
+}

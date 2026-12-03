@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0-RC1 — first public prerelease
+
+Initial release candidate for AutoHotkey Map 1.0.0.
+
+- Visual keyboard and mouse Map with hardware layouts, input profiles, layers, application contexts and shortcut statistics.
+- Independent AutoHotkey v1.1 and v2.0 projects, supported source editing, character outputs and snippets, including eligible manual v2 Base edits, readable sectioned files and printable Unicode abbreviations.
+- Managed Play, Stop and Restart, per-project tray tooltip, exclusive Windows startup and optional automatic restart after saves.
+- Project import/export, verified snapshots, difference previews, recovery backups and optional restart after restore. Project and snapshot archives accept ZIP Stored and DEFLATE compression only.
+- Portable Windows x64 distribution with pinned embedded Python, 11 UI languages and local preferences.
+
+Known scope: static source analysis, bounded family-specific writers, two-key custom combinations, separately installed AHK interpreters and hardware-dependent native remaps. See [AHK compatibility](docs/ahk-compatibility.md).

@@ -1,0 +1,78 @@
+{
+  "layout_schema": 1,
+  "type": "mouse",
+  "id": "standard-4-buttons",
+  "name": "Standard 4 Buttons",
+  "geometry": {
+    "unit": "px",
+    "canvas_width": 1100,
+    "canvas_height": 300,
+    "snap_px": 5
+  },
+  "controls": [
+    {
+      "id": "xbutton2",
+      "input": "XButton2",
+      "label": "Forward",
+      "x": 0,
+      "y": 75,
+      "w": 120,
+      "h": 65
+    },
+    {
+      "id": "xbutton1",
+      "input": "XButton1",
+      "label": "Back",
+      "x": 0,
+      "y": 150,
+      "w": 120,
+      "h": 65
+    },
+    {
+      "id": "lbutton",
+      "input": "LButton",
+      "label": "LButton",
+      "x": 130,
+      "y": 0,
+      "w": 100,
+      "h": 215
+    },
+    {
+      "id": "wheel-up",
+      "input": "WheelUp",
+      "label": "Wheel ↑",
+      "x": 240,
+      "y": 0,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "mbutton",
+      "input": "MButton",
+      "label": "MButton",
+      "x": 240,
+      "y": 75,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "wheel-down",
+      "input": "WheelDown",
+      "label": "Wheel ↓",
+      "x": 240,
+      "y": 150,
+      "w": 80,
+      "h": 65
+    },
+    {
+      "id": "rbutton",
+      "input": "RButton",
+      "label": "RButton",
+      "x": 330,
+      "y": 0,
+      "w": 100,
+      "h": 215
+    }
+  ],
+  "template": true
+}

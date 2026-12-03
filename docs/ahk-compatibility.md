@@ -1,0 +1,69 @@
+# AutoHotkey compatibility
+
+[Home](../README.md) · [User guide](user-guide.md)
+
+AutoHotkey Map supports separately installed AutoHotkey v1.1 and v2.0 interpreters on Windows x64. Each project selects one family permanently. The visual interface is shared, but source grammar and writer ownership differ. The tables describe the supported **graphical editor**, not all possible AHK programs.
+
+## Hotkeys and character outputs
+
+| Operation | v1.1 | v2.0 |
+| --- | --- | --- |
+| Ordinary key and supported standard modifiers (`^F8`) | Supported | Supported |
+| Multiple standard modifiers (`^!k`) | Supported | Supported |
+| Single custom trigger + second key (`F14 & x`, `F2 & k`, `j & k`) | Supported | Supported |
+| Same custom trigger supplied by a native remap | Supported; test hardware | Supported; test hardware |
+| Static application contexts (`#If` / `#HotIf`) | Supported subset | Supported subset |
+| Recognized static one-line definitions | Supported subset | Supported subset |
+| Custom trigger + standard modifier + second key | Not created by editor | Not created by editor |
+| Two or more custom triggers + second key | Not created by editor | Not created by editor |
+| Native Base, Shift, AltGr, Shift+AltGr overrides | Supported | Supported |
+| Custom visual-layer outputs | Supported | Supported |
+| Arbitrary dynamic definitions, non-static includes or ambiguous sources | Limited/read-only/not indexed | Limited/read-only/not indexed |
+
+The v2 editor supports the following within its recognized grammar:
+
+- Native two-key combinations using ordinary keys and function keys, not just F13–F24.
+- Static one-line definitions and known Set-1 scan-code aliases (including equivalent collisions).
+- UTF-8 BOM before `#Requires`, and supported combinations of AltGr with Win or directional Shift.
+- Native hotkey editing independently of writability of an unrelated legacy managed-hotkey file.
+
+Recognition still depends on supported context/action grammar, complete indexing, source identity and safe insertion points.
+
+### Custom combinations
+
+- **Native AHK:** `&` describes two-key custom combinations with implicit wildcard behavior. A prefix key's ordinary action can be suppressed; normal typing or tap/hold behavior is not guaranteed.
+- **Map editor:** does not create separate three-key custom chords or mixed custom/standard-modifier combinations. Standard multi-modifier hotkeys remain supported.
+- **Manual AHK:** conditional hotkeys (`#If` / `#HotIf`) and `GetKeyState` can express other semantics. This is an editor limitation, not a universal AHK limitation.
+
+Consult the native [v1 hotkey reference](https://www.autohotkey.com/docs/v1/Hotkeys.htm) or [v2 hotkey reference](https://www.autohotkey.com/docs/v2/Hotkeys.htm) for actual syntax and prefix-key behavior.
+
+## Snippets and hotstrings
+
+| Operation | v1.1 | v2.0 |
+| --- | --- | --- |
+| Create/edit/delete recognized Base snippets | Supported native subset | Sectioned Base; legacy managed and eligible manual definitions |
+| Manual simple hotstring in Base outside the v2 managed region | Subject to recognized v1 grammar | Edit/delete eligible direct global static definitions |
+| Directly included dedicated snippet files | Supported recognized structures | Supported recognized structures |
+| Arbitrary options, dynamic definitions, complex manual actions | Limited by writer | Limited by writer |
+
+- **V2 Base:** eligible simple `AHK/Features/Snippets.ahk` files use ordinary section comments and consecutive native hotstrings. Legacy managed regions remain supported and may be compacted on successful writes only, not on opening or refreshing. Existing options and definition order are preserved during compaction. Editing requires recognized structures, consistent line endings, a direct include, a complete static index and uniquely identified global definitions. `#Hotstring` directives and ambiguous or mixed sources limit editing. `(No section)` is not an ownership marker. Do not remove legacy markers manually.
+- **V2 Base text grammar:** abbreviations accept printable Unicode, punctuation and internal ordinary spaces, up to 40 UTF-16 code units. For safe static parsing, the editor excludes colons, backticks, control/nonprinting characters, leading/trailing whitespace and space followed by a semicolon. Some excluded forms are possible in native AHK using escaping. The replacement-text grammar remains limited to 1–120 permitted literal ASCII characters; action-body limits still apply. Existing supported options are preserved. Normal AHK ending-character rules still apply.
+- **Dedicated files:** `AHK/Features/CustomSnippets/` uses a separate bounded writer. The v2 Base limits do not define its grammar or the v1 grammar.
+- **Unsupported definitions:** use a trusted external editor, then Refresh.
+
+## Native reassignments and hardware
+
+The layout describes the inputs emitted by your hardware; it does not program firmware or Windows scan codes. A visual layer belongs to a logical AHK input, not a physical position. It can have multiple alternative sources or none. Native remaps use `AHK/Features/MapNativeRemaps.ahk`; supported F1–F24 destinations and compound modifiers use explicit down/up `SendEvent` declarations. Older shorthand can depend on Main's SendMode. Reassigning an input replaces its normal behavior, including combinations with other modifiers. The picker excludes incompatible or already-owned inputs; chains, cycles and simultaneous equivalent presses from multiple sources are not supported.
+
+Software events are not transparent hardware emulation. Test key-down/up, modifier release, AltGr, Num Lock and actual shortcuts on the intended device and interpreter. Use hardware templates as starting points, not guarantees of driver support.
+
+## Source ownership and native runtime
+
+- **Language limitations:** native syntax, prefix-key behavior and event semantics are defined by AutoHotkey.
+- **Editor limitations:** the Map indexes supported static includes and contexts, and writes recognized source spans. Dynamic or unrecognized constructs may be absent or read-only.
+- **New filenames:** the graphical creation tools for hotkey and dedicated snippet files accept 1–79 ASCII letters/digits, hyphens or underscores, starting with a letter or digit, before the fixed `.ahk` suffix. Other Windows-valid names, such as names containing `+`, are not supported by this creation workflow.
+- **Intentional protections:** the editor refuses stale hashes, ambiguous ownership, incompatible remaps, incomplete indexes, collisions and unsafe writes. A visible definition need not be editable. Validation is staged before committing; it is not a security sandbox or a physical-runtime test.
+
+The native entry point is `AHK/Main.ahk`. V1 uses its small project-owned Keymaps helper for the four native output maps; v2 uses static native output definitions. Visual layers are metadata (`visual_layers` in `project.json`), independent of native remaps and hotkeys. Visual-layer custom outputs use owned native source. Existing runtime files are not automatically replaced or migrated. Older projects using unsupported generated structures require manual review on a compatible version; never change ownership markers or runtime hashes to bypass protections.
+
+When editing a hotkey in the Map, preserve the complete prefilled native definition and change the action within it. [Getting started](getting-started.md#a-safe-first-shortcut) shows both families. Keep original sources and dependencies, use the correct interpreter and Refresh after manual edits. No automatic v1-to-v2 conversion is performed.

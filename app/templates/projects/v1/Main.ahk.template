@@ -1,0 +1,23 @@
+#NoEnv
+#SingleInstance Force
+#Persistent
+SendMode Input
+SetWorkingDir %A_ScriptDir%
+
+; AutoHotkey Map - AHK v1.1 starter. No custom hotkeys or personal data.
+; This Main resides in PROJECT/AHK/ and resolves all includes from there.
+Keymaps_Init()
+
+; LIBRARIES / SHARED FUNCTIONS
+; Add #Include entries for libraries placed in Lib/.
+
+; GLOBAL / CONTEXTUAL HOTKEYS
+; Add #Include entries for scripts placed in Hotkeys/.
+
+; APPLICATION-SPECIFIC HOTKEYS
+; Add #Include entries for scripts placed in Apps/.
+
+; FEATURES
+#Include %A_ScriptDir%\_runtime\Keymaps.ahk
+#Include %A_ScriptDir%\Features\KeymapsData.ahk
+#Include %A_ScriptDir%\Features\Snippets.ahk
