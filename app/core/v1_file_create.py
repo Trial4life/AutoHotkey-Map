@@ -26,7 +26,7 @@ def create_v1_user_file(pid: str, *, folder: str, filename: str, include: bool,
         raise TransactionError('Invalid v1 user file destination')
     if include and folder not in MARKERS:
         raise TransactionError('New Features/Lib sources require an explicit reviewed include')
-    if not isinstance(filename, str) or not NAME.fullmatch(filename) or filename.casefold().startswith(('mapv2', 'snippets')):
+    if not isinstance(filename, str) or not NAME.fullmatch(filename) or (filename.casefold().startswith(('mapv2','snippets')) or filename.casefold()=='hotstrings.ahk'):
         raise TransactionError('Invalid or reserved v1 source filename')
     if not isinstance(main_sha256,str) or not SHA.fullmatch(main_sha256):
         raise TransactionError('Main source checksum required')

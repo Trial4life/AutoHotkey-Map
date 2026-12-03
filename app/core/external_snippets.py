@@ -1,6 +1,6 @@
 """Bounded in-place editing of directly linked, dedicated user hotstring files.
 
-New dedicated files are isolated under Features/CustomSnippets; creation uses the existing checked transaction.
+New dedicated files use Features/CustomHotstrings (legacy projects retain CustomSnippets); creation uses the existing checked transaction.
 Unrecognized grammar is read-only. The canonical v1/v2 snippet writers remain independent.
 """
 from __future__ import annotations
@@ -10,10 +10,13 @@ from core.project_transactions import TransactionError, _path, _root_for_id, sha
 from project_store import _id, _read_registry, _project
 
 MAIN = 'AHK/Main.ahk'
-CREATED_MARKER = '; AutoHotkey Map - dedicated snippets'
-CUSTOM_DIR = 'AHK/Features/CustomSnippets/'
-BASE = 'AHK/Features/Snippets.ahk'
-SOURCE = re.compile(r'AHK/(?:Hotkeys|Apps|Features(?:/CustomSnippets)?)/[A-Za-z0-9][A-Za-z0-9_. -]{0,100}\.ahk', re.I)
+CREATED_MARKER = '; AutoHotkey Map - dedicated hotstrings'
+LEGACY_CREATED_MARKER = '; AutoHotkey Map - dedicated snippets'
+CREATED_MARKERS = ([CREATED_MARKER], [LEGACY_CREATED_MARKER])
+from core.project_transactions import hotstring_base, hotstring_custom_dir, HOTSTRING_BASES, HOTSTRING_CUSTOM_DIRS, HOTSTRING_BASE, HOTSTRING_CUSTOM_DIR
+CUSTOM_DIR = HOTSTRING_CUSTOM_DIR
+BASE = HOTSTRING_BASE
+SOURCE = re.compile(r'AHK/(?:Hotkeys|Apps|Features(?:/Custom(?:Snippets|Hotstrings))?)/[A-Za-z0-9][A-Za-z0-9_. -]{0,100}\.ahk', re.I)
 HEADER = re.compile(r'^([ \t]*)(:[A-Za-z0-9?*\-]*:)([^:\r\n]{1,120})::(.*)$')
 DIRECT = re.compile(r'^#Include\s*,?\s*%A_ScriptDir%[\\/]([^%<>;]+\.ahk)$', re.I)
 
@@ -23,8 +26,8 @@ def _fail():
 def _source_allowed(name):
     return (isinstance(name, str) and SOURCE.fullmatch(name) and name.startswith('AHK/')
             and (name.count('/')==2 and name.split('/')[1] in ('Hotkeys','Apps','Features')
-                 or name.startswith(CUSTOM_DIR) and name.count('/')==3)
-            and Path(name).name.casefold() not in ('snippets.ahk','keymapsdata.ahk','devices.ahk','customoutputs.ahk')
+                 or name.startswith(HOTSTRING_CUSTOM_DIRS) and name.count('/')==3)
+            and Path(name).name.casefold() not in ('snippets.ahk','hotstrings.ahk','keymapsdata.ahk','devices.ahk','customoutputs.ahk')
             and not Path(name).name.casefold().startswith(('mapv2','mapnative','mapphysical')))
 
 def _decode(raw):
@@ -180,7 +183,7 @@ def preview_sources(root, main, names, family):
                 if _source_allowed(name):
                     path=_path(root,name)
                     with path.open('rb') as handle: prefix=handle.read(256)
-                    if prefix.decode('utf-8-sig',errors='replace').splitlines()[:1]==[CREATED_MARKER]:candidates.add(name)
+                    if prefix.decode('utf-8-sig',errors='replace').splitlines()[:1] in CREATED_MARKERS:candidates.add(name)
     except (TransactionError,OSError,UnicodeError,ValueError):pass
     for name in sorted(candidates):
         if not _source_allowed(name):continue
@@ -188,7 +191,7 @@ def preview_sources(root, main, names, family):
             if not _linked(main,name):continue
             path=_path(root,name); raw=path.read_bytes()
             _,blocks,_,_=inspect(raw,family)
-            if blocks or _decode(raw)[0].splitlines()[:1]==[CREATED_MARKER]:
+            if blocks or _decode(raw)[0].splitlines()[:1] in CREATED_MARKERS:
                 result[name]={'sha256':sha256(raw),'main_sha256':sha256(main),'blocks':blocks}
         except (TransactionError,OSError,UnicodeError,ValueError):continue
     return result
@@ -241,9 +244,10 @@ def _plan_custom_include(root, main, source, family, *, staged=None):
     """
     text,eol,bom=_decode(main);lines=text.splitlines(keepends=True)
     active=list(_active_lines(text))
-    base_direct=r'#Include %A_ScriptDir%\Features\Snippets.ahk'
+    base_path=hotstring_base(root)
+    base_direct='#Include %A_ScriptDir%\\'+base_path[4:].replace('/','\\')
     anchor=[i for i,c in active if c==base_direct]
-    if len(anchor)!=1 or not _linked(main,BASE):_fail()
+    if len(anchor)!=1 or not _linked(main,base_path):_fail()
     if any(re.match(r'(?i)^#IncludeAgain\b',c) for _,c in active):_fail()
     if any(source.casefold() in ('AHK/'+m[1].replace('\\','/')).casefold() for _,c in active if (m:=DIRECT.fullmatch(c))):_fail()
     if family=='v1' and sum(c.casefold()=='keymaps_init()' for i,c in active if i<anchor[0])!=1:_fail()
@@ -281,7 +285,7 @@ def _plan_custom_include(root, main, source, family, *, staged=None):
         walk(c)
     # Base itself must contain only known snippet grammar (v2's canonical
     # managed region may contain its own neutral context resets).
-    base=read(BASE)
+    base=read(base_path)
     if family=='v1':
         _,blocks,_,_=inspect(base,family)
     else:
@@ -297,10 +301,10 @@ def _plan_custom_include(root, main, source, family, *, staged=None):
     while at<len(lines):
         m=DIRECT.fullmatch(lines[at].strip())
         rel='AHK/'+m[1].replace('\\','/') if m else ''
-        if not rel.startswith(CUSTOM_DIR):break
+        if not rel.startswith(HOTSTRING_CUSTOM_DIRS):break
         if not _source_allowed(rel) or not _linked(main,rel):_fail()
         raw=read(rel);_,existing,_,_=inspect(raw,family)
-        if not existing and _decode(raw)[0].splitlines()[:1]!=[CREATED_MARKER]:_fail()
+        if not existing and _decode(raw)[0].splitlines()[:1] not in CREATED_MARKERS:_fail()
         siblings.append((at,rel));at+=1
     # An empty v1 Base must not acquire its first hotstring before later
     # auto-execute statements. Only dedicated siblings, known canonical
@@ -330,7 +334,7 @@ def _plan_custom_include(root, main, source, family, *, staged=None):
 def uploaded_snippet_path(root, name, raw, family):
     """Fixed destination for Home uploads; keep the original file bytes."""
     from core.v1_include_operations import SIMPLE, IncludeOperationError
-    source=CUSTOM_DIR+name
+    source=hotstring_custom_dir(root)+name
     if not SIMPLE.fullmatch(name) or not _source_allowed(source):
         raise IncludeOperationError('Only simple named .ahk files are supported')
     path=_path(root,source)
@@ -380,17 +384,17 @@ def _manual_base_blocks(raw):
     region=raw[len(prefix):len(raw)-len(suffix) if suffix else len(raw)]
     offset=len((prefix+region).decode('utf-8-sig').splitlines()) if present else 0
     blocks=before+[dict(b,start=b['start']+offset,end=b['end']+offset) for b in after]
-    names=[b['trigger'].casefold() for b in blocks]+[a.casefold() for a,_,_,_ in entries]
+    names=[b['trigger'].casefold() for b in blocks]+[a.casefold() for a,*_ in entries]
     if len(names)!=len(set(names)):_fail()
     return text.splitlines(keepends=True),blocks,eol,bom,region
 
 
-def _indexed_manual_blocks(blocks,index):
+def _indexed_manual_blocks(blocks,index,base_path):
     if index['project']['not_indexed'] or index['truncated'] or index['diagnostics_truncated']:_fail()
     result=[]
     for block in blocks:
         matches=[e for e in index['bindings'] if e['kind']=='hotstring' and e['trigger'].casefold()==block['trigger'].casefold()]
-        if (len(matches)==1 and matches[0]['file']==BASE and matches[0]['line']==block['start']+1
+        if (len(matches)==1 and matches[0]['file']==base_path and matches[0]['line']==block['start']+1
                 and matches[0]['trigger']==block['trigger'] and not matches[0]['context']
                 and matches[0]['options']==block['options'][1:-1]):
             result.append(block)
@@ -408,39 +412,44 @@ def _manual_base_pins(root,index):
 
 def preview_manual_base(root,main,index):
     try:
-        if not _linked(main,BASE):return None
-        raw=_path(root,BASE).read_bytes()
+        base_path=hotstring_base(root)
+        if not _linked(main,base_path):return None
+        raw=_path(root,base_path).read_bytes()
         _,blocks,_,_,_=_manual_base_blocks(raw)
-        blocks=_indexed_manual_blocks(blocks,index)
+        blocks=_indexed_manual_blocks(blocks,index,base_path)
         pins=_manual_base_pins(root,index)
-        if pins.get(BASE)!=sha256(raw) or pins.get(MAIN)!=sha256(main):return None
+        if pins.get(base_path)!=sha256(raw) or pins.get(MAIN)!=sha256(main):return None
         if blocks:return {'sha256':sha256(raw),'main_sha256':sha256(main),'blocks':blocks}
     except (TransactionError,OSError,UnicodeError,ValueError):pass
     return None
 
 
-def _change_manual_base(pid,root,main,source_hash,main_hash,op,old_trigger,trigger,kind,content):
+from core.project_transactions import hotstring_termination_options
+
+def _change_manual_base(pid,root,main,source_hash,main_hash,op,old_trigger,trigger,kind,content,require_ending=None):
     from core.v2_source_analysis import analyze_v2_project
     from core.v2_hotstring_writer import _clean_id, _project_files
     from core.v2_interpreter import validate_v2_staged_main
+    base_path=hotstring_base(root)
     if op not in ('edit','delete') or not isinstance(old_trigger,str) or not old_trigger:_fail()
-    raw=_path(root,BASE).read_bytes()
+    raw=_path(root,base_path).read_bytes()
     if sha256(raw)!=source_hash or sha256(main)!=main_hash:
         raise TransactionError('Snippet source or Main changed; reopen the Map')
-    if not _linked(main,BASE):_fail()
+    if not _linked(main,base_path):_fail()
     state=_project_files(pid)
     if state[2]!=main or state[4]!=raw or state[-1]:_fail()
     lines,blocks,eol,bom,region=_manual_base_blocks(raw)
     index=analyze_v2_project(pid)
-    matches=[b for b in _indexed_manual_blocks(blocks,index) if b['trigger']==old_trigger]
+    matches=[b for b in _indexed_manual_blocks(blocks,index,base_path) if b['trigger']==old_trigger]
     if len(matches)!=1:_fail()
     b=matches[0]; a,z=b['start'],b['end']
     if op=='edit':
         _clean_id(trigger)
         if any(e['kind']=='hotstring' and e['trigger'].casefold()==trigger.casefold()
-               and not(e['file']==BASE and e['line']==a+1) for e in index['bindings']):
+               and not(e['file']==base_path and e['line']==a+1) for e in index['bindings']):
             raise TransactionError('Hotstring trigger is already present in linked AHK v2 sources')
-        replacement=_candidate(b,trigger,kind,content,'v2',eol,lines[z-1].endswith(eol))
+        options=hotstring_termination_options(b['options'],require_ending)
+        replacement=_candidate(dict(b,options=options),trigger,kind,content,'v2',eol,lines[z-1].endswith(eol))
     else:replacement=''
     candidate=(''.join(lines[:a])+replacement+''.join(lines[z:])).encode('utf-8-sig' if bom else 'utf-8')
     _,after,_,_,new_region=_manual_base_blocks(candidate)
@@ -449,37 +458,40 @@ def _change_manual_base(pid,root,main,source_hash,main_hash,op,old_trigger,trigg
     expected=[signature(x) for x in blocks if x is not b]
     if op=='edit':
         normalized=content.replace('\r\n','\n').replace('\r','\n')
-        expected.insert(blocks.index(b),(trigger,b['options'],kind,normalized.strip('\n') if kind=='script' else normalized))
+        expected.insert(blocks.index(b),(trigger,options,kind,normalized.strip('\n') if kind=='script' else normalized))
     if [signature(x) for x in after]!=expected:_fail()
     if candidate==raw:raise TransactionError('No hotstring change to save')
     # Pin all indexed dependencies and recheck the index after pinning.
     pins=_manual_base_pins(root,index)
-    if pins.pop(BASE,None)!=source_hash or pins.get(MAIN)!=main_hash or analyze_v2_project(pid)!=index:_fail()
-    return commit_validated(pid,{BASE:candidate},{BASE:source_hash},validate_v2_staged_main,dependencies=pins)
+    if pins.pop(base_path,None)!=source_hash or pins.get(MAIN)!=main_hash or analyze_v2_project(pid)!=index:_fail()
+    return commit_validated(pid,{base_path:candidate},{base_path:source_hash},validate_v2_staged_main,dependencies=pins)
 
 
 def change_external(pid, *, source, source_file_hash, main_sha256, op, old_trigger,
-                    trigger=None, kind=None, content=None, interpreter=None):
-    if op not in ('add','create','edit','delete') or not (_source_allowed(source) or source==BASE): _fail()
+                    trigger=None, kind=None, content=None, interpreter=None, require_ending=None):
+    if op not in ('add','create','edit','delete') or not (_source_allowed(source) or source in HOTSTRING_BASES): _fail()
     if op in ('edit','delete') and (not isinstance(old_trigger,str) or not old_trigger): _fail()
     pid=_id(pid); root=_root_for_id(pid)
     entry=next(p for p in _read_registry()['projects'] if p['id']==pid)
     family=_project(entry)['family']
     path=_path(root,source); main=_path(root,MAIN).read_bytes()
-    if source==BASE:
+    base_path=hotstring_base(root)
+    if source in HOTSTRING_BASES:
+        if source!=base_path:_fail()
         if family!='v2':_fail()
-        return _change_manual_base(pid,root,main,source_file_hash,main_sha256,op,old_trigger,trigger,kind,content)
+        return _change_manual_base(pid,root,main,source_file_hash,main_sha256,op,old_trigger,trigger,kind,content,require_ending)
     if sha256(main)!=main_sha256:
         raise TransactionError('Snippet source or Main changed; reopen the Map')
     if op=='create':
         from core.v1_include_operations import SIMPLE
-        if (source_file_hash is not None or not source.startswith(CUSTOM_DIR) or
+        if (source_file_hash is not None or not source.startswith(hotstring_custom_dir(root)) or
                 not SIMPLE.fullmatch(path.name) or path.exists() or
                 (path.parent.exists() and any(p.name.casefold()==path.name.casefold() for p in path.parent.iterdir()))): _fail()
         _,eol,bom=_decode(main)
-        block={'indent':'','options':':*:' if family=='v1' else '::'}
-        raw=(CREATED_MARKER+eol+eol+_candidate(block,trigger,kind,content,family,eol,True)).encode('utf-8-sig' if bom else 'utf-8')
-        _verify_added(raw, family, trigger, kind, content)
+        block={'indent':'','options':hotstring_termination_options(':*:' if family=='v1' else '::',require_ending)}
+        marker=CREATED_MARKER if base_path==HOTSTRING_BASE else LEGACY_CREATED_MARKER
+        raw=(marker+eol+eol+_candidate(block,trigger,kind,content,family,eol,True)).encode('utf-8-sig' if bom else 'utf-8')
+        _verify_added(raw, family, trigger, kind, content, block['options'])
         updated,pins=_plan_custom_include(root,main,source,family)
         changes={source:raw,MAIN:updated};expected={source:None,MAIN:main_sha256}
         if family=='v1':
@@ -493,12 +505,12 @@ def change_external(pid, *, source, source_file_hash, main_sha256, op, old_trigg
     if not _linked(main,source): _fail()
     lines,blocks,eol,bom=inspect(raw,family)
     if op=='add':
-        if not blocks and _decode(raw)[0].splitlines()[:1]!=[CREATED_MARKER]: _fail()
+        if not blocks and _decode(raw)[0].splitlines()[:1] not in CREATED_MARKERS: _fail()
         if not isinstance(trigger,str) or any(t['trigger'].casefold()==trigger.casefold() for t in blocks):
             raise TransactionError('Snippet trigger already exists')
-        block={'indent':'','options':':*:' if family=='v1' else '::'}
+        block={'indent':'','options':hotstring_termination_options(':*:' if family=='v1' else '::',require_ending)}
         addition=_candidate(block,trigger,kind,content,family,eol,True)
-        _verify_added(addition.encode('utf-8'), family, trigger, kind, content)
+        _verify_added(addition.encode('utf-8'), family, trigger, kind, content, block['options'])
         before=''.join(lines)
         candidate=(before+(eol if before and not before.endswith(eol) else '')+addition).encode('utf-8-sig' if bom else 'utf-8')
         _,after,_,_=inspect(candidate,family)
@@ -510,21 +522,22 @@ def change_external(pid, *, source, source_file_hash, main_sha256, op, old_trigg
     if op=='edit':
         if not isinstance(trigger,str) or any(t is not b and t['trigger'].casefold()==trigger.casefold() for t in blocks):
             raise TransactionError('Snippet trigger already exists')
-        replacement=_candidate(b,trigger,kind,content,family,eol,lines[z-1].endswith(eol))
+        options=hotstring_termination_options(b['options'],require_ending)
+        replacement=_candidate(dict(b,options=options),trigger,kind,content,family,eol,lines[z-1].endswith(eol))
     else:replacement=''
     candidate=(''.join(lines[:a])+replacement+''.join(lines[z:])).encode('utf-8-sig' if bom else 'utf-8')
     _,after,_,_=inspect(candidate,family)
     expected=[(x['trigger'],x['options'],x['kind'],x['content']) for x in blocks if x is not b]
     if op=='edit':
-        expected.insert(blocks.index(b),(trigger,b['options'],kind,content.replace('\r\n','\n').replace('\r','\n').strip('\n') if kind=='script' else content.replace('\r\n','\n').replace('\r','\n')))
+        expected.insert(blocks.index(b),(trigger,options,kind,content.replace('\r\n','\n').replace('\r','\n').strip('\n') if kind=='script' else content.replace('\r\n','\n').replace('\r','\n')))
     if [(x['trigger'],x['options'],x['kind'],x['content']) for x in after]!=expected:_fail()
     return _commit(pid,source,candidate,source_file_hash,main_sha256,family,interpreter)
 
-def _verify_added(raw,family,trigger,kind,content):
+def _verify_added(raw,family,trigger,kind,content,options):
     _,blocks,_,_=inspect(raw,family)
     normalized=content.replace('\r\n','\n').replace('\r','\n')
     if kind=='script': normalized=normalized.strip('\n')
-    if len(blocks)!=1 or (blocks[0]['trigger'],blocks[0]['kind'],blocks[0]['content'])!=(trigger,kind,normalized): _fail()
+    if len(blocks)!=1 or (blocks[0]['trigger'],blocks[0]['kind'],blocks[0]['content'],blocks[0]['options'])!=(trigger,kind,normalized,options): _fail()
 
 def _commit(pid,source,candidate,source_file_hash,main_sha256,family,interpreter):
     if family=='v1':

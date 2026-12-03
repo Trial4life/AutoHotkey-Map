@@ -8,9 +8,11 @@ AutoHotkey Map is for people who want to see what their shortcuts do without sea
 
 ![Keyboard Map with shortcut highlights, character outputs, layer filters and project statistics](docs/images/01-map-overview.png)
 
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths.
+
 ## Get started
 
-**Release status:** 1.0.0-RC1 is the first public release candidate, not a stable release. Choose the **Portable ZIP** and its `SHA256SUMS.txt` from [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases), not GitHub's automatic Source code archives.
+**Release status:** 1.0.0-RC2 is the second public release candidate, not a stable release. Choose the **Portable ZIP** and its `SHA256SUMS.txt` from [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases), not GitHub's automatic Source code archives.
 
 1. Extract the complete Portable ZIP into a writable Windows folder.
 2. Install [AutoHotkey](https://www.autohotkey.com/) v1.1 or v2.0 separately. System Python and pip are not required; the portable includes its own Python runtime.
@@ -48,11 +50,11 @@ Visual layers do not remap keys by themselves; layout editing does not program f
 
 ### Manage text and keep your work safe
 
-- Create supported character overrides and snippets (hotstrings), including dedicated snippet files and eligible simple manual Base definitions. V2 Base supports readable sectioned files and printable Unicode abbreviations within the static editor grammar.
+- Create supported character overrides and hotstrings, including dedicated hotstring files and eligible simple manual Base definitions. V2 Base supports readable sectioned files and printable Unicode abbreviations within the static editor grammar.
 - Manage Main with Play, Stop and Restart; compare or recover project states with snapshots.
 - Choose from 11 UI languages and configure interpreter/editor paths, code font and session restoration.
 
-Explore [layer management, character outputs, hardware configuration, snippets, source import, project settings and snapshots](docs/screenshots.md) in the gallery.
+Explore [layer management, character outputs, hardware configuration, hotstrings, source import, project settings and snapshots](docs/screenshots.md) in the gallery.
 
 ## What you need to know
 

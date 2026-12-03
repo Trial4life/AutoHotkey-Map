@@ -662,7 +662,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                         result=preview_v2_managed_hotstrings(value.get('id'))
                     elif action=='projects/v2-hotstring-write':
                         permitted={'id','op','main_sha256','abbreviation',
-                                   'replacement','source_sha256','new_abbreviation','section','canonical_sha256','kind'}
+                                   'replacement','source_sha256','new_abbreviation','section','canonical_sha256','kind','require_ending'}
                         if set(value)-permitted or not {'id','op','main_sha256','abbreviation'} <= set(value):
                             raise ProjectError('Invalid managed v2 hotstring request')
                         result=change_v2_plain_hotstring(
@@ -672,7 +672,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                             replacement=value.get('replacement'),
                             source_sha256=value.get('source_sha256'),
                             new_abbreviation=value.get('new_abbreviation'),
-                            section=value.get('section', 'Senza sezione'), canonical_sha256=value.get('canonical_sha256'), kind=value.get('kind','text'))
+                            section=value.get('section', 'Senza sezione'), canonical_sha256=value.get('canonical_sha256'), kind=value.get('kind','text'), require_ending=value.get('require_ending'))
                     elif action=='projects/v1-file-create':
                         if set(value)!={'id','folder','name','include','main_sha256'}:
                             raise ProjectError('Invalid v1 standalone file creation request')
@@ -717,7 +717,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                     elif action=='projects/snippet-write':
                         if 'source' in value:
                             from core.external_snippets import change_external
-                            if set(value)-{'id','op','source','source_file_hash','main_sha256','old_trigger','trigger','kind','content'}:
+                            if set(value)-{'id','op','source','source_file_hash','main_sha256','old_trigger','trigger','kind','content','require_ending'}:
                                 raise ProjectError('Invalid external snippet request')
                             pid=_id(value.get('id'))
                             entry=next((p for p in _read_registry()['projects'] if p['id']==pid),None)
@@ -726,7 +726,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                             result=change_external(pid,source=value.get('source'),
                                 source_file_hash=value.get('source_file_hash'),main_sha256=value.get('main_sha256'),
                                 op=value.get('op'),old_trigger=value.get('old_trigger'),trigger=value.get('trigger'),
-                                kind=value.get('kind'),content=value.get('content'),
+                                kind=value.get('kind'),content=value.get('content'),require_ending=value.get('require_ending'),
                                 interpreter=resolve_v1_executable() if _project(entry)['family']=='v1' else None)
                         else:
                             result=update_snippet(value.get('id'), op=value.get('op'),

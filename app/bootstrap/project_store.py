@@ -281,7 +281,7 @@ def _create_base(name, family, *, archive_source=None, tray_tooltip=None):
             (stage / d).mkdir(parents=True, exist_ok=True)
         for source, target in (('Main.ahk.template','AHK/Main.ahk'),
                                ('KeymapsData.ahk.template','AHK/Features/KeymapsData.ahk'),
-                               ('Snippets.ahk.template','AHK/Features/Snippets.ahk')):
+                               ('Hotstrings.ahk.template','AHK/Features/Hotstrings.ahk')):
             raw = (TEMPLATES / family / source).read_bytes()
             (stage / target).write_bytes(raw)
         if family == 'v1':

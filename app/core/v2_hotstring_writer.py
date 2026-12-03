@@ -13,8 +13,9 @@ from core.v2_interpreter import validate_v2_staged_main
 from core.v2_source_analysis import analyze_v2_project
 
 MAIN = 'AHK/Main.ahk'
-SCRIPT = 'AHK/Features/Snippets.ahk'
-INCLUDE = r'#Include %A_ScriptDir%\Features\Snippets.ahk'
+from core.project_transactions import hotstring_base, HOTSTRING_BASE, hotstring_termination_options
+SCRIPT = HOTSTRING_BASE
+INCLUDE = r'#Include %A_ScriptDir%\Features\Hotstrings.ahk'
 OLD_SCRIPT = 'AHK/Features/MapV2Snippets.ahk'
 OLD_INCLUDE = r'#Include %A_ScriptDir%\Features\MapV2Snippets.ahk'
 CONTEXT_RESET = '#HotIf'
@@ -32,14 +33,14 @@ HOTSTRING_ID = re.compile(HOTSTRING_PATTERN + r'\Z')
 # Backticks, backslashes, braces, semicolons and linebreaks remain excluded.
 REPLACEMENT = re.compile(r'[A-Za-z0-9 .,?!()"-]{1,120}\Z')
 LEGACY_BLOCK = re.compile(r'::(?P<id>[a-z][a-z0-9]{1,19})::(?P<text>[A-Za-z0-9 .,?!()"-]{1,120})\n')
-BLOCK = re.compile(r'::(?P<id>' + HOTSTRING_PATTERN + r')::(?P<text>[A-Za-z0-9 .,?!()"-]{1,120})\n')
+BLOCK = re.compile(r'(?P<options>:\*0?:|::)(?P<id>' + HOTSTRING_PATTERN + r')::(?P<text>[A-Za-z0-9 .,?!()"-]{1,120})\n')
 HASH = re.compile(r'[a-f0-9]{64}\Z')
 MAX_MANAGED_HOTSTRINGS = 256
 MAX_SCRIPT_BYTES = 4096
 MAX_SCRIPT_LINES = 48
 REQUIRES = re.compile(r'(?m)^#Requires\s+AutoHotkey\s+v2(?:\.\d+)?\s*$')
 OLD_INCLUDE_LINE = re.compile(r'(?im)^\s*#Include(?:Again)?\b.*MapV2Snippets\.ahk\s*$')
-SNIPPETS_INCLUDE_LINE = re.compile(r'(?im)^\s*#Include(?:Again)?\b.*Features\\Snippets\.ahk\s*$')
+SNIPPETS_INCLUDE_LINE = re.compile(r'(?im)^\s*#Include(?:Again)?\b.*Features\\(?:Hotstrings|Snippets)\.ahk\s*$')
 
 
 def _clean_id(value):
@@ -99,13 +100,13 @@ def _legacy_blocks(contents: bytes):
     found = list(LEGACY_BLOCK.finditer(body))
     if ''.join(m.group(0) for m in found) != body:
         raise TransactionError('Old managed v2 file was manually modified; refuse migration')
-    entries = [(m.group('id'), m.group('text'), LEGACY_SECTION, 'text') for m in found]
+    entries = [(m.group('id'), m.group('text'), LEGACY_SECTION, 'text', '::') for m in found]
     _unique(entries)
     return entries
 
 
 def _unique(entries):
-    if len(entries) > MAX_MANAGED_HOTSTRINGS or len({a.casefold() for a, _, _, _ in entries}) != len(entries):
+    if len(entries) > MAX_MANAGED_HOTSTRINGS or len({a.casefold() for a, *_ in entries}) != len(entries):
         raise TransactionError('Duplicate or excessive managed v2 hotstrings')
 
 
@@ -114,7 +115,7 @@ def _parse_region(source: bytes):
     try:
         source.decode('utf-8-sig')
     except UnicodeError as exc:
-        raise TransactionError('Canonical Snippets.ahk must be UTF-8') from exc
+        raise TransactionError('Canonical hotstring Base must be UTF-8') from exc
     begin, end = START.encode(), END.encode()
     if source.count(begin) == 0 and source.count(end) == 0:
         if b'BEGIN AUTOHOTKEY MAP V2 MANAGED HOTSTRINGS' in source or b'END AUTOHOTKEY MAP V2 MANAGED HOTSTRINGS' in source:
@@ -145,9 +146,9 @@ def _parse_region(source: bytes):
             m = BLOCK.fullmatch(lines[i])
             if not m:
                 raise TransactionError('Noncanonical v2 text hotstring inside managed region')
-            entries.append((m.group('id'), m.group('text'), section, kind)); i += 1
+            entries.append((m.group('id'), m.group('text'), section, kind, m.group('options'))); i += 1
         else:
-            m = re.fullmatch(r'::(' + HOTSTRING_PATTERN + r')::\{\n', lines[i])
+            m = re.fullmatch(r'(:\*0?:|::)(' + HOTSTRING_PATTERN + r')::\{\n', lines[i])
             if not m:
                 raise TransactionError('Noncanonical v2 action hotstring header')
             i += 1
@@ -162,8 +163,8 @@ def _parse_region(source: bytes):
                 raise TransactionError('Missing final brace in managed v2 action')
             i += 1
             script = _clean_script('\n'.join(script_lines))
-            entries.append((m.group(1), script, section, kind))
-    for abbreviation, _, _, _ in entries:
+            entries.append((m.group(2), script, section, kind, m.group(1)))
+    for abbreviation, *_ in entries:
         _clean_id(abbreviation)
     _unique(entries)
     return source[:a], entries, source[b+len(end):], True
@@ -172,13 +173,16 @@ def _parse_region(source: bytes):
 def _build_region(entries):
     _unique(entries)
     region = START + '#HotIf\n'
-    for abbreviation, content, section, kind in entries:
+    for abbreviation, content, section, kind, *opts in entries:
+        options=opts[0] if opts else '::'
+        if options not in ('::',':*:',':*0:'):
+            raise TransactionError('Unsupported managed hotstring options')
         region += SECTION_TAG + _clean_section(section) + '\n'
         if kind == 'text':
-            region += f'::{_clean_id(abbreviation)}::{_clean_text(content)}\n'
+            region += f'{options}{_clean_id(abbreviation)}::{_clean_text(content)}\n'
         elif kind == 'script':
             code = _clean_script(content)
-            region += SCRIPT_TAG + f'::{_clean_id(abbreviation)}::{{\n'
+            region += SCRIPT_TAG + f'{options}{_clean_id(abbreviation)}::{{\n'
             region += ''.join('    '+line+'\n' for line in code.split('\n'))
             region += '}\n'
         else:
@@ -197,6 +201,8 @@ def _project_files(pid):
     if entry is None or _project(entry)['state'] != 'ready' or _project(entry)['family'] != 'v2':
         raise TransactionError('A ready AHK v2 project is required')
     root = _folder(entry)
+    script = hotstring_base(root)
+    include = '#Include %A_ScriptDir%\\' + script[4:].replace('/', '\\')
     main_bytes = _path(root, MAIN).read_bytes()
     try:
         main_text = main_bytes.decode('utf-8-sig')
@@ -204,11 +210,11 @@ def _project_files(pid):
         raise TransactionError('AHK v2 Main must be UTF-8') from exc
     if not REQUIRES.search(main_text) or re.search(r'(?im)^\s*#IncludeAgain\b', main_text):
         raise TransactionError('Unsupported AHK v2 Main')
-    if len(SNIPPETS_INCLUDE_LINE.findall(main_text)) != 1 or INCLUDE not in main_text.splitlines():
-        raise TransactionError('Canonical Snippets.ahk must be included exactly once in Main')
-    canonical = _path(root, SCRIPT)
+    if len(SNIPPETS_INCLUDE_LINE.findall(main_text)) != 1 or include not in main_text.splitlines():
+        raise TransactionError('Canonical hotstring Base must be included exactly once in Main')
+    canonical = _path(root, script)
     if not canonical.is_file():
-        raise TransactionError('Project Snippets.ahk is missing: restore it before editing')
+        raise TransactionError('Project hotstring Base is missing: restore it before editing')
     canonical_bytes = canonical.read_bytes()
     prefix, entries, suffix, present = _parse_region(canonical_bytes)
     old_path = _path(root, OLD_SCRIPT)
@@ -256,15 +262,16 @@ def _sectioned_state(root, raw, prefix, entries, suffix, present, index, *, comp
     """
     from core.external_snippets import inspect, _manual_base_pins, _indexed_manual_blocks
     try:
+        script = hotstring_base(root)
         if (index['project']['not_indexed'] or index['truncated'] or index['diagnostics_truncated']
-                or index['source_initial_contexts'].get(SCRIPT) != ''):
+                or index['source_initial_contexts'].get(script) != ''):
             return None
         pins = _manual_base_pins(root,index)
-        if pins.get(SCRIPT) != sha256(raw):
+        if pins.get(script) != sha256(raw):
             return None
         if not present:
             lines, blocks, eol, bom = inspect(raw,'v2',sectioned=True)
-            if len(_indexed_manual_blocks(blocks,index)) != len(blocks):
+            if len(_indexed_manual_blocks(blocks,index,script)) != len(blocks):
                 return None
         else:
             if not compact or (prefix not in (b'',b'\xef\xbb\xbf') and not prefix.endswith(b'\n')):
@@ -275,16 +282,16 @@ def _sectioned_state(root, raw, prefix, entries, suffix, present, index, *, comp
             # bytes and the original definition order. Explicit headings are
             # needed at transitions, even for the default group.
             rendered=[]; previous=None; last_kind=None
-            for abbreviation, content, section, kind in entries:
+            for abbreviation, content, section, kind, options in entries:
                 if previous != section:
                     if rendered: rendered.append('')
                     rendered.extend(_section_header(section)); rendered.append('')
                 elif last_kind == 'script' or kind == 'script':
                     rendered.append('')
-                rendered.extend(_plain_payload(abbreviation,content,kind))
+                rendered.extend(_plain_payload(abbreviation,content,kind,options))
                 previous, last_kind = section, kind
             body=('\n'.join(rendered)+'\n').encode('utf-8') if rendered else b''
-            expected=([_plain_signature(b) for b in before]+[(a,'::',k,c,sec) for a,c,sec,k in entries]
+            expected=([_plain_signature(b) for b in before]+[(a,o,k,c,sec) for a,c,sec,k,o in entries]
                       +[_plain_signature(b) for b in after])
             lines,blocks,eol,bom=inspect(prefix+body+suffix,'v2',sectioned=True)
             if [_plain_signature(b) for b in blocks] != expected and after and after[0]['section']==DEFAULT_SECTION:
@@ -295,10 +302,10 @@ def _sectioned_state(root, raw, prefix, entries, suffix, present, index, *, comp
             if [_plain_signature(b) for b in blocks] != expected:
                 return None
         actual = [(e['trigger'], ':'+e['options']+':', e['context']) for e in index['bindings']
-                  if e['file']==SCRIPT and e['kind']=='hotstring']
+                  if e['file']==script and e['kind']=='hotstring']
         if actual != [(b['trigger'],b['options'],'') for b in blocks]:
             return None
-        if any(e['file']==SCRIPT and e['kind']!='hotstring' for e in index['bindings']):
+        if any(e['file']==script and e['kind']!='hotstring' for e in index['bindings']):
             return None
         # All existing triggers must be globally unambiguous. Do not silently
         # claim an item that shares its abbreviation with a different source.
@@ -351,7 +358,8 @@ def _insert_sectioned(lines, blocks, section, payload, kind, eol):
 
 
 def _change_sectioned(pid, root, raw, main_sha256, index, state, *, op, abbreviation,
-                      next_abbr, next_text, next_section, kind):
+                      next_abbr, next_text, next_section, kind, require_ending=None):
+    script = hotstring_base(root)
     from core.external_snippets import inspect
     lines,blocks,eol,bom,pins=state
     from core.v2_source_analysis import MAX_BINDINGS
@@ -362,7 +370,7 @@ def _change_sectioned(pid, root, raw, main_sha256, index, state, *, op, abbrevia
         raise TransactionError('Hotstring is not uniquely identified in Base')
     old=matches[0] if matches and op!='add' else None
     if op!='delete' and any(e['kind']=='hotstring' and e['trigger'].casefold()==next_abbr.casefold()
-               and not (old and e['file']==SCRIPT and e['trigger']==abbreviation)
+               and not (old and e['file']==script and e['trigger']==abbreviation)
                for e in index['bindings']):
         raise TransactionError('Hotstring trigger is already present in linked AHK v2 sources')
     expected=[_plain_signature(b) for b in blocks if b is not old]
@@ -371,7 +379,7 @@ def _change_sectioned(pid, root, raw, main_sha256, index, state, *, op, abbrevia
     else:
         if next_section.casefold()=='snippets':
             raise TransactionError('SNIPPETS is reserved for the file title')
-        options=old['options'] if old else '::'
+        options=hotstring_termination_options(old['options'] if old else '::',require_ending)
         payload=_plain_payload(next_abbr,next_text,kind,options,old['indent'] if old else '')
         if old and next_section==old['section']:
             terminated=lines[old['end']-1].endswith(eol)
@@ -393,30 +401,31 @@ def _change_sectioned(pid, root, raw, main_sha256, index, state, *, op, abbrevia
         raise TransactionError('Candidate hotstring or section could not be verified')
     if candidate==raw:
         raise TransactionError('No hotstring change to save')
-    if pins.pop(SCRIPT,None)!=sha256(raw) or pins.get(MAIN)!=main_sha256 or analyze_v2_project(pid)!=index:
+    if pins.pop(script,None)!=sha256(raw) or pins.get(MAIN)!=main_sha256 or analyze_v2_project(pid)!=index:
         raise TransactionError('Snippet source or dependencies changed; reopen the Map')
     if len(pins)>MAX_CHANGES:
         raise TransactionError('Too many dependencies for v2 hotstrings')
-    return commit_validated(pid,{SCRIPT:candidate},{SCRIPT:sha256(raw)},validate_v2_staged_main,dependencies=pins)
+    return commit_validated(pid,{script:candidate},{script:sha256(raw)},validate_v2_staged_main,dependencies=pins)
 
 
 def preview_v2_managed_hotstrings(pid: str) -> dict:
     pid, root, main, _text, canonical, prefix, entries, suffix, present, old, migrate = _project_files(pid)
+    script = hotstring_base(root)
     index = analyze_v2_project(pid)
     writable = not (index['project']['not_indexed'] or index['truncated'] or index['diagnostics_truncated'])
     plain = None if migrate else _sectioned_state(root,canonical,prefix,entries,suffix,present,index,compact=True)
     if plain is not None:
-        entries=[(b['trigger'],b['content'],b['section'],b['kind']) for b in plain[1]]
+        entries=[(b['trigger'],b['content'],b['section'],b['kind'],b['options']) for b in plain[1]]
     return {
-        'family':'v2', 'source': OLD_SCRIPT if migrate else SCRIPT,
-        'canonical_source': SCRIPT, 'canonical_sha256':sha256(canonical),
+        'family':'v2', 'source': OLD_SCRIPT if migrate else script,
+        'canonical_source': script, 'canonical_sha256':sha256(canonical),
         'main_sha256':sha256(main),
         'source_sha256':sha256(old) if migrate else sha256(canonical),
         'legacy_migration_pending':migrate, 'linked':True, 'writable':writable,
         'style':'sectioned' if plain is not None else 'legacy',
         'entries':[({'abbreviation':a,'replacement':t,'section':section} if kind=='text' else
                     {'abbreviation':a,'replacement':None,'content':t,'kind':'script','section':section})
-                    for a,t,section,kind in entries],
+                    for a,t,section,kind,_ in entries],
     }
 
 
@@ -426,7 +435,7 @@ def change_v2_plain_hotstring(pid: str, *, op: str, main_sha256: str,
                               new_abbreviation: str | None = None,
                               section: str = DEFAULT_SECTION,
                               canonical_sha256: str | None = None,
-                              kind: str = 'text') -> dict:
+                              kind: str = 'text', require_ending: bool | None = None) -> dict:
     if op not in ('add', 'edit', 'delete'):
         raise TransactionError('Unsupported managed AHK v2 hotstring operation')
     if kind not in ('text','script'):
@@ -444,47 +453,48 @@ def change_v2_plain_hotstring(pid: str, *, op: str, main_sha256: str,
             raise TransactionError('Delete accepts no replacement')
         next_abbr = next_text = next_section = None
     pid, root, main, main_text, canonical, prefix, entries, suffix, present, old, migrate = _project_files(pid)
+    script = hotstring_base(root)
     if sha256(main) != main_sha256:
         raise TransactionError('Main changed since snippet preview')
     if source_sha256 is None or not HASH.fullmatch(str(source_sha256)):
-        raise TransactionError('Canonical Snippets.ahk SHA-256 is mandatory')
+        raise TransactionError('Canonical hotstring Base SHA-256 is mandatory')
     if migrate:
         if canonical_sha256 != sha256(canonical) or source_sha256 != sha256(old):
-            raise TransactionError('Legacy or canonical Snippets.ahk changed since preview')
+            raise TransactionError('Legacy or canonical hotstring Base changed since preview')
     elif source_sha256 != sha256(canonical):
-        raise TransactionError('Snippets.ahk changed since preview')
+        raise TransactionError('Hotstring Base changed since preview')
     index = analyze_v2_project(pid)
     if not migrate:
         plain = _sectioned_state(root,canonical,prefix,entries,suffix,present,index,compact=True)
         if plain is not None:
             return _change_sectioned(pid,root,canonical,main_sha256,index,plain,op=op,abbreviation=abbreviation,
-                                     next_abbr=next_abbr,next_text=next_text,next_section=next_section,kind=kind)
-    if op == 'add' and any(a.casefold() == abbreviation.casefold() for a,_,_,_ in entries):
+                                     next_abbr=next_abbr,next_text=next_text,next_section=next_section,kind=kind,require_ending=require_ending)
+    if op == 'add' and any(a.casefold() == abbreviation.casefold() for a,*_ in entries):
         raise TransactionError('Duplicate managed v2 hotstring')
-    if op != 'add' and sum(a == abbreviation for a,_,_,_ in entries) != 1:
+    if op != 'add' and sum(a == abbreviation for a,*_ in entries) != 1:
         raise TransactionError('Hotstring is not uniquely writer-managed')
     if index['project']['not_indexed'] or index['truncated'] or index['diagnostics_truncated']:
         raise TransactionError('Unsupported v2 source requires manual review')
     # Never take over a manually written hotstring, even inside Snippets.ahk.
     # Only a precisely writer-owned item is exempt from its old trigger.
-    old_source = OLD_SCRIPT if migrate else SCRIPT
+    old_source = OLD_SCRIPT if migrate else script
     if op != 'delete' and any(
         e['kind']=='hotstring' and e['trigger'].casefold()==next_abbr.casefold()
         and (op=='add' or e['file'] != old_source or e['trigger'] != abbreviation)
         for e in index['bindings']):
         raise TransactionError('Hotstring trigger is already present in linked AHK v2 sources')
     if op == 'add':
-        new_entries = entries + [(next_abbr, next_text, next_section, kind)]
+        new_entries = entries + [(next_abbr, next_text, next_section, kind, hotstring_termination_options('::',require_ending))]
     elif op == 'edit':
-        new_entries = [(next_abbr,next_text,next_section,kind) if a == abbreviation else (a,t,s,k)
-                       for a,t,s,k in entries]
+        new_entries = [(next_abbr,next_text,next_section,kind,hotstring_termination_options(o,require_ending)) if a == abbreviation else (a,t,s,k,o)
+                       for a,t,s,k,o in entries]
     else:
-        new_entries = [(a,t,s,k) for a,t,s,k in entries if a != abbreviation]
+        new_entries = [(a,t,s,k,o) for a,t,s,k,o in entries if a != abbreviation]
     new_source = _compose(prefix, new_entries, suffix, present)
     if new_source == canonical and not migrate:
         raise TransactionError('No hotstring change to save')
-    changes = {SCRIPT:new_source}
-    expected = {SCRIPT:sha256(canonical)}
+    changes = {script:new_source}
+    expected = {script:sha256(canonical)}
     if migrate:
         changes[OLD_SCRIPT] = None
         expected[OLD_SCRIPT] = sha256(old)

@@ -22,12 +22,12 @@ In Settings select the actual executable for the project's AHK family. v1.1 and 
 
 The Map is a static view, not an exhaustive runtime debugger. See [Compatibility](ahk-compatibility.md).
 
-## A snippet is visible but its edit/delete buttons are disabled
+## A hotstring is visible but its edit/delete buttons are disabled
 
 - In v2 Base, supported sectioned entries, legacy managed entries and eligible simple manual definitions are writable. Manual definitions with ambiguous ownership, context, unsupported grammar, mixed source or incomplete indexing remain protected. `(No section)` is not the reason.
 - Dedicated files have separate structure and inclusion requirements.
-- Check the source, Refresh and use an external editor for unsupported definitions. Use **Add snippet** with an unused trigger to create a managed item.
-- Never remove ownership guards or duplicate a trigger to force editability. If a newly created managed snippet remains disabled, report a minimal synthetic reproduction.
+- Check the source, Refresh and use an external editor for unsupported definitions. Use **Add hotstring** with an unused trigger to create a managed item.
+- Never remove ownership guards or duplicate a trigger to force editability. If a newly created managed hotstring remains disabled, report a minimal synthetic reproduction.
 
 ## A custom combination is unavailable
 

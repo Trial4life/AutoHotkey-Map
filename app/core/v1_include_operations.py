@@ -532,8 +532,9 @@ def _sources(pid: str):
 
 
 def include_inventory(pid: str) -> dict:
-    _, _, digest, _, _, _, _, items=_sources(pid)
-    return {'main_hash':digest, 'files':items}
+    root, _, digest, _, _, _, _, items=_sources(pid)
+    from core.project_transactions import hotstring_custom_dir
+    return {'main_hash':digest, 'files':items, 'hotstring_custom_dir':hotstring_custom_dir(root)}
 
 
 def include_add(pid: str, *, main_hash: str, selected: list[dict], interpreter: Path, acknowledged: bool = False, removed: list[dict] | None = None) -> dict:

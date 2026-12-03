@@ -9,4 +9,4 @@ Persistent() ; Keep an otherwise empty AHK v2 project available for explicit man
 ; ============================================================================
 ; FEATURES (managed by dedicated Map writers)
 ; ============================================================================
-#Include %A_ScriptDir%\Features\Snippets.ahk
+#Include %A_ScriptDir%\Features\Hotstrings.ahk

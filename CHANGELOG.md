@@ -1,11 +1,19 @@
 # Changelog
 
+## 1.0.0-RC2 — hotstrings terminology and activation
+
+- Renamed the former Snippets feature to **Hotstrings** across the interface and documentation, including the Load AHK destination and all 11 UI languages.
+- New projects use `Hotstrings.ahk` and `CustomHotstrings/`; older projects retain their original paths. Writers resolve the Base per project. No automatic migration; runtime and project schema are unchanged.
+- Added the **Require ending character** checkbox to the v1.1/v2.0 hotstring editor. New hotstrings default to immediate activation; edits retain existing options unless explicitly changed.
+- Unified the localized **(No section)** group label for v1.1 and v2.0 without rewriting existing headings.
+- Screenshots remain real captures from the preceding version and may show the former label.
+
 ## 1.0.0-RC1 — first public prerelease
 
 Initial release candidate for AutoHotkey Map 1.0.0.
 
 - Visual keyboard and mouse Map with hardware layouts, input profiles, layers, application contexts and shortcut statistics.
-- Independent AutoHotkey v1.1 and v2.0 projects, supported source editing, character outputs and snippets, including eligible manual v2 Base edits, readable sectioned files and printable Unicode abbreviations.
+- Independent AutoHotkey v1.1 and v2.0 projects, supported source editing, character outputs and hotstrings, including eligible manual v2 Base edits, readable sectioned files and printable Unicode abbreviations.
 - Managed Play, Stop and Restart, per-project tray tooltip, exclusive Windows startup and optional automatic restart after saves.
 - Project import/export, verified snapshots, difference previews, recovery backups and optional restart after restore. Project and snapshot archives accept ZIP Stored and DEFLATE compression only.
 - Portable Windows x64 distribution with pinned embedded Python, 11 UI languages and local preferences.

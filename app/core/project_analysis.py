@@ -119,7 +119,7 @@ def _staged_v1(pid: str, *, mode: str, v2_projection: dict | None = None):
             staging_ahk.mkdir(parents=True)
             for source, dest in (('Main.ahk.template', staged / 'AutoHotkey_Main.AHK'),
                                  ('KeymapsData.ahk.template', staging_ahk / 'KeymapsData.ahk'),
-                                 ('Snippets.ahk.template', staging_ahk / 'Snippets.ahk')):
+                                 ('Hotstrings.ahk.template', staging_ahk / 'Hotstrings.ahk')):
                 shutil.copyfile(templates / source, dest)
             (staged / 'v2_map_projection.json').write_text(
                 json.dumps(v2_projection, ensure_ascii=False), encoding='utf-8')
@@ -325,6 +325,11 @@ def render_project_preview(pid: str) -> bytes:
         root=_folder(entry)
         main_raw=(root/'AHK/Main.ahk').read_bytes()
         report['snippet_main_sha256']=hashlib.sha256(main_raw).hexdigest()
+        from core.project_transactions import hotstring_base
+        try:
+            report['hotstrings_base']=hotstring_base(root)
+        except TransactionError:
+            report['hotstrings_base']=None
         report['v2_file_hotkey_state']={
             'main_sha256':report['snippet_main_sha256'],
             'writable':not (report['project']['not_indexed'] or report['truncated'] or report['diagnostics_truncated'])}

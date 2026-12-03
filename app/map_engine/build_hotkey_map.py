@@ -1139,7 +1139,7 @@ SHOW_REBUILD_BUTTON = True
 
 # Snippets.ahk is parsed into a dedicated UI tab and can be edited through the
 # local autohotkey-map:// handler. Exact filename wins; "Snippets*.ahk" is a fallback.
-SNIPPETS_FILENAME = "Snippets.ahk"
+SNIPPETS_FILENAME = "Hotstrings.ahk"
 
 # Directories that typically contain generated files or irrelevant dependencies.
 EXCLUDED_DIR_NAMES = {"Hotkey Map", "Hotkey map", "[Hotkey map]", "Resources", ".git", "__pycache__", "venv", ".venv", "node_modules"}
@@ -1712,10 +1712,11 @@ def find_snippets_file(files: list[Path] | None = None) -> Path | None:
     """
     candidates = list(files) if files is not None else list(iter_ahk_files())
 
-    exact = [p for p in candidates if p.name.lower() == SNIPPETS_FILENAME.lower()]
+    exact = [p for p in candidates if p.relative_to(PROJECT_ROOT).as_posix().casefold() in ("ahk/features/hotstrings.ahk", "ahk/features/snippets.ahk")]
+    if len(exact)>1: return None
     fallback = [
         p for p in candidates
-        if p.suffix.lower() == ".ahk" and p.stem.lower().startswith("snippets")
+        if p.suffix.lower() == ".ahk" and (p.stem.lower().startswith("snippets") or p.name.casefold()=="hotstrings.ahk") and p.parent.name.casefold() not in ("customsnippets", "customhotstrings")
     ]
     pool = exact or fallback
     if not pool:
@@ -1761,7 +1762,7 @@ def parse_snippets_file(path: Path) -> tuple[list[SnippetEntry], list[str]]:
         title = m.group(1).strip()
         if not title or set(title) <= {"="}:
             return None
-        return title
+        return "Senza sezione" if title.casefold() == "senza sezione" else title
 
     snippets: list[SnippetEntry] = []
     sections: list[str] = []
@@ -3462,7 +3463,7 @@ html:has(.modalBackdrop.on),body:has(.modalBackdrop.on){overflow:hidden;overscro
 #visualLayerPickerModal .newLayerLegend .incompatible{border-color:#d48080;background:#49292c}
 
 .deviceLayerButton{height:32px;white-space:nowrap;flex-shrink:0;border-color:#526579}.deviceLayerButton.hidden{display:none}
-.addHotkeyBox{margin-top:14px;padding:12px 14px;border:1px dashed #526579;border-radius:9px;background:#141d27;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.addHotkeyText{display:flex;flex-direction:column;gap:3px}.addHotkeyText b{color:#e5edf6}.actionButton{border:1px solid #70849a;background:#26324a;color:#fff;border-radius:8px;padding:7px 11px;font-weight:700;cursor:pointer}.actionButton:hover{filter:brightness(1.15)}.actionButton:disabled{opacity:.45;cursor:not-allowed;filter:none}.modalBackdrop{position:fixed;inset:0;background:rgba(4,8,12,.72);display:none;align-items:center;justify-content:center;padding:20px;z-index:1000}.modalBackdrop.on{display:flex}.modalBox{width:min(650px,100%);background:var(--panel);border:1px solid #526579;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.45);padding:18px}.modalHead{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.modalHead h2{margin:0}.modalClose{border:0;background:transparent;color:var(--muted);font-size:22px;cursor:pointer;padding:2px 6px}.modalClose:hover{color:#fff}.modalClose:disabled{opacity:.4;cursor:not-allowed}.modalField{display:flex;flex-direction:column;gap:6px;margin:12px 0}.modalField label{font-size:12px;color:var(--muted)}.modalField input,.modalField select,.modalField textarea{background:#111923;color:#e5edf6;border:1px solid var(--line);border-radius:8px;padding:9px 10px}.modalField select,.modalField textarea{width:100%}.modalField textarea{min-height:170px;resize:vertical;font-family:var(--code-font);line-height:1.45}.modalFieldRow{display:flex;gap:12px;align-items:flex-end}.modalFieldHalf{flex:1;min-width:0}.secondaryButton:disabled{opacity:.45;cursor:not-allowed;filter:none}@media(max-width:620px){.modalFieldRow{flex-direction:column;align-items:stretch}}.snippetBox{margin:12px 0 14px;padding:14px;background:#0e151d;border:1px solid var(--line);border-radius:9px;white-space:pre-wrap;overflow:auto;font-family:var(--code-font);font-size:13px;line-height:1.55;color:#dfeaf5}.modalActions{display:flex;justify-content:flex-end;gap:8px}.secondaryButton{border:1px solid var(--line);background:var(--panel2);color:#cbd8e6;border-radius:8px;padding:7px 11px;font-weight:700;cursor:pointer}.secondaryButton:hover{filter:brightness(1.12)}.secondaryButtonLink{display:inline-flex;align-items:center;text-decoration:none}.modalBoxWide{width:min(780px,100%)}.projectBrowserToolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}.projectBrowserToolbar input{flex:1;min-width:0}.projectTree{height:min(420px,45vh);min-height:280px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e151d;padding:8px}.treeDir{margin:2px 0}.treeDir>summary{cursor:pointer;color:#cbd8e6;font-weight:700;font-size:12px;padding:5px 6px;user-select:none}.treeChildren{margin-left:8px;border-left:1px solid #263748;padding-left:16px}.treeFileButton{width:100%;display:flex;align-items:center;text-align:left;border:0;background:transparent;color:#dce7f2;padding:6px 8px;border-radius:7px;cursor:pointer;font-family:var(--code-font);font-size:12px}.treeFileButton:hover{background:#1b2936;color:#fff}.projectTreeEmpty{padding:18px;text-align:center;color:var(--muted)}.newAhkPanel{margin:0 0 12px;padding:12px;border:1px solid #405268;border-radius:10px;background:#111a23}.newAhkPanel.hidden{display:none}.hotkeyContextChoice.hidden{display:none}.inlineCheck{display:flex;align-items:center;gap:7px;color:#cbd8e6;font-size:12px;cursor:pointer;user-select:none}.inlineCheck input{accent-color:#8a9cff}.versionNote{margin:4px 0 12px;color:var(--muted);font-size:12px;line-height:1.45}.versionGrid{display:grid;grid-template-columns:1fr 1fr 110px;gap:10px}.versionGrid .modalField{margin:0}.versionGrid input{width:100%}.versionInputGroup{display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:6px;align-items:stretch}.versionInputGroup input{min-width:0}.versionStepButton{display:flex;align-items:center;justify-content:center;min-width:32px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:#cbd8e6;font-family:inherit;font-size:16px;font-weight:700;line-height:1;cursor:pointer;padding:0}.versionStepButton:hover{filter:brightness(1.14);color:#fff;border-color:#6f8196}.versionStepButton:disabled{opacity:.45;cursor:not-allowed;filter:none}.contextAppToolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.contextAppToolbar input{flex:1;min-width:0}.contextAppList{height:min(340px,42vh);min-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e151d;padding:6px}.contextAppItem{width:100%;display:block;text-align:left;border:0;border-radius:8px;background:transparent;color:#dce7f2;padding:8px 10px;cursor:pointer}.contextAppItem:hover{background:#182431}.contextAppItem.selected{background:#26324a;box-shadow:inset 3px 0 0 #8a9cff}.contextAppName{font-weight:700;font-size:13px}.contextAppMeta{margin-top:3px;color:var(--muted);font-family:var(--code-font);font-size:11px}.contextAppTitle{margin-top:3px;color:#aebdcb;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.contextSelectionPanel{margin-top:12px;padding:12px;border:1px solid #405268;border-radius:10px;background:#111a23}.contextSelectionPanel.hidden{display:none}.contextDuplicate{margin:8px 0 0;padding:9px 10px;border:1px solid #735e31;border-radius:8px;background:#211d13;color:#e8d59b;font-size:12px;line-height:1.4}.contextExistingActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.contextAppEmpty{padding:18px;text-align:center;color:var(--muted)}@media(max-width:650px){.projectBrowserToolbar,.contextAppToolbar{align-items:stretch;flex-direction:column}.versionGrid{grid-template-columns:1fr}.modalBoxWide{width:100%}.mapTabs{flex-wrap:wrap}.deviceToolbar{width:100%;margin-left:0}.deviceBadgeButton{max-width:100%}}#mousePane{overflow-x:auto}@media(max-width:1000px){.mouseGrid{transform:scale(.9);transform-origin:top left;margin-bottom:-14px}}
+.addHotkeyBox{margin-top:14px;padding:12px 14px;border:1px dashed #526579;border-radius:9px;background:#141d27;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.addHotkeyText{display:flex;flex-direction:column;gap:3px}.addHotkeyText b{color:#e5edf6}.actionButton{border:1px solid #70849a;background:#26324a;color:#fff;border-radius:8px;padding:7px 11px;font-weight:700;cursor:pointer}.actionButton:hover{filter:brightness(1.15)}.actionButton:disabled{opacity:.45;cursor:not-allowed;filter:none}.modalBackdrop{position:fixed;inset:0;background:rgba(4,8,12,.72);display:none;align-items:center;justify-content:center;padding:20px;z-index:1000}.modalBackdrop.on{display:flex}.modalBox{width:min(650px,100%);background:var(--panel);border:1px solid #526579;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.45);padding:18px}.modalHead{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.modalHead h2{margin:0}.modalClose{border:0;background:transparent;color:var(--muted);font-size:22px;cursor:pointer;padding:2px 6px}.modalClose:hover{color:#fff}.modalClose:disabled{opacity:.4;cursor:not-allowed}.modalField{display:flex;flex-direction:column;gap:6px;margin:12px 0}.modalField label{font-size:12px;color:var(--muted)}.modalField input,.modalField select,.modalField textarea{background:#111923;color:#e5edf6;border:1px solid var(--line);border-radius:8px;padding:9px 10px}.modalField select,.modalField textarea{width:100%}.modalField textarea{min-height:170px;resize:vertical;font-family:var(--code-font);line-height:1.45}.modalFieldRow{display:flex;gap:12px;align-items:flex-end}.modalFieldHalf{flex:1;min-width:0}#snippetEditorModal .snippetTerminationField{margin-top:6px;margin-bottom:0}#snippetEditorModal .snippetTerminationField+.modalField{margin-top:12px}.secondaryButton:disabled{opacity:.45;cursor:not-allowed;filter:none}@media(max-width:620px){.modalFieldRow{flex-direction:column;align-items:stretch}}.snippetBox{margin:12px 0 14px;padding:14px;background:#0e151d;border:1px solid var(--line);border-radius:9px;white-space:pre-wrap;overflow:auto;font-family:var(--code-font);font-size:13px;line-height:1.55;color:#dfeaf5}.modalActions{display:flex;justify-content:flex-end;gap:8px}.secondaryButton{border:1px solid var(--line);background:var(--panel2);color:#cbd8e6;border-radius:8px;padding:7px 11px;font-weight:700;cursor:pointer}.secondaryButton:hover{filter:brightness(1.12)}.secondaryButtonLink{display:inline-flex;align-items:center;text-decoration:none}.modalBoxWide{width:min(780px,100%)}.projectBrowserToolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}.projectBrowserToolbar input{flex:1;min-width:0}.projectTree{height:min(420px,45vh);min-height:280px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e151d;padding:8px}.treeDir{margin:2px 0}.treeDir>summary{cursor:pointer;color:#cbd8e6;font-weight:700;font-size:12px;padding:5px 6px;user-select:none}.treeChildren{margin-left:8px;border-left:1px solid #263748;padding-left:16px}.treeFileButton{width:100%;display:flex;align-items:center;text-align:left;border:0;background:transparent;color:#dce7f2;padding:6px 8px;border-radius:7px;cursor:pointer;font-family:var(--code-font);font-size:12px}.treeFileButton:hover{background:#1b2936;color:#fff}.projectTreeEmpty{padding:18px;text-align:center;color:var(--muted)}.newAhkPanel{margin:0 0 12px;padding:12px;border:1px solid #405268;border-radius:10px;background:#111a23}.newAhkPanel.hidden{display:none}.hotkeyContextChoice.hidden{display:none}.inlineCheck{display:flex;align-items:center;gap:7px;color:#cbd8e6;font-size:12px;cursor:pointer;user-select:none}.inlineCheck input{accent-color:#8a9cff}.versionNote{margin:4px 0 12px;color:var(--muted);font-size:12px;line-height:1.45}.versionGrid{display:grid;grid-template-columns:1fr 1fr 110px;gap:10px}.versionGrid .modalField{margin:0}.versionGrid input{width:100%}.versionInputGroup{display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:6px;align-items:stretch}.versionInputGroup input{min-width:0}.versionStepButton{display:flex;align-items:center;justify-content:center;min-width:32px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:#cbd8e6;font-family:inherit;font-size:16px;font-weight:700;line-height:1;cursor:pointer;padding:0}.versionStepButton:hover{filter:brightness(1.14);color:#fff;border-color:#6f8196}.versionStepButton:disabled{opacity:.45;cursor:not-allowed;filter:none}.contextAppToolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.contextAppToolbar input{flex:1;min-width:0}.contextAppList{height:min(340px,42vh);min-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e151d;padding:6px}.contextAppItem{width:100%;display:block;text-align:left;border:0;border-radius:8px;background:transparent;color:#dce7f2;padding:8px 10px;cursor:pointer}.contextAppItem:hover{background:#182431}.contextAppItem.selected{background:#26324a;box-shadow:inset 3px 0 0 #8a9cff}.contextAppName{font-weight:700;font-size:13px}.contextAppMeta{margin-top:3px;color:var(--muted);font-family:var(--code-font);font-size:11px}.contextAppTitle{margin-top:3px;color:#aebdcb;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.contextSelectionPanel{margin-top:12px;padding:12px;border:1px solid #405268;border-radius:10px;background:#111a23}.contextSelectionPanel.hidden{display:none}.contextDuplicate{margin:8px 0 0;padding:9px 10px;border:1px solid #735e31;border-radius:8px;background:#211d13;color:#e8d59b;font-size:12px;line-height:1.4}.contextExistingActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.contextAppEmpty{padding:18px;text-align:center;color:var(--muted)}@media(max-width:650px){.projectBrowserToolbar,.contextAppToolbar{align-items:stretch;flex-direction:column}.versionGrid{grid-template-columns:1fr}.modalBoxWide{width:100%}.mapTabs{flex-wrap:wrap}.deviceToolbar{width:100%;margin-left:0}.deviceBadgeButton{max-width:100%}}#mousePane{overflow-x:auto}@media(max-width:1000px){.mouseGrid{transform:scale(.9);transform-origin:top left;margin-bottom:-14px}}
 body.configuratorOpen{overflow:hidden}.layoutConfigurator{position:fixed;inset:0;z-index:900;background:var(--bg);display:none;flex-direction:column}.layoutConfigurator.on{display:flex}.configuratorTop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:#0e141b}.configuratorTitle{display:flex;align-items:center;gap:8px;min-width:210px}.configuratorTitle b{font-size:14px}.configuratorDirty{color:var(--warn);font-size:11px;visibility:hidden}.configuratorDirty.on{visibility:visible}.configuratorToolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-left:auto}.configuratorToolbar button{white-space:nowrap}.configuratorToolbarSeparator{width:1px;height:22px;background:var(--line);opacity:.65;margin:0 2px;flex:0 0 1px}.configuratorBody{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:0}.configuratorCanvasPanel{min-width:0;min-height:0;overflow:auto;padding:18px;background:#0b1118}.configuratorCanvasShell{min-width:760px;border:1px solid var(--line);border-radius:12px;background:#0e151d;padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.24)}#keyboardEditorSvg{width:100%;height:auto;display:block;touch-action:none;user-select:none}.editorGridMinor{stroke:#1d2b38;stroke-width:1}.editorGridMajor{stroke:#2a3b4c;stroke-width:1}.editorKey rect,.editorKey path{fill:#1a2430;stroke:#405268;stroke-width:1}.editorKey:hover rect,.editorKey:hover path{filter:brightness(1.16)}.editorKey.selected rect,.editorKey.selected path{fill:#26324a;stroke:#8a9cff;stroke-width:2.5}.editorKey.firmwareOnly rect,.editorKey.firmwareOnly path{stroke:#405268;stroke-width:1;stroke-dasharray:5 4}.editorKey text{fill:#d8e3ee;font-size:11px;pointer-events:none}.editorKey .legendChar{fill:#d8e3ee;font-size:12px;font-weight:600}.editorKey .secondaryLabel{fill:var(--muted);font-size:10px;font-weight:600}.editorResizeHandle{fill:#8a9cff;stroke:#dfe4ff;stroke-width:1;cursor:nwse-resize}#keyboardEditorSvg.marqueeSelecting,#keyboardEditorSvg.marqueeSelecting *{cursor:default!important}.editorMarquee{pointer-events:none;fill:rgba(88,166,255,.10);stroke:#58a6ff;stroke-width:1.5;stroke-dasharray:7 5}.editorMarquee.crossing{fill:rgba(95,211,141,.09);stroke:#5fd38d;stroke-dasharray:3 4}.configuratorSidebar{min-height:0;overflow:auto;border-left:1px solid var(--line);background:#111820;padding:15px}.configuratorSidebar h3{font-size:13px;margin:0 0 10px}.configuratorSidebar .modalField{margin:9px 0}.configuratorSidebar input,.configuratorSidebar select{width:100%}.configuratorSidebar input:disabled,.configuratorSidebar select:disabled{opacity:.62;cursor:not-allowed}.inputProfileModeBox{margin:8px 0 14px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0f171f}.inputProfileModeBox.hidden{display:none}.inputProfileModeTitle{font-size:11px;font-weight:800;color:#dce7f2}.inputProfileModeMeta{margin-top:3px;color:var(--muted);font-size:10px;line-height:1.35}.inputProfileActions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.inputProfileActions button{font-size:10px;padding:6px 8px}.inputProfileActions button.hidden{display:none}.customProfileEditor{margin:12px 0;padding:10px;border:1px solid #675233;border-radius:9px;background:#19160f}.customProfileEditor.hidden{display:none}.customProfileEditorTitle{font-size:11px;font-weight:800;color:#efd39b;margin-bottom:3px}.customProfileEditor .configuratorFieldGrid{margin-top:7px}.customProfileEditor .modalField{margin:3px 0}.customProfileEditorActions{display:flex;justify-content:flex-end;margin-top:7px}.configuratorFieldGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.configuratorEmpty{color:var(--muted);font-size:12px;line-height:1.5;padding:12px 0}
 /* Step 11K: read-only layout overview, shown only with no selected controls. */
 .editorOverview{margin:12px 0 9px;padding:12px;border:1px solid #29394a;border-radius:10px;background:linear-gradient(145deg,#16212d,#101922);color:#dbe8f5}
@@ -3566,7 +3567,7 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
   <div class="mapTabs">
     <button class="mapTab on" id="keyboardTab" type="button" data-i18n="ui.keyboard">Tastiera</button>
     <button class="mapTab" id="mouseTab" type="button" data-i18n="ui.mouse">Mouse</button>
-    <button class="mapTab" id="snippetsTab" type="button" data-i18n="ui.snippets">Snippets</button>
+    <button class="mapTab" id="snippetsTab" type="button" data-i18n="ui.snippets">Hotstrings</button>
     <div class="deviceToolbar" id="deviceToolbar">
       <button class="headerAction deviceLayerButton" id="layerManagerButton" type="button" title="Associazioni, modificatori e policy dei layer" data-i18n-title="ui.layer_associations_modifiers_and_policies" data-i18n="ui.layers">Layer…</button>
       <button class="deviceBadgeButton" id="activeDeviceButton" type="button" title="Cambia layout attivo" data-i18n-title="ui.switch_active_layout">
@@ -3614,20 +3615,20 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
   <div class="mapPane" id="snippetsPane">
     <div class="snippetToolbar">
       <div>
-        <div><b data-i18n="ui.static.b2f3eed2a4">Code snippets</b></div>
+        <div><b data-i18n="ui.static.b2f3eed2a4">Hotstrings</b></div>
         <div class="sub" id="snippetsSource"></div>
         <div class="snippetStatus" id="snippetStatus"></div>
       </div>
       <div class="snippetToolbarActions">
-        <button class="actionButton" id="addSnippetButton" type="button" data-i18n="ui.add_snippet">+ Aggiungi snippet</button>
+        <button class="actionButton" id="addSnippetButton" type="button" data-i18n="ui.add_snippet">+ Aggiungi hotstring</button>
       </div>
     </div>
     <div class="snippetSections" id="snippetsContent"></div>
     <div class="deviceEmptyState" id="snippetsEmptyState" hidden>
       <div class="deviceEmptyIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 9-3 3 3 3m6-6 3 3-3 3M13.5 7l-3 10"/></svg></div>
-      <h2 data-i18n="onboarding.snippets_title">Nessuno snippet configurato</h2>
-      <p data-i18n="onboarding.snippets_help">Aggiungi il tuo primo snippet per iniziare</p>
-      <button class="actionButton" id="emptySnippetCreate" type="button" data-i18n="ui.add_snippet">+ Aggiungi snippet</button>
+      <h2 data-i18n="onboarding.snippets_title">Nessuna hotstring configurata</h2>
+      <p data-i18n="onboarding.snippets_help">Aggiungi la tua prima hotstring per iniziare</p>
+      <button class="actionButton" id="emptySnippetCreate" type="button" data-i18n="ui.add_snippet">+ Aggiungi hotstring</button>
     </div>
   </div>
 </div>
@@ -4358,8 +4359,8 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
   <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="snippetEditorTitle">
     <div class="modalHead">
       <div>
-        <h2 id="snippetEditorTitle" data-i18n="ui.new_snippet">Nuovo snippet</h2>
-        <div class="sub" data-i18n="ui.static.3e28394b94">Le modifiche vengono scritte direttamente in Snippets.ahk.</div>
+        <h2 id="snippetEditorTitle" data-i18n="ui.new_snippet">Nuova hotstring</h2>
+        <div class="sub" data-i18n="ui.static.3e28394b94">Le modifiche vengono scritte direttamente nel file base.</div>
       </div>
       <button class="modalClose" id="snippetEditorClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
     </div>
@@ -4389,6 +4390,12 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
       </div>
     </div>
 
+    <div class="modalField snippetTerminationField">
+      <label for="snippetRequireEnding" class="snippetTerminationLabel settingsCheck">
+        <input id="snippetRequireEnding" type="checkbox">
+        <span data-i18n="ui.hotstrings.require_ending">Richiedi carattere di terminazione</span>
+      </label>
+    </div>
     <div class="modalField">
       <label for="snippetContent" data-i18n="ui.content">Contenuto</label>
       <textarea id="snippetContent" spellcheck="false"></textarea>
@@ -4398,7 +4405,7 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 
     <div class="modalActions">
       <button class="secondaryButton" id="snippetEditorCancel" type="button" data-i18n="ui.cancel">Annulla</button>
-      <button class="actionButton" id="snippetEditorSave" type="button" data-i18n="ui.save_snippet">Salva snippet</button>
+      <button class="actionButton" id="snippetEditorSave" type="button" data-i18n="ui.save_snippet">Salva hotstring</button>
     </div>
   </div>
 </div>
@@ -4407,8 +4414,8 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
   <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="snippetDeleteTitle">
     <div class="modalHead">
       <div>
-        <h2 id="snippetDeleteTitle" data-i18n="ui.delete_snippet">Elimina snippet</h2>
-        <div class="sub" data-i18n="ui.static.2e653d2f00">L'operazione modifica direttamente Snippets.ahk.</div>
+        <h2 id="snippetDeleteTitle" data-i18n="ui.delete_snippet">Elimina hotstring</h2>
+        <div class="sub" data-i18n="ui.static.2e653d2f00">L'operazione modifica direttamente il file base.</div>
       </div>
       <button class="modalClose" id="snippetDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
     </div>
@@ -4482,6 +4489,7 @@ function t(key,params=null){
  const entry=UI_MESSAGES[key];
  let value=entry ? (entry[generalSettings.language]||entry['en-US']||entry['it-IT']||key) : key;
  if(params)for(const [name,text] of Object.entries(params))value=value.replaceAll('{'+name+'}',String(text));
+ if(DATA.hotstrings_base==='AHK/Features/Snippets.ahk')value=value.replaceAll('Hotstrings.ahk','Snippets.ahk');
  return value;
 }
 function fontIsProbablyInstalled(name){
@@ -9939,7 +9947,7 @@ function renderSnippets(){
     const href=`autohotkey-map://open?file=${encodeURIComponent(DATA.snippets_file)}&line=1`;
     source.innerHTML=`${esc(t('ui.source'))}: <a class="sourceLink" href="${href}">${esc(DATA.snippets_file)}</a>`;
   }else{
-    source.textContent=`${t('ui.source')}: ${DATA.snippets_file||'AHK/Features/Snippets.ahk'}`;
+    source.textContent=`${t('ui.source')}: ${DATA.snippets_file||'AHK/Features/Hotstrings.ahk'}`;
   }
 
   const q=(currentMapTab==='snippets'?search.value:snippetSearchCache).trim().toLowerCase();
@@ -9969,7 +9977,7 @@ function renderSnippets(){
     html+=`<section class="snippetSection">
       <div class="snippetSectionHead">
         <b>${esc(section)}</b>
-        <span class="snippetSectionCount">${items.length} ${items.length===1?'snippet':'snippets'}</span>
+        <span class="snippetSectionCount">${items.length} ${esc(t(items.length===1?'ui.hotstrings.count_one':'ui.stats.snippets'))}</span>
       </div>
       <div class="snippetList">`;
 
@@ -10158,7 +10166,7 @@ function setSnippetEditorBusy(busy,message=''){
   document.getElementById('snippetEditorSave').disabled=busy;
   document.getElementById('snippetEditorCancel').disabled=busy;
   document.getElementById('snippetEditorClose').disabled=busy;
-  document.getElementById('snippetEditorSave').textContent=busy?'Salvataggio…':'Salva snippet';
+  document.getElementById('snippetEditorSave').textContent=busy?'Salvataggio…':t('ui.save_snippet');
   setBackendMessage('snippetEditorError',message,busy?'pending':'');
 }
 
@@ -10177,6 +10185,7 @@ function openSnippetEditor(mode){
   populateSnippetSectionSelect(source?.section||'',mode==='add');
   document.getElementById('snippetNewSection').value='';
   document.getElementById('snippetTrigger').value=source?.trigger||'';
+  document.getElementById('snippetRequireEnding').checked=source?snippetRequiresEnding(source.options):false;
   document.getElementById('snippetKind').value=source?.kind||'text';
   document.getElementById('snippetContent').value=source?.content||'';
 
@@ -10236,6 +10245,16 @@ function applyConfirmedSnippetSave(payload,original){
   }
 }
 
+function snippetRequiresEnding(options){
+  const stars=String(options||'').match(/\*0?/g)||[];
+  return !stars.length||stars[stars.length-1]==='*0';
+}
+function snippetEndingOptions(options,required){
+  const raw=String(options??'');
+  const framed=raw.startsWith(':')&&raw.endsWith(':')?raw:':'+raw+':';
+  if(snippetRequiresEnding(framed)===required)return framed;
+  return ':'+(required?'':'*')+framed.slice(1,-1).replace(/\*0?/g,'')+':';
+}
 function saveSnippetEditor(){
   if(snippetOperationPending)return;
 
@@ -10251,7 +10270,7 @@ function saveSnippetEditor(){
     return;
   }
   if(!trigger){
-    setBackendMessage('snippetEditorError','Inserisci il trigger dello snippet.','error');
+    setBackendMessage('snippetEditorError','Inserisci il trigger della hotstring.','error');
     return;
   }
   if(trigger.includes('\n')||trigger.includes('::')){
@@ -10259,11 +10278,11 @@ function saveSnippetEditor(){
     return;
   }
   if(!content.trim()){
-    setBackendMessage('snippetEditorError','Inserisci il contenuto dello snippet.','error');
+    setBackendMessage('snippetEditorError','Inserisci il contenuto della hotstring.','error');
     return;
   }
   if(content.length>10000){
-    setBackendMessage('snippetEditorError','Snippet troppo lungo per l’editor rapido (max 10.000 caratteri).','error');
+    setBackendMessage('snippetEditorError','Hotstring troppo lunga per l’editor rapido (max 10.000 caratteri).','error');
     return;
   }
 
@@ -10273,7 +10292,7 @@ function saveSnippetEditor(){
     (!original||s.id!==original.id)
   );
   if(duplicate){
-    setBackendMessage('snippetEditorError',`Esiste già uno snippet con trigger ${duplicate.trigger}.`,'error');
+    setBackendMessage('snippetEditorError',`Esiste già una hotstring con trigger ${duplicate.trigger}.`,'error');
     return;
   }
 
@@ -10284,7 +10303,8 @@ function saveSnippetEditor(){
     trigger,
     kind,
     content,
-    options:original?.options||':*:'
+    options:snippetEndingOptions(original?.options||':*:',document.getElementById('snippetRequireEnding').checked),
+    require_ending:document.getElementById('snippetRequireEnding').checked
   };
   const requestId=createSnippetRequestId();
 
@@ -10310,13 +10330,13 @@ function saveSnippetEditor(){
     applyConfirmedSnippetSave(payload,original);
     DATA.snippets_file_exists=true;
     setSnippetEditorBusy(false);
-    setBackendMessage('snippetEditorError',`✓ ${ack.message||'Salvato in Snippets.ahk.'}`,'success');
+    setBackendMessage('snippetEditorError',`✓ ${ack.message||'Salvato nel file base.'}`,'success');
 
     setTimeout(()=>{
       closeSnippetEditor(true);
       renderSnippets();
       renderStats();
-      setSnippetStatus(`✓ ${ack.message||'Salvato in Snippets.ahk.'}`,'success');
+      setSnippetStatus(`✓ ${ack.message||'Salvato nel file base.'}`,'success');
     },320);
   });
 }
@@ -10337,7 +10357,7 @@ function openSnippetDeleteModal(id){
 
   pendingDeleteSnippet={...s};
   document.getElementById('snippetDeleteMessage').innerHTML=
-    `Vuoi eliminare definitivamente lo snippet <b class="mono">${esc(s.trigger)}</b>?`;
+    `Vuoi eliminare definitivamente la hotstring <b class="mono">${esc(s.trigger)}</b>?`;
   setBackendMessage('snippetDeleteError','');
 
   const modal=document.getElementById('snippetDeleteModal');
@@ -10387,13 +10407,13 @@ function confirmSnippetDelete(){
     if(selectedSnippetId===s.id)selectedSnippetId=null;
 
     setSnippetDeleteBusy(false);
-    setBackendMessage('snippetDeleteError',`✓ ${ack.message||'Snippet eliminato.'}`,'success');
+    setBackendMessage('snippetDeleteError',`✓ ${ack.message||'Hotstring eliminata.'}`,'success');
 
     setTimeout(()=>{
       closeSnippetDeleteModal(true);
       renderSnippets();
       renderStats();
-      setSnippetStatus(`✓ ${ack.message||'Snippet eliminato da Snippets.ahk.'}`,'success');
+      setSnippetStatus(`✓ ${ack.message||'Hotstring eliminata dal file base.'}`,'success');
     },320);
   });
 }
@@ -10882,7 +10902,7 @@ SCHEMA_VERSION = __SCHEMA_VERSION__
 HANDLER_VERSION = __HANDLER_VERSION__
 
 SNIPPETS_RELPATH = __SNIPPETS_RELPATH__
-SNIPPETS_FILE = PROJECT_ROOT / SNIPPETS_RELPATH if SNIPPETS_RELPATH else PROJECT_ROOT / 'AHK' / 'Features' / 'Snippets.ahk'
+SNIPPETS_FILE = PROJECT_ROOT / SNIPPETS_RELPATH if SNIPPETS_RELPATH else PROJECT_ROOT / 'AHK' / 'Features' / 'Hotstrings.ahk'
 
 
 ACTION_REQUEST_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -14088,7 +14108,7 @@ def _section_title_at(lines: list[str], i: int) -> str | None:
     title = m.group(1).strip()
     if not title or set(title) <= {"="}:
         return None
-    return title
+    return "Senza sezione" if title.casefold() == "senza sezione" else title
 
 
 def _parse_snippet_blocks(lines: list[str]) -> list[dict]:
@@ -14487,7 +14507,7 @@ def handle_snippet_action(parsed) -> int:
         return 30
 
     if SNIPPETS_FILE is None:
-        return finish(20, False, "Percorso Snippets.ahk non disponibile.")
+        return finish(20, False, "Percorso file base non disponibile.")
 
     op = query.get("op", [""])[0].strip().lower()
     # A new project may legitimately not contain Snippets.ahk yet.
@@ -14505,7 +14525,7 @@ def handle_snippet_action(parsed) -> int:
         return finish(22, False, "Snippet troppo lungo per il backend.")
 
     if not SNIPPETS_FILE.is_file() and op != 'add':
-        return finish(20, False, "Snippets.ahk non trovato dal backend.")
+        return finish(20, False, "File base non trovato dal backend.")
 
     try:
         raw = SNIPPETS_FILE.read_bytes() if SNIPPETS_FILE.is_file() else b''
@@ -14577,9 +14597,9 @@ def handle_snippet_action(parsed) -> int:
             warnings.append("AutoHotkey_Main.AHK non riavviato")
 
         if op == "delete":
-            message = "Snippet eliminato da Snippets.ahk."
+            message = "Hotstring eliminata dal file base."
         else:
-            message = "Salvato in Snippets.ahk."
+            message = "Salvato nel file base."
 
         if warnings:
             message += " Attenzione: " + ", ".join(warnings) + "."
@@ -15143,7 +15163,7 @@ def bootstrap_public_sources() -> None:
 
     snippets_template = PARSER_DIR / 'defaults' / 'bootstrap' / 'Snippets.ahk.template'
     snippets_target = PROJECT_ROOT / 'AHK' / 'Features' / SNIPPETS_FILENAME
-    if not snippets_target.exists():
+    if not snippets_target.exists() and not (snippets_target.parent/'Snippets.ahk').exists():
         snippets_target.parent.mkdir(parents=True, exist_ok=True)
         try:
             with snippets_target.open('xb') as out:

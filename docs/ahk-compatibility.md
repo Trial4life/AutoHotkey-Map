@@ -37,18 +37,22 @@ Recognition still depends on supported context/action grammar, complete indexing
 
 Consult the native [v1 hotkey reference](https://www.autohotkey.com/docs/v1/Hotkeys.htm) or [v2 hotkey reference](https://www.autohotkey.com/docs/v2/Hotkeys.htm) for actual syntax and prefix-key behavior.
 
-## Snippets and hotstrings
+<a name="snippets-and-hotstrings"></a>
+
+## Hotstrings
 
 | Operation | v1.1 | v2.0 |
 | --- | --- | --- |
-| Create/edit/delete recognized Base snippets | Supported native subset | Sectioned Base; legacy managed and eligible manual definitions |
+| Create/edit/delete recognized Base hotstrings | Supported native subset | Sectioned Base; legacy managed and eligible manual definitions |
 | Manual simple hotstring in Base outside the v2 managed region | Subject to recognized v1 grammar | Edit/delete eligible direct global static definitions |
-| Directly included dedicated snippet files | Supported recognized structures | Supported recognized structures |
+| Directly included dedicated hotstring files | Supported recognized structures | Supported recognized structures |
 | Arbitrary options, dynamic definitions, complex manual actions | Limited by writer | Limited by writer |
 
-- **V2 Base:** eligible simple `AHK/Features/Snippets.ahk` files use ordinary section comments and consecutive native hotstrings. Legacy managed regions remain supported and may be compacted on successful writes only, not on opening or refreshing. Existing options and definition order are preserved during compaction. Editing requires recognized structures, consistent line endings, a direct include, a complete static index and uniquely identified global definitions. `#Hotstring` directives and ambiguous or mixed sources limit editing. `(No section)` is not an ownership marker. Do not remove legacy markers manually.
+- **Base paths:** new projects use `AHK/Features/Hotstrings.ahk` and `AHK/Features/CustomHotstrings/`; older projects retain their original `Snippets.ahk` and `CustomSnippets/` paths. If both Base files exist, writes are refused rather than guessing ownership.
+- **Ending character:** the editor offers the same checkbox in v1.1 and v2.0, for Base and supported dedicated definitions (text and actions). New definitions default to immediate activation (`:*:`); selecting the checkbox requests the standard ending-character syntax (`::`). Editing reflects the existing local `*` or `*0` option and preserves other supported options. Custom script-wide `#Hotstring` settings can override the standard defaults; the checkbox is not a full editor of global hotstring settings.
+- **V2 Base:** eligible simple Base files use ordinary section comments and consecutive native hotstrings. Legacy managed regions remain supported and may be compacted on successful writes only, not on opening or refreshing. Existing options and definition order are preserved during compaction. Editing requires recognized structures, consistent line endings, a direct include, a complete static index and uniquely identified global definitions. `#Hotstring` directives and ambiguous or mixed sources limit editing. `(No section)` is not an ownership marker. Do not remove legacy markers manually.
 - **V2 Base text grammar:** abbreviations accept printable Unicode, punctuation and internal ordinary spaces, up to 40 UTF-16 code units. For safe static parsing, the editor excludes colons, backticks, control/nonprinting characters, leading/trailing whitespace and space followed by a semicolon. Some excluded forms are possible in native AHK using escaping. The replacement-text grammar remains limited to 1–120 permitted literal ASCII characters; action-body limits still apply. Existing supported options are preserved. Normal AHK ending-character rules still apply.
-- **Dedicated files:** `AHK/Features/CustomSnippets/` uses a separate bounded writer. The v2 Base limits do not define its grammar or the v1 grammar.
+- **Dedicated files:** the project’s dedicated hotstring directory uses a separate bounded writer. The v2 Base limits do not define its grammar or the v1 grammar.
 - **Unsupported definitions:** use a trusted external editor, then Refresh.
 
 ## Native reassignments and hardware
@@ -61,7 +65,7 @@ Software events are not transparent hardware emulation. Test key-down/up, modifi
 
 - **Language limitations:** native syntax, prefix-key behavior and event semantics are defined by AutoHotkey.
 - **Editor limitations:** the Map indexes supported static includes and contexts, and writes recognized source spans. Dynamic or unrecognized constructs may be absent or read-only.
-- **New filenames:** the graphical creation tools for hotkey and dedicated snippet files accept 1–79 ASCII letters/digits, hyphens or underscores, starting with a letter or digit, before the fixed `.ahk` suffix. Other Windows-valid names, such as names containing `+`, are not supported by this creation workflow.
+- **New filenames:** the graphical creation tools for hotkey and dedicated hotstring files accept 1–79 ASCII letters/digits, hyphens or underscores, starting with a letter or digit, before the fixed `.ahk` suffix. Other Windows-valid names, such as names containing `+`, are not supported by this creation workflow.
 - **Intentional protections:** the editor refuses stale hashes, ambiguous ownership, incompatible remaps, incomplete indexes, collisions and unsafe writes. A visible definition need not be editable. Validation is staged before committing; it is not a security sandbox or a physical-runtime test.
 
 The native entry point is `AHK/Main.ahk`. V1 uses its small project-owned Keymaps helper for the four native output maps; v2 uses static native output definitions. Visual layers are metadata (`visual_layers` in `project.json`), independent of native remaps and hotkeys. Visual-layer custom outputs use owned native source. Existing runtime files are not automatically replaced or migrated. Older projects using unsupported generated structures require manual review on a compatible version; never change ownership markers or runtime hashes to bypass protections.

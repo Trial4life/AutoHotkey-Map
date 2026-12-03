@@ -8,7 +8,7 @@
 2. Use the release's `SHA256SUMS.txt` to compare the hash of the downloaded ZIP with the matching line before extraction. This detects accidental changes; it is not a cryptographic signature of the publisher.
 
    ```powershell
-   Get-FileHash -LiteralPath 'C:\Downloads\AutoHotkey_Map_1.0.0-RC1_Portable.zip' -Algorithm SHA256
+   Get-FileHash -LiteralPath 'C:\Downloads\AutoHotkey_Map_1.0.0-RC2_Portable.zip' -Algorithm SHA256
    ```
 
    Use the actual filename for your downloaded version.
@@ -57,7 +57,7 @@ return
 
 ### Try a text expansion
 
-- Open **Snippets** → **Add snippet** and create a Base text expansion, e.g. `demogreet` → `Hello from the demo!`.
+- Open **Hotstrings** → **Add hotstring** and create a Base text expansion, e.g. `demogreet` → `Hello from the demo!`.
 - Test in a disposable text editor with Main running, then Stop.
 - In v2, eligible simple Base files use readable section comments and ordinary hotstrings. Printable Unicode abbreviations are supported within the editor grammar. Eligible manual definitions can be edited or deleted; unsupported definitions remain read-only.
 - Create a snapshot before further changes.

@@ -43,7 +43,7 @@ def _file_name(value: str) -> str:
     if not isinstance(value, str):
         raise TransactionError('Invalid v2 hotkey destination')
     match = FILE.fullmatch(value)
-    if not match or match[2].casefold().startswith(('mapv2', 'snippets')):
+    if not match or (match[2].casefold().startswith(('mapv2','snippets')) or match[2].casefold()=='hotstrings.ahk'):
         raise TransactionError('Only user Hotkeys/Apps sources are writable')
     return value
 
@@ -697,7 +697,7 @@ def create_v2_user_file(pid: str, *, folder: str, filename: str, include: bool,
     if not isinstance(filename,str):
         raise TransactionError('Invalid AHK filename')
     if not filename.lower().endswith('.ahk'):filename+='.ahk'
-    if not NAME.fullmatch(filename) or filename.casefold().startswith(('mapv2','snippets')):
+    if not NAME.fullmatch(filename) or (filename.casefold().startswith(('mapv2','snippets')) or filename.casefold()=='hotstrings.ahk'):
         raise TransactionError('Reserved or unsupported AHK filename')
     if not isinstance(main_sha256,str) or not SHA.fullmatch(main_sha256):
         raise TransactionError('Original Main checksum required')

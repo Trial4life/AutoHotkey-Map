@@ -1,5 +1,7 @@
 # Screenshot gallery
 
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths.
+
 [Home](../README.md) · [User guide](user-guide.md)
 
 Real Windows screenshots of a synthetic v2 project and a separate v1.1 project. The sequence follows the user guide, from choosing a project to reviewing changes. The images illustrate the interface, not proof of hardware or interpreter execution. Open an image at full resolution for details.
@@ -18,7 +20,7 @@ Set the project display name and tray icon tooltip. Leave Windows startup disabl
 
 ## 3. Map overview
 
-Browse the active keyboard, shortcut highlights, output legends, layer and context filters, and five inventory statistics. The Mouse and Snippets views are separate tabs. [Learn more](user-guide.md#2-read-the-map).
+Browse the active keyboard, shortcut highlights, output legends, layer and context filters, and five inventory statistics. The Mouse and Hotstrings views are separate tabs. [Learn more](user-guide.md#2-read-the-map).
 
 ![Map overview in AutoHotkey Map](images/01-map-overview.png)
 
@@ -42,19 +44,19 @@ Edit a supported native v2 combination. The code field contains the full definit
 
 ## 7. Character outputs
 
-Inspect the native output corners and custom-layer output fields in the output editor. Occupied or unavailable combinations are protected. [Learn more](user-guide.md#6-character-outputs-and-snippets).
+Inspect the native output corners and custom-layer output fields in the output editor. Occupied or unavailable combinations are protected. [Learn more](user-guide.md#6-character-outputs-and-hotstrings).
 
 ![Character outputs in AutoHotkey Map](images/04-layers-outputs.png)
 
-## 8. Snippets
+## 8. Hotstrings
 
-Browse Base and a dedicated snippet file. This screenshot predates in-place editing of eligible manual v2 Base definitions, so the two manual entries have disabled buttons. Current editability depends on source structure and static indexing, not (No section). Dedicated definitions are shown editable. [Learn more](user-guide.md#6-character-outputs-and-snippets).
+Browse Base and a dedicated hotstring file. This screenshot predates in-place editing of eligible manual v2 Base definitions, so the two manual entries have disabled buttons. Current editability depends on source structure and static indexing, not (No section). Dedicated definitions are shown editable. [Learn more](user-guide.md#6-character-outputs-and-hotstrings).
 
-![Snippets in AutoHotkey Map](images/08-snippets.png)
+![Hotstrings in AutoHotkey Map](images/08-snippets.png)
 
 ## 9. Load AHK files
 
-Choose Snippets as the destination and review the dedicated file path and Main include before loading and linking. Review code before execution. [Learn more](user-guide.md#7-source-files-and-importing-existing-scripts).
+Choose Hotstrings as the destination (shown under the former label in this capture) and review the dedicated file path and Main include before loading and linking. Review code before execution. [Learn more](user-guide.md#7-source-files-and-importing-existing-scripts).
 
 ![Load AHK files in AutoHotkey Map](images/10-source-import.png)
 

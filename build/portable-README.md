@@ -1,8 +1,10 @@
 # AutoHotkey Map — portable edition
 
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths.
+
 Visual hotkey and project management for AutoHotkey v1.1 and v2.0 on Windows x64.
 
-**Release status:** 1.0.0-RC1 is a prerelease, not a stable release. The application displays its internal version 1.0.0; use the distribution filename and GitHub release tag to identify the prerelease.
+**Release status:** 1.0.0-RC2 is a prerelease, not a stable release. The application displays its internal version 1.0.0; use the distribution filename and GitHub release tag to identify the prerelease.
 
 ## Start
 

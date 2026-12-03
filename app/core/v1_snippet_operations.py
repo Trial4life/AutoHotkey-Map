@@ -19,7 +19,8 @@ from core.project_write_adapter import commit_v1_changes
 from core.v1_hotkey_operations import _project_root, _read_source
 from core.project_write_adapter import LEGACY_BUILDER
 
-SNIPPETS_PATH = 'AHK/Features/Snippets.ahk'
+from core.project_transactions import hotstring_base, HOTSTRING_BASE
+SNIPPETS_PATH = HOTSTRING_BASE
 HASH_RE = re.compile(r'[a-fA-F0-9]{64}\Z')
 MAX_CONTENT = 10_000
 
@@ -98,22 +99,23 @@ def update_snippet(project_id: str, *, op: str, source_file_hash: str,
             raise SnippetOperationError('Invalid or empty snippet content')
         content=content.replace('\r\n','\n').replace('\r','\n')
     root = _project_root(project_id)  # Requires a registered and ready v1 project.
-    source = _path(root, SNIPPETS_PATH)
+    source_path = hotstring_base(root)
+    source = _path(root, source_path)
     if not source.is_file():
-        raise SnippetOperationError('The project Snippets.ahk is missing; import or create it first')
+        raise SnippetOperationError('The project hotstring Base is missing; import or create it first')
     raw, lines, _, bom, newline, has_final_newline = _read_source(source)
     decoded = raw.decode('utf-8-sig')
     if '\n' in decoded.replace('\r\n','') and '\r\n' in decoded or '\r' in decoded.replace('\r\n',''):
         raise SnippetOperationError('Mixed or unsupported line endings require manual editing')
     actual_hash=sha256(raw).hexdigest()
     if actual_hash!=source_file_hash.casefold():
-        raise SnippetOperationError('Snippets.ahk changed since the Map was opened; reopen the Map')
+        raise SnippetOperationError('Hotstring Base changed since the Map was opened; reopen the Map')
     builder=_legacy_snippet_contract()
     blocks=builder._parse_snippet_blocks(lines)
     # A malformed/duplicated trigger must never cause an ambiguous delete.
     names=[str(b['trigger']).casefold() for b in blocks]
     if len(names)!=len(set(names)):
-        raise SnippetOperationError('Duplicate triggers in Snippets.ahk require manual editing')
+        raise SnippetOperationError('Duplicate triggers in hotstring Base require manual editing')
     matches=[b for b in blocks if b['trigger'].casefold()==old_trigger.casefold()] if op!='add' else []
     if op!='add' and len(matches)!=1:
         raise SnippetOperationError('Original snippet not found; reopen the Map')
@@ -146,9 +148,11 @@ def update_snippet(project_id: str, *, op: str, source_file_hash: str,
         raise SnippetOperationError('Candidate snippet ownership could not be verified')
     if op!='delete' and not any(b['trigger'].casefold()==trigger.casefold() and b['section'].casefold()==section.casefold() for b in after):
         raise SnippetOperationError('Requested snippet section was not preserved')
+    if op!='delete' and not any(b['trigger'].casefold()==trigger.casefold() and b['options']==options for b in after):
+        raise SnippetOperationError('Requested hotstring options were not preserved')
     text=newline.join(lines)+(newline if has_final_newline else '')
     new_bytes=text.encode('utf-8-sig' if bom else 'utf-8')
     if new_bytes==raw:
-        return {'project_id':project_id,'updated':[],'hashes':{SNIPPETS_PATH:actual_hash}}
-    return commit_v1_changes(project_id,{SNIPPETS_PATH:new_bytes},
-                             {SNIPPETS_PATH:actual_hash},interpreter=interpreter)
+        return {'project_id':project_id,'updated':[],'hashes':{source_path:actual_hash}}
+    return commit_v1_changes(project_id,{source_path:new_bytes},
+                             {source_path:actual_hash},interpreter=interpreter)

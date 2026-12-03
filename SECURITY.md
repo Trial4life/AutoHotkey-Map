@@ -14,4 +14,4 @@ Include the affected version, Windows and interpreter versions, minimal reproduc
 
 ## Supported versions
 
-The first public release is 1.0.0-RC1. Security reports for the current public prerelease are welcome. No maintenance of older versions or response time is promised. Check [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases) for available updates. The bundled Python runtime is pinned, and its dependencies may receive upstream security updates after release. The Map is not intended for FIPS-compliance use.
+The current public prerelease is 1.0.0-RC2. Security reports for the current public prerelease are welcome. No maintenance of older versions or response time is promised. Check [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases) for available updates. The bundled Python runtime is pinned, and its dependencies may receive upstream security updates after release. The Map is not intended for FIPS-compliance use.

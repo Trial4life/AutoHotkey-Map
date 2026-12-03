@@ -186,7 +186,7 @@ def create_context(pid: str, *, exe: str, name: str, main_hash: str, acknowledge
     filename = name[:-4] if name.lower().endswith('.ahk') else name
     if not SIMPLE.fullmatch(filename + '.ahk'):
         raise ProjectError('Invalid context file name')
-    if filename.casefold().startswith('mapv2') or filename.casefold() == 'snippets':
+    if filename.casefold().startswith('mapv2') or filename.casefold() in ('snippets','hotstrings'):
         raise ProjectError('Reserved source name')
     apps = _enumerate_window_apps()
     if exe.casefold() not in {row['exe'].casefold() for row in apps}:

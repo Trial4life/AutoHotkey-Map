@@ -20,4 +20,4 @@ Keymaps_Init()
 ; FEATURES
 #Include %A_ScriptDir%\_runtime\Keymaps.ahk
 #Include %A_ScriptDir%\Features\KeymapsData.ahk
-#Include %A_ScriptDir%\Features\Snippets.ahk
+#Include %A_ScriptDir%\Features\Hotstrings.ahk

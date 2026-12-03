@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
@@ -62,6 +63,42 @@ def _path(root: Path, name: str, *, settings_metadata=False) -> Path:
     if out.exists() and not stat.S_ISREG(out.stat().st_mode):
         raise TransactionError('Target is not a regular file')
     return out
+
+HOTSTRING_BASE = 'AHK/Features/Hotstrings.ahk'
+LEGACY_HOTSTRING_BASE = 'AHK/Features/Snippets.ahk'
+HOTSTRING_BASES = (HOTSTRING_BASE, LEGACY_HOTSTRING_BASE)
+HOTSTRING_CUSTOM_DIR = 'AHK/Features/CustomHotstrings/'
+LEGACY_HOTSTRING_CUSTOM_DIR = 'AHK/Features/CustomSnippets/'
+HOTSTRING_CUSTOM_DIRS = (HOTSTRING_CUSTOM_DIR, LEGACY_HOTSTRING_CUSTOM_DIR)
+
+
+def hotstring_termination_options(options: str, required: bool | None) -> str:
+    """Change only the native * option; None retains the caller's prior default."""
+    if required is None:
+        return options
+    if type(required) is not bool:
+        raise TransactionError('Invalid hotstring termination setting')
+    body = options[1:-1]
+    # *0 explicitly resets the immediate option. Preserve unchanged spelling.
+    stars = list(re.finditer(r'\*0?', body))
+    current = not stars or stars[-1].group() == '*0'
+    if current == required:
+        return options
+    body = re.sub(r'\*0?', '', body)
+    return ':' + (body if required else '*' + body) + ':'
+
+
+def hotstring_base(root: Path) -> str:
+    """Existing projects retain their original paths; never guess between two Base files."""
+    current, legacy = (_path(root, name).exists() for name in HOTSTRING_BASES)
+    if current and legacy:
+        raise TransactionError('Both Hotstrings.ahk and Snippets.ahk exist; resolve the ambiguous Base manually')
+    return LEGACY_HOTSTRING_BASE if legacy else HOTSTRING_BASE
+
+
+def hotstring_custom_dir(root: Path) -> str:
+    return LEGACY_HOTSTRING_CUSTOM_DIR if hotstring_base(root) == LEGACY_HOTSTRING_BASE else HOTSTRING_CUSTOM_DIR
+
 
 def _root_for_id(pid: str) -> Path:
     pid=_id(pid)

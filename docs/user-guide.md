@@ -1,5 +1,7 @@
 # User guide
 
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths.
+
 [Home](../README.md) · [Getting started](getting-started.md) · [Compatibility](ahk-compatibility.md) · [Backup and recovery](backup-and-recovery.md)
 
 ## How to use this guide
@@ -7,14 +9,14 @@
 New to the Map? Follow [Getting started](getting-started.md) first. Then jump to the task you need:
 
 - [Projects and settings](#1-home-and-project-settings) · [Read the Map](#2-read-the-map) · [Hardware](#3-devices-profiles-and-layouts)
-- [Layers and reassignments](#4-visual-layers-and-native-reassignments) · [Hotkeys](#5-hotkeys-and-application-contexts) · [Outputs and snippets](#6-character-outputs-and-snippets)
+- [Layers and reassignments](#4-visual-layers-and-native-reassignments) · [Hotkeys](#5-hotkeys-and-application-contexts) · [Outputs and hotstrings](#6-character-outputs-and-hotstrings)
 - [Import AHK](#7-source-files-and-importing-existing-scripts) · [Run and stop scripts](#8-managed-execution) · [Snapshots](#9-snapshots-and-portability) · [Preferences](#10-global-preferences)
 
 ### Four core concepts
 
 - **Hotkey:** runs an AutoHotkey action when a key or key combination is pressed.
 - **Character output:** sends a character for a particular input.
-- **Snippet (hotstring):** expands a typed abbreviation into text or runs an action.
+- **Hotstring:** expands a typed abbreviation into text or runs an action.
 - **Visual layer:** groups shortcuts and character outputs under a logical trigger, without changing AutoHotkey behavior by itself.
 
 This guide includes screenshots in both the repository and the offline portable package.
@@ -49,10 +51,10 @@ Open the gear in the project details to change the display name, tray tooltip or
 
 ### Reading the filters and key details
 
-- Switch between **Keyboard**, **Mouse** and **Snippets**. Choose the active device and search by combination, output or file.
+- Switch between **Keyboard**, **Mouse** and **Hotstrings**. Choose the active device and search by combination, output or file.
 - Use **All layers** and **All contexts** for an overview. Turn off All layers and choose a layer and Global or an application context for targeted editing.
 - Click a key to inspect its details: direct bindings, combinations for the selected trigger, descriptions and source files. Unnamed generic actions are shown as **Hotkey**.
-- The five statistics count hotkeys, character outputs, snippets, AHK files and duplicates. Alternative physical sources can display the same logical binding. Native profile characters are not custom outputs.
+- The five statistics count hotkeys, character outputs, hotstrings, AHK files and duplicates. Alternative physical sources can display the same logical binding. Native profile characters are not custom outputs.
 - Use **Refresh** after manual source edits. It rereads and redraws, but does not restart Main.
 
 The Map is a static inventory, not a runtime debugger or exhaustive conflict detector. A visible binding may be read-only; a stale-state warning protects newer source content.
@@ -110,7 +112,9 @@ Reassignment replaces the source's ordinary behavior, including other modifier c
 - Enter copies leading indentation, not full code formatting. The writer validates and preserves unrelated source where supported.
 - For unsupported or protected source, use a trusted external editor and Refresh. See [Compatibility](ahk-compatibility.md).
 
-## 6. Character outputs and snippets
+<a name="6-character-outputs-and-snippets"></a>
+
+## 6. Character outputs and hotstrings
 
 ### Character outputs
 
@@ -125,31 +129,33 @@ Reassignment replaces the source's ordinary behavior, including other modifier c
 
 </details>
 
-### Snippets
+### Hotstrings
 
-1. Open **Snippets** and choose **Add snippet**.
-2. Select a Base section or create a dedicated file (fixed `.ahk` suffix; `Snippets.ahk` is reserved for Base).
-3. Enter the abbreviation and text or supported code action, then save.
+The UI uses AutoHotkey’s native term **Hotstrings**. New projects use `AHK/Features/Hotstrings.ahk` and `AHK/Features/CustomHotstrings/`. Projects created before RC2 retain `Snippets.ahk` and `CustomSnippets/` without automatic renaming; their existing native includes and backups remain valid. Do not mix the two Base filenames in one project.
+
+1. Open **Hotstrings** and choose **Add hotstring**.
+2. Select a Base section or create a dedicated file (fixed `.ahk` suffix; `Hotstrings.ahk` and the legacy `Snippets.ahk` are reserved for Base).
+3. Enter the abbreviation and text or supported code action. **Require ending character** is unchecked by default for new hotstrings (immediate expansion, `:*:trigger::text`). Check it to require an ending character such as Space (`::trigger::text`, under the standard AHK defaults). When editing, the checkbox reflects the existing definition’s `*`/`*0` options and changing it preserves the other supported options. Save the hotstring.
 4. Test in a harmless text editor. Edit or delete eligible recognized items in their original file.
 
-![Base and dedicated snippet files, including read-only manual Base entries](images/08-snippets.png)
+![Base and dedicated hotstring files, including read-only manual Base entries](images/08-snippets.png)
 
-- Dedicated files live in `AHK/Features/CustomSnippets/` and are included in Main. **Load AHK → Snippets** uses the same location.
+- In new projects, dedicated files live in `AHK/Features/CustomHotstrings/` and are included in Main. **Load AHK → Hotstrings** uses the same location.
 - In v2 Base, eligible simple files use ordinary section comments and native hotstrings. Existing supported options are preserved. Legacy marker files remain supported and may be compacted on a successful edit when safe. Ambiguous definitions remain protected. **(No section) is not the reason** for disabled buttons. The screenshot predates support for eligible manual Base edits.
 - Dedicated files have a separate bounded writer and must be directly included and structurally recognized. Ambiguous or dynamic definitions remain read-only.
 
-Use a trusted external editor for unsupported definitions or create a managed snippet with an unused trigger. For v2 Base, printable Unicode abbreviations such as `demogreet!` or `s#×÷ΠΛ→×{` are supported within the static editor grammar; type an ending character such as Space if required by the AHK hotstring options. Do not remove ownership markers or duplicate triggers. See [Compatibility](ahk-compatibility.md#snippets-and-hotstrings).
+Use a trusted external editor for unsupported definitions or create a managed hotstring with an unused trigger. For v2 Base, printable Unicode abbreviations such as `demogreet!` or `s#×÷ΠΛ→×{` are supported within the static editor grammar; type an ending character such as Space if required by the AHK hotstring options. Do not remove ownership markers or duplicate triggers. See [Compatibility](ahk-compatibility.md#hotstrings).
 
 ## 7. Source files and importing existing scripts
 
-**New AHK filenames:** for hotkeys and dedicated snippets, use an ASCII letter or digit first, followed by ASCII letters, digits, hyphens or underscores (1–79 characters before the fixed `.ahk` suffix). For example, `My-shortcuts_2`. This is a Map naming rule, not a Windows or AutoHotkey restriction.
+**New AHK filenames:** for hotkeys and dedicated hotstrings, use an ASCII letter or digit first, followed by ASCII letters, digits, hyphens or underscores (1–79 characters before the fixed `.ahk` suffix). For example, `My-shortcuts_2`. This is a Map naming rule, not a Windows or AutoHotkey restriction.
 
 1. From Home choose **Load AHK…**, browse for files and select the destination for each.
-2. Hotkeys, linked Apps and Lib can be linked into Main when supported. Standalone Apps and Resources are copy-only; choose **Snippets** for supported dedicated snippet files.
+2. Hotkeys, linked Apps and Lib can be linked into Main when supported. Standalone Apps and Resources are copy-only; choose **Hotstrings** for supported dedicated hotstring files.
 3. Inspect the file and `#Include` preview, acknowledge that you reviewed the code, then choose **Load and link**.
 4. Inspect dependencies and Refresh after manual edits. Review code before Play.
 
-![Load AHK with the Snippets destination and include preview](images/10-source-import.png)
+![Load AHK with the Hotstrings destination and include preview](images/10-source-import.png)
 
 The native entry point is `AHK/Main.ahk`. The Map follows supported static includes and preserves existing includes when safe; it does not promise to reorder a custom Main. Resources are not included as AHK code.
 

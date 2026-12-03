@@ -12,7 +12,7 @@
 
 - Exports and snapshots exclude generated `.map` state and other snapshots. A project export does not include snapshot history or installation-local Windows startup settings.
 - Back up external dependencies separately if needed.
-- Inspect archives for private code, paths, snippets and resources before sharing.
+- Inspect archives for private code, paths, hotstrings and resources before sharing.
 
 **Full backup:**
 

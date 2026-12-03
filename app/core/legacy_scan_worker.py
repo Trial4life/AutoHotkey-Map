@@ -84,7 +84,7 @@ def _external_hotstring_group(source: str, canonical: str) -> str:
 
 def _add_external_v1_hotstrings(mod, data: dict, reachable: set[str]):
     """Inventory of linked external files, independent of write eligibility."""
-    canonical = str(data.get('snippets_file') or 'AHK/Features/Snippets.ahk')
+    canonical = str(data.get('snippets_file') or 'AHK/Features/Hotstrings.ahk')
     linked = {p.relative_to(mod.PROJECT_ROOT).as_posix().casefold(): p
               for p in (mod.PROJECT_ROOT/'AHK').rglob('*.ahk')
               if p.is_file() and not p.is_symlink()}
@@ -534,13 +534,14 @@ def main(argv: list[str]) -> int:
             data['active_hotkey_sources'] = sorted({e['file'] for e in v2_projection['bindings']})
             # v1 output policy and snippets files are *not* v2 mappings.
             managed = v2_projection.get('managed_hotstrings')
+            base_path=v2_projection.get('hotstrings_base') or 'AHK/Features/Hotstrings.ahk'
             managed_details = {(e['abbreviation'], managed['source']):e
                                for e in managed['entries']} if managed else {}
             data['snippets'] = [dict(id=f"{e['trigger']}@{e['line']}:{e['file']}",
                 section=('Senza sezione' if managed_details[(e['trigger'],e['file'])]['section']=='AHK v2' else managed_details[(e['trigger'],e['file'])]['section'])
                     if (e['trigger'], e['file']) in managed_details else
-                    ('Senza sezione' if e['file'].casefold() == 'AHK/Features/Snippets.ahk'.casefold() else Path(e['file']).name),
-                trigger=e['trigger'], options=e.get('options',''),
+                    ('Senza sezione' if e['file'].casefold() == base_path.casefold() else Path(e['file']).name),
+                trigger=e['trigger'], options=':'+e.get('options','')+':',
                 kind=managed_details[(e['trigger'],e['file'])].get('kind','text') if (e['trigger'],e['file']) in managed_details else
                     ('text' if e.get('rhs','') and e.get('rhs','')!='{' else 'script'),
                 content=managed_details[(e['trigger'],e['file'])].get('content',managed_details[(e['trigger'],e['file'])].get('replacement','')) if (e['trigger'],e['file']) in managed_details else e.get('rhs',''),
@@ -555,11 +556,11 @@ def main(argv: list[str]) -> int:
                 'writable': bool(managed and managed.get('writable')),
                 'main_sha256': managed.get('main_sha256') if managed else None,
                 'source_sha256': managed.get('source_sha256') if managed else None,
-                'source': managed['source'] if managed else 'AHK/Features/Snippets.ahk',
+                'source': managed['source'] if managed else base_path,
                 'canonical_sha256': managed['canonical_sha256'] if managed else None,
                 'owned': [x['abbreviation'] for x in managed['entries']] if managed else [],
             }
-            data['snippets_file'] = managed['source'] if managed else 'AHK/Features/Snippets.ahk'
+            data['snippets_file'] = managed['source'] if managed else base_path
             data['snippets_file_exists'] = True
             # E3: the v2 source analyzer, NOT the v1 parser, determines
             # which linked user Hotkeys/Apps files are safe write targets.
@@ -651,11 +652,16 @@ def main(argv: list[str]) -> int:
         entries = data.get('entries', [])
         active_sources = _main_reachable_sources(mod.PROJECT_ROOT)
         if v2_projection is None:
+            from core.project_transactions import hotstring_base, TransactionError
+            try: base_path=hotstring_base(mod.PROJECT_ROOT)
+            except TransactionError: base_path=None
             _add_external_v1_hotstrings(mod, data, active_sources)
+        data['hotstrings_base']=base_path
+        data['hotstrings_custom_dir']='AHK/Features/'+('CustomSnippets/' if base_path=='AHK/Features/Snippets.ahk' else 'CustomHotstrings/')
         # Category names are a PRESENTATION of linked manual hotstrings, not
         # editable sections in the canonical Snippets.ahk. Keep source ownership
         # and disambiguate duplicate basenames before exposing clickable links.
-        canonical=str(data.get('snippets_file') or 'AHK/Features/Snippets.ahk')
+        canonical=str(data.get('snippets_file') or 'AHK/Features/Hotstrings.ahk')
         manual={}
         for row in data.get('snippets', []):
             source=str(row.get('source') or '')
@@ -703,7 +709,7 @@ def main(argv: list[str]) -> int:
         # Manual v2 Base items keep their original section and source; they are
         # never adopted into the canonical managed region.
         if v2_projection is not None:
-            base='AHK/Features/Snippets.ahk'
+            base=base_path
             info=v2_projection.get('manual_base_snippets')
             if info:
                 for row in data.get('snippets',[]):
@@ -757,7 +763,7 @@ def main(argv: list[str]) -> int:
             snippet_source = data.get('snippets_file', '')
             if v2_projection is not None:
                 data['snippets_file_hash'] = data['v2_managed_hotstrings']['source_sha256']
-            elif snippet_source == 'AHK/Features/Snippets.ahk':
+            elif base_path and snippet_source == base_path:
                 snippet_path = mod.PROJECT_ROOT / snippet_source
                 data['snippets_file_hash'] = hashlib.sha256(snippet_path.read_bytes()).hexdigest() if snippet_path.is_file() else None
             else:
@@ -1234,8 +1240,8 @@ window.__AHKMAP_SETTINGS_NOTICE__=(function(){
             if v2_projection is not None:
                 # The historical modal remains intact, but its old private-v1
                 # file label would misidentify the v2 managed source.
-                editor_note='<div class="sub" data-i18n="ui.static.3e28394b94">Le modifiche vengono scritte direttamente in Snippets.ahk.</div>'
-                delete_note='<div class="sub" data-i18n="ui.static.2e653d2f00">L\'operazione modifica direttamente Snippets.ahk.</div>'
+                editor_note='<div class="sub" data-i18n="ui.static.3e28394b94">Le modifiche vengono scritte direttamente nel file base.</div>'
+                delete_note='<div class="sub" data-i18n="ui.static.2e653d2f00">L\'operazione modifica direttamente il file base.</div>'
                 if html.count(editor_note)!=1 or html.count(delete_note)!=1:
                     raise RuntimeError('Original Snippet modal help text changed')
                 html=html.replace(editor_note,'<div class="sub" id="ahkmap-v2-snippet-help"></div>',1)
@@ -1846,13 +1852,13 @@ function updateNewSnippetSectionVisibility(){'''
       if(!info||typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(id)||snippetsInFlight.has(id)||params.old_trigger!==selected.trigger){
         refuse(params);
         window.__AHKMAP_SNIPPET_ACKS__=window.__AHKMAP_SNIPPET_ACKS__||{};
-        if(typeof id==='string')window.__AHKMAP_SNIPPET_ACKS__[id]={request_id:id,ok:false,message:'Unsupported or unavailable snippets source.'};
+        if(typeof id==='string')window.__AHKMAP_SNIPPET_ACKS__[id]={request_id:id,ok:false,message:'Unsupported or unavailable hotstrings source.'};
         return;
       }
       snippetsInFlight.add(id);externalSnippetChanges.set(id,selected.source);
       const payload={request_id:id,op:params.op,source:selected.source,source_file_hash:info.sha256,
         main_sha256:info.main_sha256,old_trigger:selected.trigger};
-      if(params.op==='edit'){payload.trigger=params.trigger;payload.kind=params.kind;payload.content=params.content;}
+      if(params.op==='edit'){payload.trigger=params.trigger;payload.kind=params.kind;payload.content=params.content;payload.require_ending=params.require_ending;}
       window.parent.postMessage({app:'AutoHotkeyMap',action:'snippet-write',params:payload},'*');
       return;
     }
@@ -1861,7 +1867,7 @@ function updateNewSnippetSectionVisibility(){'''
       const creating=destination.newFile==='1';
       let filename=document.getElementById('snippetNewSection').value.trim();
       if(filename&&!/\\.ahk$/i.test(filename))filename+='.ahk';
-      const source=creating?'AHK/Features/CustomSnippets/'+filename:destination.externalSource;
+      const source=creating?DATA.hotstrings_custom_dir+filename:destination.externalSource;
       const info=DATA.external_snippet_sources?.[source];
       if(typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(id)||snippetsInFlight.has(id)||
          (creating?!/^[A-Za-z0-9][A-Za-z0-9_-]{0,78}\\.ahk$/i.test(filename):!info)){
@@ -1873,7 +1879,7 @@ function updateNewSnippetSectionVisibility(){'''
       window.parent.postMessage({app:'AutoHotkeyMap',action:'snippet-write',params:{request_id:id,
         op:creating?'create':'add',source,source_file_hash:creating?null:info.sha256,
         main_sha256:creating?DATA.snippet_main_sha256:info.main_sha256,
-        trigger:params.trigger,kind:params.kind,content:params.content}},'*');
+        trigger:params.trigger,kind:params.kind,content:params.content,require_ending:params.require_ending}},'*');
       return;
     }
     if(DATA.v2_index){
@@ -1911,18 +1917,18 @@ function updateNewSnippetSectionVisibility(){'''
         abbreviation:op==='add'?params.trigger:original};
       payload.source_sha256=managed.source_sha256;
       if(op==='edit')payload.new_abbreviation=params.trigger;
-      if(op!=='delete'){payload.replacement=params.content;payload.section=params.section;payload.kind=params.kind;}
+      if(op!=='delete'){payload.replacement=params.content;payload.section=params.section;payload.kind=params.kind;payload.require_ending=params.require_ending;}
       if(managed.canonical_sha256)payload.canonical_sha256=managed.canonical_sha256;
       window.parent.postMessage({app:'AutoHotkeyMap',action:'v2-snippet-write',params:payload},'*');
       return;
     }
-    if(DATA.snippets_file!=='AHK/Features/Snippets.ahk'||
+    if(!DATA.hotstrings_base||DATA.snippets_file!==DATA.hotstrings_base||
        typeof DATA.snippets_file_hash!=='string'||
        typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(id)||
        !['add','edit','delete'].includes(params?.op)||snippetsInFlight.has(id)){
       refuse(params);
       window.__AHKMAP_SNIPPET_ACKS__=window.__AHKMAP_SNIPPET_ACKS__||{};
-      if(typeof id==='string')window.__AHKMAP_SNIPPET_ACKS__[id]={request_id:id,ok:false,message:'Unsupported or unavailable snippets source.'};
+      if(typeof id==='string')window.__AHKMAP_SNIPPET_ACKS__[id]={request_id:id,ok:false,message:'Unsupported or unavailable hotstrings source.'};
       return;
     }
     snippetsInFlight.add(id);
@@ -1945,12 +1951,12 @@ function updateNewSnippetSectionVisibility(){'''
       if(/^[a-f0-9]{64}$/.test(data.new_hash||'')){
         managed.source_sha256=data.new_hash;
         managed.canonical_sha256=data.new_hash;
-        const base=DATA.external_snippet_sources?.['AHK/Features/Snippets.ahk'];
+        const base=DATA.external_snippet_sources?.[DATA.hotstrings_base];
         if(base)base.sha256=data.new_hash;
       }
       if(data.migrated===true){
         const former=managed.source;
-        managed.source='AHK/Features/Snippets.ahk';
+        managed.source=DATA.hotstrings_base;
         DATA.snippets_file=managed.source;
         for(const item of snippetState)if(item.source===former)item.source=managed.source;
       }
@@ -1966,7 +1972,7 @@ function updateNewSnippetSectionVisibility(){'''
     if(data.ok===true && /^[a-f0-9]{64}$/.test(data.new_hash||'')){
       if(externalSource){
         if(DATA.external_snippet_sources[externalSource])DATA.external_snippet_sources[externalSource].sha256=data.new_hash;
-        if(externalSource==='AHK/Features/Snippets.ahk'&&DATA.v2_managed_hotstrings?.source===externalSource){
+        if(externalSource===DATA.hotstrings_base&&DATA.v2_managed_hotstrings?.source===externalSource){
           DATA.v2_managed_hotstrings.source_sha256=data.new_hash;
           DATA.v2_managed_hotstrings.canonical_sha256=data.new_hash;
           DATA.snippets_file_hash=data.new_hash;
@@ -3894,7 +3900,7 @@ function updateNewSnippetSectionVisibility(){'''
  if(oldNewAhk){oldNewAhk.disabled=false;oldNewAhk.title='';}
  const gatedHardwareIds=[]; // Full original hardware lifecycle now has a v2 transaction backend.
  const labels=__AHKMAP_V2_LABELS__;
- function currentLabel(){return labels[generalSettings.language]||labels['en-US']}
+ function currentLabel(){const l=labels[generalSettings.language]||labels['en-US'];return DATA.hotstrings_base==='AHK/Features/Snippets.ahk'?l.map(v=>v.replaceAll('Hotstrings.ahk','Snippets.ahk')):l}
  function disableWriters(){
    for(const id of disabledIds){const e=document.getElementById(id);if(e){
      e.setAttribute('aria-disabled','true');e.title='AHK v2 · '+currentLabel()[0];

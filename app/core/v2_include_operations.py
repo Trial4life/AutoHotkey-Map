@@ -31,7 +31,7 @@ END = '; END AUTOHOTKEY MAP V2 USER INCLUDES'
 HASH = re.compile(r'[0-9a-f]{64}\Z')
 DIRECT = re.compile(r'#Include %A_ScriptDir%\\(Hotkeys|Apps|Lib)\\([A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk)\Z', re.I)
 DIRECTIVE = re.compile(r'^\s*#([a-z][a-z0-9]*)\b', re.I)
-MANAGED_NAME = re.compile(r'(?:MapV2[A-Za-z0-9_-]*|Snippets)\.ahk\Z', re.I)
+MANAGED_NAME = re.compile(r'(?:MapV2[A-Za-z0-9_-]*|Snippets|Hotstrings)\.ahk\Z', re.I)
 MAX_FILES = 2000
 MAX_SCAN_BYTES = 64 * 1024 * 1024
 MAX_SELECTED = 19
@@ -500,6 +500,7 @@ V2_WRITER_SUFFIX_INCLUDES = frozenset({
     '#Include %A_ScriptDir%\\Features\\MapV2CustomOutputs.ahk',
     '#Include %A_ScriptDir%\\Features\\MapV2CustomBlock.ahk',
     '#Include %A_ScriptDir%\\Features\\Snippets.ahk',
+    '#Include %A_ScriptDir%\\Features\\Hotstrings.ahk',
     '#Include %A_ScriptDir%\\Features\\MapV2Snippets.ahk',
     '#Include %A_ScriptDir%\\Hotkeys\\MapV2Static.ahk',
 })
@@ -523,11 +524,11 @@ def _canonical_writer_suffix(lines: list[str]) -> bool:
                 seen.add(name);i+=2;continue
             # Manual reset and local literal include pair.
             i+=1;line=name
-        if re.fullmatch(r'#Include %A_ScriptDir%\\Features\\CustomSnippets\\[A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk',line):
+        if re.fullmatch(r'#Include %A_ScriptDir%\\Features\\Custom(?:Snippets|Hotstrings)\\[A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk',line):
             if line.casefold() in seen:return False
             seen.add(line.casefold());i+=1;continue
         match=re.fullmatch(r'(?i)#Include[ \t]+(?:%A_ScriptDir%[\\/])?(?:Hotkeys|Apps|Lib)[\\/](?P<name>[A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk)',line)
-        if not match or match['name'].casefold().startswith(('mapv2','snippets')):return False
+        if not match or (match['name'].casefold().startswith(('mapv2','snippets')) or match['name'].casefold()=='hotstrings.ahk'):return False
         if line.casefold() in seen:return False
         seen.add(line.casefold());i+=1
     return True
@@ -701,7 +702,9 @@ def include_inventory_v2(pid: str) -> dict:
                 resources.append({'path': 'Resources/' + f.name, 'hash': digest_resource})
                 if len(resources) > MAX_FILES:
                     _fail('too_many')
+    from core.project_transactions import hotstring_custom_dir
     return {'main_hash': digest, 'files': files, 'resources': resources,
+            'hotstring_custom_dir': hotstring_custom_dir(root),
             'family': 'v2', 'scope': 'flat'}
 
 
