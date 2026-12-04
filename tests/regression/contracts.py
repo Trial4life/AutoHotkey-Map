@@ -1,0 +1,324 @@
+"""Synthetic RC3 behavior contracts; no native AHK execution or user data."""
+from contextlib import contextmanager, ExitStack
+from copy import deepcopy
+from hashlib import sha256
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'app/bootstrap'), str(ROOT / 'app')]
+import project_store as store
+from core.project_analysis import analyze_project, render_project_preview, LayoutPreviewError
+from core import native_remaps as rem, project_write_adapter as adapter
+from core import v2_interpreter, v2_hardware_manage
+from core.project_transactions import TransactionError, hotstring_base, hotstring_termination_options
+from core.v1_active_devices import choose_active_device
+from shell_core import LocalServer
+
+EXPECTED = Path(__file__).with_name('expected_rc3.json')
+LAYER = {'id': '00000000-0000-4000-8000-000000000001', 'name': 'Navigation', 'trigger': 'F14'}
+
+
+def digest(raw):
+    return sha256(raw).hexdigest()
+
+
+def files(root):
+    return {p.relative_to(root).as_posix(): digest(p.read_bytes())
+            for p in root.rglob('*') if p.is_file()}
+
+
+@contextmanager
+def disposable():
+    with tempfile.TemporaryDirectory(prefix='ahkmap-regression-') as td:
+        data = Path(td) / 'data'
+        with patch.multiple(store, DATA=data, PROJECTS=data / 'projects', REGISTRY=data / 'projects.json'):
+            yield
+
+
+def project(family):
+    p = store.create_project('Baseline ' + family, family)
+    return p['id'], store.PROJECTS / p['folder']
+
+
+def row(source, target, keyboard=None):
+    result = {'physical': source, 'source': source, 'target': target}
+    if keyboard is not None:
+        result['keyboard_id'] = keyboard
+    return result
+
+
+def add_layouts(root):
+    for kind, filename, ids in [('Keyboards', '105-ISO-fullsize', ['Laptop', 'Desktop']),
+                                ('Mice', 'standard', ['Mouse'])]:
+        template = json.loads((ROOT / f'app/defaults/layouts/{kind}/{filename}.json').read_text('utf-8'))
+        template.pop('template', None)
+        for ident in ids:
+            model = deepcopy(template)
+            model.update(id=ident, name=ident, created_from_template=filename)
+            if kind == 'Keyboards':
+                model['input_profile'] = 'windows-us'
+            (root / f'Hardware/Layouts/{kind}/{ident}.json').write_bytes(json.dumps(model, ensure_ascii=False).encode())
+    active = root / 'Hardware/[Local]/active.ini'
+    active.parent.mkdir(exist_ok=True)
+    active.write_bytes(b'[Devices]\nkeyboard=Laptop\nmouse=Mouse\n')
+
+
+def configure(root, family, legacy=False):
+    add_layouts(root)
+    main = root / 'AHK/Main.ahk'
+    base = root / 'AHK/Features/Hotstrings.ahk'
+    if legacy:
+        old = base.with_name('Snippets.ahk')
+        base.rename(old)
+        base = old
+        main.write_bytes(main.read_bytes().replace(b'Features\\Hotstrings.ahk', b'Features\\Snippets.ahk'))
+    base.write_bytes('::hello::Hello world\n:*:bye::Goodbye é\n::markup::</script>\n'.encode())
+    if family == 'v1':
+        contextual = '#IfWinActive ahk_exe notepad.exe\n^!j::MsgBox, Example\n#IfWinActive\n'
+        global_code = '\nF14 & k::MsgBox, Navigation\nXButton1::MsgBox, Mouse\n'
+    else:
+        contextual = '#HotIf WinActive("ahk_exe notepad.exe")\n^!j::MsgBox("Example")\n#HotIf\n'
+        global_code = '\nF14 & k::MsgBox("Navigation")\nXButton1::MsgBox("Mouse")\n'
+    (root / 'AHK/Apps/Example.ahk').write_bytes(contextual.encode())
+    main.write_bytes(main.read_bytes() + b'\n#Include %A_ScriptDir%\\Apps\\Example.ahk\n' + global_code.encode())
+    meta = root / 'project.json'
+    value = json.loads(meta.read_bytes())
+    value['visual_layers'] = [LAYER]
+    meta.write_bytes(json.dumps(value).encode())
+    records = [row('End', 'F14', 'Laptop'), row('End', 'F15', 'Desktop'), row('Home', 'F16')]
+    (root / rem.SOURCE).write_bytes(rem.render(records, family))
+    main.write_bytes(main.read_bytes() + b'\n' + rem.INCLUDE.encode() + b'\n')
+
+
+def preview(pid):
+    html = render_project_preview(pid).decode('utf-8')
+    assert html.count('const DATA = ') == 1
+    prefix, tail = html.split('const DATA = ', 1)
+    data, end = json.JSONDecoder().raw_decode(tail)
+    assert tail[end:].startswith(';')
+    assert '</script' not in tail[:end].lower(), 'Embedded DATA must not terminate its script element'
+    return html, data, prefix, tail[end:]
+
+
+def generated_scripts():
+    # Generate only in a synthetic tree, never execute generated scripts.
+    # Empty LOCALAPPDATA disables the legacy registered-handler refresh.
+    with tempfile.TemporaryDirectory(prefix='ahkmap-output-') as td:
+        root = Path(td)
+        engine = root / 'Hotkey Map'
+        shutil.copyfile(ROOT / 'VERSION.ini', root / 'VERSION.ini')
+        shutil.copytree(ROOT / 'app/map_engine', engine, ignore=shutil.ignore_patterns('__pycache__'))
+        (root / 'AHK/Features').mkdir(parents=True)
+        (root / 'AHK/Features/Hotstrings.ahk').write_bytes(b'::hello::Hello\n')
+        (root / 'Main.ahk').write_bytes(b'; synthetic source\n')
+        spec = spec_from_file_location('regression_staged_builder', engine / 'build_hotkey_map.py')
+        module = module_from_spec(spec)
+        sys.modules[spec.name] = module
+        try:
+            spec.loader.exec_module(module)
+            module.OUTPUT_DIR.mkdir()
+            with patch.dict(os.environ, {'LOCALAPPDATA': ''}):
+                module.write_source_launcher()
+            result = {}
+            for name in ('open_ahk_source.py', 'open_hotkey_map.pyw', 'register_ahkmap_protocol.py'):
+                code = (module.OUTPUT_DIR / name).read_text('utf-8')
+                compile(code, name, 'exec')
+                result[name] = digest(code.encode())
+            return result
+        finally:
+            sys.modules.pop(spec.name, None)
+
+
+def capture():
+    result = {'previews': {}, 'generated_scripts': generated_scripts()}
+    for family in ('v1', 'v2'):
+        for mode in ('blank', 'configured', 'legacy'):
+            with disposable():
+                pid, root = project(family)
+                if mode != 'blank':
+                    configure(root, family, mode == 'legacy')
+                before = files(root)
+                html, data, prefix, suffix = preview(pid)
+                summary = analyze_project(pid)
+                assert files(root) == before, 'Read-only analysis changed source files'
+                if mode != 'blank':
+                    assert data['active_devices'] == {'keyboard': 'Laptop', 'mouse': 'Mouse'}
+                    assert data['visual_layer_state']['rows'] == [LAYER]
+                    assert {r['native_target'] for r in data['native_remap_state']['active_rows']} == {'F14', 'F16'}
+                    assert {s['trigger']: s['options'] for s in data['snippets']} == {'hello': '::', 'bye': ':*:', 'markup': '::'}
+                    assert data['hotstrings_base'].endswith('Snippets.ahk' if mode == 'legacy' else 'Hotstrings.ahk')
+                    assert any(e.get('key') == 'j' for e in data['entries'])
+                # Preserve all other key order; arrays always retain order.
+                timestamp = data['generated_at']
+                marker = '"generated_at": ' + json.dumps(timestamp)
+                assert html.count(marker) == 1, 'Expected one render timestamp'
+                normalized_html = html.replace(marker, '"generated_at": "<render timestamp>"', 1)
+                data['generated_at'] = '<render timestamp>'
+                outputs = data.get('keymap_editor', {}).get('outputs')
+                if isinstance(outputs, dict):
+                    data['keymap_editor']['outputs'] = dict(sorted(outputs.items()))
+                result['previews'][family + '-' + mode] = {
+                    'strict_html_sha256': digest(normalized_html.replace('\r\n', '\n').encode()),
+                    'data_sha256': digest(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()),
+                    'html_envelope_sha256': digest((prefix + '<DATA>' + suffix).replace('\r\n', '\n').encode()),
+                    'summary_sha256': digest(json.dumps(summary, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())}
+    return result
+
+
+@contextmanager
+def simulated_ahk():
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(adapter, 'validate_v1_stage', side_effect=lambda stage, *a, **kw: adapter._check_includes(stage)))
+        stack.enter_context(patch.object(v2_interpreter, 'validate_v2_staged_main', return_value=None))
+        stack.enter_context(patch.object(v2_hardware_manage, '_validate_v2_hardware', return_value=None))
+        yield
+
+
+def remap_request(data, target, scoped=True):
+    state = data['native_remap_state']
+    return dict(physical_id='End', target=target, layout_only=scoped, main_hash=state['main_hash'],
+                source_hash=state['source_hash'], keyboard_id=data['active_devices']['keyboard'],
+                keyboard_layout_hash=data['keymap_editor']['keyboard_layout_hash'])
+
+
+class Contracts(unittest.TestCase):
+    def test_golden_rendering_and_generated_scripts(self):
+        self.assertEqual(capture(), json.loads(EXPECTED.read_text('utf-8')))
+
+    def test_remap_canonical_and_conflicts(self):
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family):
+                for rows in ([], [row('End', 'F14')],
+                             [row('End', 'F14', 'Laptop'), row('End', 'F15', 'Desktop')],
+                             [row('End', 'F14', 'Laptop'), row('F14', 'End', 'Desktop')]):
+                    raw = rem.render(rows, family)
+                    self.assertEqual(rem.render(rem.parse(raw, family), family), raw)
+                    with self.assertRaises(TransactionError):
+                        rem.parse(raw + b'; manual change\n', family)
+                for rows in ([row('End', 'F14'), row('End', 'F15', 'Laptop')],
+                             [row('End', 'F14', 'Laptop'), row('End', 'F15', 'laptop')],
+                             [row('End', 'F14', 'Laptop'), row('sc14F', 'F15', 'Laptop')],
+                             [row('End', 'F14', 'Laptop'), row('F14', 'F15')],
+                             [row('End', 'F14', 'Laptop'), row('F14', 'End', 'Laptop')],
+                             [row('End', 'F14', 'bad"')]):
+                    with self.assertRaises(TransactionError):
+                        rem.render(rows, family)
+
+    def test_remap_writes_scope_and_stale_rejection(self):
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid, root = project(family)
+                add_layouts(root)
+                _, data, _, _ = preview(pid)
+                req = remap_request(data, 'F14')
+                rem.write(pid, req, interpreter=Path('mock'))
+                raw = (root / rem.SOURCE).read_bytes()
+                self.assertEqual(rem.parse(raw, family), [row('End', 'F14', 'Laptop')])
+                before = files(root / 'AHK')
+                with self.assertRaises(TransactionError):
+                    rem.write(pid, req, interpreter=Path('mock'))
+                self.assertEqual(files(root / 'AHK'), before)
+                with self.assertRaises(TransactionError):
+                    rem.guard_layout_delete(pid, family, 'Laptop')
+                select = choose_active_device if family == 'v1' else v2_hardware_manage.select_v2_hardware
+                select(pid, kind='keyboard', layout_id='Desktop', expected_id='Laptop')
+                self.assertEqual(files(root / 'AHK'), before)
+                _, data, _, _ = preview(pid)
+                self.assertFalse(data['native_remap_state']['active_rows'])
+                with self.assertRaises(TransactionError):
+                    rem.write(pid, remap_request(data, 'F15', False), interpreter=Path('mock'))
+                self.assertEqual(files(root / 'AHK'), before)
+                rem.write(pid, remap_request(data, 'F15'), interpreter=Path('mock'))
+                _, data, _, _ = preview(pid)
+                self.assertEqual(data['native_remap_state']['active_rows'][0]['native_target'], 'F15')
+                rem.write(pid, remap_request(data, ''), interpreter=Path('mock'))
+                self.assertEqual((root / rem.SOURCE).read_bytes(), raw)
+
+    def test_malformed_layout_is_readonly_failure(self):
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable():
+                pid, root = project(family)
+                add_layouts(root)
+                (root / 'Hardware/Layouts/Keyboards/Laptop.json').write_bytes(b'{ broken')
+                before = files(root)
+                with self.assertRaises(LayoutPreviewError):
+                    render_project_preview(pid)
+                self.assertEqual(files(root), before)
+
+    def test_hotstring_legacy_and_ambiguous_path(self):
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable():
+                _, root = project(family)
+                base = root / hotstring_base(root)
+                base.rename(base.with_name('Snippets.ahk'))
+                self.assertEqual(hotstring_base(root), 'AHK/Features/Snippets.ahk')
+                base.write_bytes(b'; ambiguous\n')
+                before = files(root)
+                with self.assertRaises(TransactionError):
+                    hotstring_base(root)
+                self.assertEqual(files(root), before)
+        for initial, required, expected in [('::', False, ':*:'), (':*:', True, '::'),
+                                             (':C*?:', True, ':C?:'), (':*0C:', True, ':*0C:')]:
+            self.assertEqual(hotstring_termination_options(initial, required), expected)
+
+    def test_localization_key_parity(self):
+        catalogs = ROOT / 'app/localization'
+        for folder in (catalogs, catalogs / 'shell'):
+            reference = json.loads((folder / 'en-US.json').read_text('utf-8'))
+            names = sorted(folder.glob('*.json'))
+            self.assertEqual(len(names), 11)
+            for name in names:
+                with self.subTest(locale=name.name, folder=folder.name):
+                    self.assertEqual(set(json.loads(name.read_text('utf-8'))), set(reference))
+
+    def test_http_preview_isolation_and_auth(self):
+        with disposable():
+            pid, root = project('v2')
+            before = files(root)
+            token = 'e' * 48
+            server = LocalServer(token)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            host = f'http://127.0.0.1:{server.server_port}'
+            try:
+                with urlopen(f'{host}/app/{token}/project-preview/{pid}', timeout=90) as response:
+                    self.assertIn(b"const DATA = ", response.read())
+                    policy = response.headers['Content-Security-Policy']
+                    self.assertIn('sandbox allow-scripts;', policy)
+                    self.assertNotIn('allow-same-origin', policy)
+                    self.assertIn("connect-src 'none'", policy)
+                    self.assertIn("form-action 'none'", policy)
+                    self.assertIn("frame-ancestors 'self'", policy)
+                    self.assertEqual(response.headers['Cache-Control'], 'no-store')
+                action = '/projects/snapshot-list'
+                normal = {'Origin': host, 'X-AHKMap-Control': 'close', 'Content-Type': 'application/json'}
+                for path, headers in [(f'/app/wrong{action}', normal),
+                                      (f'/app/{token}{action}', normal | {'Origin': 'https://example.invalid'}),
+                                      (f'/app/{token}{action}', normal | {'Host': 'example.invalid'}),
+                                      (f'/app/{token}{action}', {'Origin': host, 'Content-Type': 'application/json'})]:
+                    with self.assertRaises(HTTPError) as err:
+                        urlopen(Request(host + path, data=json.dumps({'id': pid}).encode(), headers=headers), timeout=10)
+                    self.assertEqual(err.exception.code, 403)
+                self.assertEqual(files(root), before)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(5)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--capture']:
+        print(json.dumps(capture(), indent=2, sort_keys=True))
+    else:
+        unittest.main(verbosity=2)

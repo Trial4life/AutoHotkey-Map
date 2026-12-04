@@ -1,0 +1,91 @@
+# Regression suite — RC3 consolidation baseline
+
+This suite protects existing behavior while the Map engine is reorganized. It
+uses synthetic projects and disposable copies of the source tree. It does not
+run AutoHotkey, start Main, register a Windows protocol or use personal projects.
+Native Windows qualification is a separate release gate.
+
+## Run
+
+Verified reference environment: Linux, CPython 3.13.5, `PYTHONHASHSEED=0`, UTC;
+optional browser: Playwright 1.57.0 with Chromium 144.0.7559.96. The runner sets
+hash seed, UTF-8 and UTC for subprocesses. Exact golden hashes were verified
+in this environment; Windows/other Python versions are not yet qualified.
+Run from a source checkout, not a Portable installation. Use a fresh log path.
+
+```sh
+python tests/regression/run.py --log-dir /tmp/map-regression-1
+```
+
+Full reference run, including a candidate build and smoke test (the supplied
+trusted portable supplies only the pinned runtime files; it is not executed):
+
+```sh
+python -m pip install playwright==1.57.0
+python -m playwright install chromium
+python tests/regression/run.py \
+  --portable /path/to/AutoHotkey_Map_1.0.0-RC3_Portable.zip \
+  --browser --log-dir /tmp/map-regression-full-1
+```
+
+For an already installed Chromium, use `--chromium /path/to/chromium` with
+`--browser`. Without `--browser`, browser tests are NOT_RUN; without `--portable`,
+the pinned-runtime build and portable smoke are NOT_RUN. The synthetic packaging
+check still runs, but the runtime-dependent packaging test is skipped. Read
+`results.json` and the individual logs; an exit code of zero is not a full release
+qualification when groups were omitted. Native Windows testing is never implied.
+`--repo /path/to/candidate` optionally tests a different trusted source checkout
+with this copy of the test suite. No network downloads are made by the runner.
+Do not use the runner against untrusted code: it executes the candidate Python.
+
+## Contracts
+
+| Test | Contract |
+| --- | --- |
+| `contracts.py` | Six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
+| `v2_writes.py` | Contextual native hotkey CRUD, authorization by existing linked context, v2 hotstring CRUD, stale hashes, mocked validation rejection |
+| `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales |
+| `legacy_hotkey.py` | Real v1 writer and staging, source preservation, traversal and family rejection |
+| `legacy_hotstring.py` | v1 Base writer, original helper AST contract, stale/duplicate edits, rollback and isolation |
+| `legacy_keymap.py` | v1 output writer, original AST contract, BOM/CRLF and unchanged Chr/comment assignments, named layers |
+| `legacy_transactions.py` | Hash guards, missing validator, rejected commit, crash recovery, path isolation |
+| `build/test_packaging.py`, `build/smoke_test.py` | Existing packaging tests and clean candidate portable smoke |
+
+Interpreter checks in writer tests are simulated explicitly. They do not prove
+AHK syntax validity or runtime behavior. The browser test loads generated HTML
+as a standalone document, not the live parent-shell bridge. HTTP header/auth
+checks are real local Python HTTP requests. Additional browser bridge and native
+Windows qualification remain separate. Localization parity checks keys, not
+translation quality. These are targeted regressions, not a full security audit.
+
+## Golden hashes
+
+`expected_rc3.json` was recorded on the final RC3 source ZIP (SHA-256
+`46690f71f5169e8612450e9d6e1db114f264b1c3f5d314c0d6c3d8ba8c3e299a`).
+The normal run never rewrites it. The strict HTML hash replaces only the
+`generated_at` timestamp and CRLF with LF. The DATA hash additionally parses
+JSON and sorts only `keymap_editor.outputs` (a known set-derived dictionary).
+Other key order and all list order are preserved. The envelope hash excludes
+DATA but retains surrounding HTML/CSS/JS. The analysis summary hash uses sorted
+JSON object keys. Generated Python files use universal newlines. Tests verify
+that a literal `</script>` cannot terminate the embedded DATA script element.
+These are scoped equivalence checks, not a proof of all behavior. If a candidate
+changes a hash, inspect the actual diff; never blindly update the baseline.
+
+`contracts.py --capture` prints a new snapshot to stdout, only for deliberate
+maintainer review. Run it from a disposable checkout with fixed seed and compare
+with the existing file. Never use capture to turn a failing refactor green.
+
+## Provenance
+
+Four targeted scenarios were adapted from the project's earlier private test
+kit, not copied from third-party repositories. `legacy_hotkey.py` comes from
+`test_v1_hotkey_operations.py`; `legacy_hotstring.py` from
+`test_v1_snippet_operations.py`; `legacy_keymap.py` from
+`test_v1_keymap_lossless_editor.py`; `legacy_transactions.py` from
+`test_project_transactions.py`. Only synthetic fixtures and project-owned test
+logic are included. Current Base paths were corrected to `Hotstrings.ahk`;
+the named-layer fixture inserts its binding at `Keymaps_LayerBindings := []`
+(the obsolete BlockPolicies anchor no longer exists in the starter).
+These tests follow the project's GPL-3.0 license. No private kit, evidence,
+personal project content or binaries belong in the repository additions.
