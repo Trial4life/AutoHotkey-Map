@@ -1,3 +1,18 @@
 # Map engine
 
-`build_hotkey_map.py` is the active, shared analysis and rendering engine. The application invokes it through project-scoped adapters and a temporary legacy-shaped workspace, including the v2 projection. Do not run this module directly against a user project. The engine retains the historical builder structure, with reviewed changes and adapters for modern project isolation, rendering and writer integration. See `app/core/project_analysis.py`, `project_write_adapter.py` and `legacy_scan_worker.py`.
+`build_hotkey_map.py` is the active shared analysis and rendering engine. The
+application invokes it through project-scoped adapters in a temporary
+legacy-shaped workspace, including the v2 projection. Do not run this module
+directly against a user project.
+
+- `frontend/map.html`, `map.css`, `map.js`: original document, style and script,
+  assembled into the same inline HTML before the existing worker patches it.
+- `helpers/*.in`: source templates for the legacy generated launchers and
+  Windows protocol helper. They are data, not directly imported or executed.
+- `app/core/map_engine_stage.py`: fixed source inventory for disposable staging.
+
+The generated document remains self-contained; no new browser resource loads
+or changes to the sandbox/CSP are needed. The worker's text patches and the v1
+writers' selective AST compilation are intentionally retained in this step.
+See `app/core/project_analysis.py`, `project_write_adapter.py` and
+`legacy_scan_worker.py` for the adapters.

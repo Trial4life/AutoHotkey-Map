@@ -19,6 +19,7 @@ import sys
 from typing import Mapping
 
 from core.project_transactions import commit_validated, TransactionError
+from core.map_engine_stage import stage_engine
 from project_store import _id, _read_registry, _project
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -89,7 +90,7 @@ def _validate_layouts(stage: Path) -> None:
         parser=workspace/'Hotkey map'
         parser.mkdir()
         staged_builder=parser/'build_hotkey_map.py'
-        shutil.copyfile(LEGACY_BUILDER,staged_builder)
+        stage_engine(LEGACY_BUILDER, parser)
         shutil.copyfile(ROOT/'VERSION.ini', workspace/'VERSION.ini')
         spec=importlib.util.spec_from_file_location('ahkmap_layout_contract',staged_builder)
         if spec is None or spec.loader is None:

@@ -20,6 +20,7 @@ from contextlib import contextmanager
 
 from core.project_transactions import TransactionError, _path
 from core.project_write_adapter import commit_v1_changes, LEGACY_BUILDER, ROOT, _ensure_v1
+from core.map_engine_stage import stage_engine
 from project_store import _id, _read_registry, _folder
 
 MAX_PAYLOAD = 20_000
@@ -42,7 +43,7 @@ def _builder_contract():
         location = root / 'Hotkey map'
         location.mkdir()
         filename = location / 'build_hotkey_map.py'
-        shutil.copyfile(LEGACY_BUILDER, filename)
+        stage_engine(LEGACY_BUILDER, location)
         shutil.copyfile(ROOT / 'VERSION.ini', root / 'VERSION.ini')
         name = '_ahkmap_verified_hotkey_parser'
         spec = importlib.util.spec_from_file_location(name, filename)

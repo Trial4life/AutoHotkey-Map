@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoHotkey Map</title>
+<style><!-- MAP_INLINE_CSS --></style>
+</head>
+<body>
+<header>
+<div>
+  <div class="titleLine">
+    <h1>AutoHotkey Map</h1>
+    <span class="versionBadges" aria-label="Versioni">
+      <span class="versionBadge" id="mapVersionBadge"></span>
+    </span>
+  </div>
+  <div class="headerMeta">
+    <div class="sub" id="subtitle"></div>
+    <a class="headerAction" href="autohotkey-map://root" title="Apri la cartella root del progetto" data-i18n-title="ui.open_project_root_folder" data-i18n="ui.static.c7de4993ab">Apri cartella progetto</a>
+    <button class="headerAction" id="projectFilesButton" type="button" title="Sfoglia e crea file AutoHotkey" data-i18n-title="ui.browse_and_create_autohotkey_files" data-i18n="ui.ahk_files">File AHK…</button>
+    <a class="headerAction" id="rebuildMapButton" href="autohotkey-map://rebuild" title="Rigenera index.html e hotkeys.json" data-i18n-title="ui.rebuild_index_html_and_hotkeys_json" data-i18n="ui.static.bbfaf71091">Rigenera mappa</a>
+    <button class="headerAction generalSettingsIconButton" id="generalSettingsButton" type="button" title="Impostazioni generali" aria-label="Impostazioni generali" data-i18n-title="ui.general_settings" data-i18n-aria="ui.general_settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.2 13.4a7.7 7.7 0 0 0 0-2.8l2-1.5-2-3.4-2.5 1a8.5 8.5 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.7a8.5 8.5 0 0 0-2.4 1.4l-2.5-1-2 3.4 2 1.5a7.7 7.7 0 0 0 0 2.8l-2 1.5 2 3.4 2.5-1a8.5 8.5 0 0 0 2.4 1.4l.4 2.7h4l.4-2.7a8.5 8.5 0 0 0 2.4-1.4l2.5 1 2-3.4-2.1-1.5Z"></path></svg></button>
+  </div>
+</div>
+<div class="controls">
+<div class="layerState" id="layerControls">
+  <span class="layerBadge"><span data-i18n="ui.active_layer">Layer attivo:</span> <b id="activeLayerLabel">Tutti i layer</b></span>
+  <label class="allLayersToggle"><input type="checkbox" id="allLayersToggle" checked> <span data-i18n="ui.all_layers_active">Tutti i layer attivi</span></label>
+  <span class="controlSeparator" aria-hidden="true"></span>
+</div>
+<div class="contextCluster" id="contextControls">
+  <label class="contextControl"><span class="sub" data-i18n="ui.context">Contesto:</span><select id="contextSelect"></select></label>
+</div>
+<input id="search" placeholder="Cerca combo, output, file…" data-i18n-placeholder="ui.search_combinations_output_files">
+</div>
+</header>
+<main>
+<div class="stats" id="stats"></div>
+<div class="card">
+  <div class="mapTabs">
+    <button class="mapTab on" id="keyboardTab" type="button" data-i18n="ui.keyboard">Tastiera</button>
+    <button class="mapTab" id="mouseTab" type="button" data-i18n="ui.mouse">Mouse</button>
+    <button class="mapTab" id="snippetsTab" type="button" data-i18n="ui.snippets">Hotstrings</button>
+    <div class="deviceToolbar" id="deviceToolbar">
+      <button class="headerAction deviceLayerButton" id="layerManagerButton" type="button" title="Associazioni, modificatori e policy dei layer" data-i18n-title="ui.layer_associations_modifiers_and_policies" data-i18n="ui.layers">Layer…</button>
+      <button class="deviceBadgeButton" id="activeDeviceButton" type="button" title="Cambia layout attivo" data-i18n-title="ui.switch_active_layout">
+        <span id="activeDeviceName"></span><span class="deviceChevron">▾</span>
+      </button>
+      <button class="deviceSettingsButton" id="deviceSettingsButton" type="button" title="Configura layout tastiera" data-i18n-title="ui.configure_keyboard_layout" aria-label="Configura layout tastiera" data-i18n-aria="ui.configure_keyboard_layout">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.2 13.4a7.7 7.7 0 0 0 0-2.8l2-1.5-2-3.4-2.5 1a8.5 8.5 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.7a8.5 8.5 0 0 0-2.4 1.4l-2.5-1-2 3.4 2 1.5a7.7 7.7 0 0 0 0 2.8l-2 1.5 2 3.4 2.5-1a8.5 8.5 0 0 0 2.4 1.4l.4 2.7h4l.4-2.7a8.5 8.5 0 0 0 2.4-1.4l2.5 1 2-3.4-2.1-1.5Z"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="mapPane on" id="keyboardPane">
+    <div id="keyboardEmptyState" class="deviceEmptyState" hidden>
+      <div class="deviceEmptyIcon keyboard" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M2 7a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7Zm3-1a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1H5Zm4 8a1 1 0 0 1 1-1h4a1 1 0 1 1 0 2h-4a1 1 0 0 1-1-1Zm-2.46-2.89a1.11 1.11 0 1 0 0-2.22 1.11 1.11 0 0 0 0 2.22Zm3.64 0a1.11 1.11 0 1 0 0-2.22 1.11 1.11 0 0 0 0 2.22ZM14.93 10a1.11 1.11 0 1 1-2.22 0 1.11 1.11 0 0 1 2.22 0Zm2.53 1.11a1.11 1.11 0 1 0 0-2.22 1.11 1.11 0 0 0 0 2.22ZM7.65 14a1.11 1.11 0 1 1-2.22 0 1.11 1.11 0 0 1 2.22 0Zm10.92 0a1.11 1.11 0 1 1-2.22 0 1.11 1.11 0 0 1 2.22 0Z" clip-rule="evenodd"></path></svg></div>
+      <h2 data-i18n="onboarding.keyboard_title">Nessuna tastiera configurata</h2>
+      <p data-i18n="onboarding.keyboard_help">Crea la tua prima tastiera da un modello</p>
+      <button class="actionButton" id="emptyKeyboardCreate" type="button" data-i18n="onboarding.keyboard_button">+ Nuova tastiera da modello…</button>
+    </div>
+    <div id="keyboardWrap"><svg id="keyboard" viewBox="0 0 1235 390"></svg></div>
+    <div class="legend">
+      <span><i class="dot base"></i> <span data-i18n="ui.base_shift_altgr_shift_altgr">Base ↙ · Shift ↖ · AltGr ↘ · Shift+AltGr ↗</span></span>
+      <span><i class="dot"></i> <span data-i18n="ui.character_output">Output carattere</span></span>
+      <span><i class="dot" style="background:var(--customFill);border-color:var(--custom)"></i> <span data-i18n="ui.custom_hotkey_macro">Hotkey custom / macro</span></span>
+      <span><i class="dot" style="background:#26324a;border-color:#8a9cff"></i> <span data-i18n="ui.modifier_released">Modificatore non premuto</span></span>
+      <span><i class="dot" style="background:#4a3b76;border-color:#c4a7ff"></i> <span data-i18n="ui.modifier_pressed">Modificatore premuto</span></span>
+      <span><i class="dot dashed"></i> <span data-i18n="ui.not_configurable_a1b77">Non configurabile</span></span>
+    </div>
+  </div>
+
+  <div class="mapPane" id="mousePane">
+    <div id="mouseEmptyState" class="deviceEmptyState" hidden>
+      <div class="deviceEmptyIcon mouse" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="7"></rect><path d="M12 6v4"></path></svg></div>
+      <h2 data-i18n="onboarding.mouse_title">Nessun mouse configurato</h2>
+      <p data-i18n="onboarding.mouse_help">Crea il tuo primo mouse da un modello</p>
+      <button class="actionButton" id="emptyMouseCreate" type="button" data-i18n="onboarding.mouse_button">+ Nuovo mouse da modello…</button>
+    </div>
+    <div class="mouseGrid" id="mouseGrid"></div>
+    <div class="legend">
+      <span><i class="dot base"></i> <span data-i18n="ui.base">Base</span></span>
+      <span><i class="dot" style="background:var(--customFill);border-color:var(--custom)"></i> <span data-i18n="ui.custom_hotkey_macro">Hotkey custom / macro</span></span>
+      <span><i class="dot dashed"></i> <span data-i18n="ui.not_configurable_a1b77">Non configurabile</span></span>
+    </div>
+  </div>
+
+  <div class="mapPane" id="snippetsPane">
+    <div class="snippetToolbar">
+      <div>
+        <div><b data-i18n="ui.static.b2f3eed2a4">Hotstrings</b></div>
+        <div class="sub" id="snippetsSource"></div>
+        <div class="snippetStatus" id="snippetStatus"></div>
+      </div>
+      <div class="snippetToolbarActions">
+        <button class="actionButton" id="addSnippetButton" type="button" data-i18n="ui.add_snippet">+ Aggiungi hotstring</button>
+      </div>
+    </div>
+    <div class="snippetSections" id="snippetsContent"></div>
+    <div class="deviceEmptyState" id="snippetsEmptyState" hidden>
+      <div class="deviceEmptyIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 9-3 3 3 3m6-6 3 3-3 3M13.5 7l-3 10"/></svg></div>
+      <h2 data-i18n="onboarding.snippets_title">Nessuna hotstring configurata</h2>
+      <p data-i18n="onboarding.snippets_help">Aggiungi la tua prima hotstring per iniziare</p>
+      <button class="actionButton" id="emptySnippetCreate" type="button" data-i18n="ui.add_snippet">+ Aggiungi hotstring</button>
+    </div>
+  </div>
+</div>
+<div class="card" id="detailCard">
+  <div class="detailCardHeader">
+    <h2 data-i18n="ui.key_details">Dettaglio tasto</h2>
+    <label class="detailScopeToggle hidden" id="detailScopeToggleWrap">
+      <input type="checkbox" id="detailAllHotkeysToggle">
+      <span data-i18n="ui.static.650ccf856e">Tutte le hotkey del tasto</span>
+    </label>
+  </div>
+  <div id="detail">Clicca un tasto per vederne i dettagli.</div>
+</div>
+<div class="card" id="conflictCard"><h2 data-i18n="ui.possible_exact_duplicates">Possibili duplicati esatti</h2><div id="conflicts"></div></div>
+<div class="card" id="combinationsCard"><h2 data-i18n="ui.combinations">Combinazioni</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th data-i18n="ui.combo">Combo</th><th data-i18n="ui.output_action">Output/Azione</th><th data-i18n="ui.context_6b37d">Contesto</th><th data-i18n="ui.layer">Layer</th><th data-i18n="ui.source">Sorgente</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+</main>
+
+<div class="layoutConfigurator" id="layoutConfigurator" aria-hidden="true">
+  <div class="configuratorTop">
+    <button class="secondaryButton" id="configuratorBack" type="button" data-i18n="ui.back_to_map">← Torna alla mappa</button>
+    <div class="configuratorTitle"><b id="configuratorTitle" data-i18n="ui.static.5b01f42664">Configuratore tastiera</b><span class="configuratorDirty" id="configuratorDirty" data-i18n="ui.modified">● modificato</span></div>
+    <div class="configuratorToolbar">
+      <button class="secondaryButton configuratorHelpButton" id="configuratorHelp" type="button" title="Scorciatoie tastiera" aria-label="Scorciatoie tastiera">?</button>
+      <button class="secondaryButton" id="configuratorUndo" type="button" title="Ctrl+Z" data-i18n="ui.undo">↶ Undo</button>
+      <button class="secondaryButton" id="configuratorRedo" type="button" title="Ctrl+Y / Ctrl+Shift+Z" data-i18n="ui.redo">↷ Redo</button>
+      <button class="secondaryButton" id="configuratorAddKey" type="button" data-i18n="ui.key">+ Tasto</button>
+      <button class="secondaryButton" id="configuratorDuplicateKey" type="button" data-i18n="ui.duplicate">Duplica</button>
+      <button class="secondaryButton" id="configuratorDeleteKey" type="button" data-i18n="ui.delete">Cancella</button>
+      <span class="configuratorToolbarSeparator" aria-hidden="true"></span>
+      <button class="actionButton" id="configuratorSave" type="button" data-i18n="ui.save">Salva</button>
+      <button class="secondaryButton" id="configuratorSaveAs" type="button" data-i18n="ui.save_as">Salva con nome…</button>
+      <button class="secondaryButton" id="configuratorNewFromTemplate" type="button" data-i18n="ui.new_from_template">Nuovo da modello…</button>
+      <button class="dangerButton" id="configuratorDeleteLayout" type="button" data-i18n="ui.delete_layout">Elimina layout</button>
+    </div>
+  </div>
+  <div class="configuratorBody">
+    <div class="configuratorCanvasPanel">
+      <div class="configuratorCanvasShell">
+        <svg id="keyboardEditorSvg" viewBox="0 0 1400 520" aria-label="Editor layout tastiera"></svg>
+      </div>
+    </div>
+    <aside class="configuratorSidebar">
+      <div class="modalField">
+        <label for="cfgLayoutName" data-i18n="ui.layout_name">Nome layout</label>
+        <input id="cfgLayoutName" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modalField">
+        <label for="cfgInputProfile" data-i18n="ui.input_profile">Profilo input</label>
+        <select id="cfgInputProfile"></select>
+      </div>
+      <div class="inputProfileModeBox" id="cfgInputProfileModeBox">
+        <div class="inputProfileModeTitle" id="cfgInputProfileModeTitle" data-i18n="ui.static.8e781e7ef7">Profilo standard</div>
+        <div class="inputProfileModeMeta" id="cfgInputProfileModeMeta"></div>
+        <div class="inputProfileActions">
+          <button class="secondaryButton" id="cfgCreateCustomProfile" type="button" data-i18n="ui.create_custom_version">Crea versione personalizzata</button>
+          <button class="secondaryButton hidden" id="cfgResetCustomProfile" type="button" data-i18n="ui.restore_default">Ripristina standard</button>
+        </div>
+      </div>
+      <section id="keyboardEditorOverview" class="editorOverview" hidden role="region" aria-label="Layout overview"></section>
+      <div id="configuratorNoSelection" class="configuratorEmpty" data-i18n="ui.static.244860183c">Seleziona un tasto per modificarne proprietà, dimensioni e input AHK.</div>
+      <div id="configuratorInspector" class="configuratorInspector hidden">
+        <h3 data-i18n="ui.static.738ba1dabc">Tasto selezionato</h3>
+        <div class="modalField"><label id="cfgKeyLabelLabel" for="cfgKeyLabel" data-i18n="ui.label">Etichetta</label><input id="cfgKeyLabel" type="text" autocomplete="off"></div>
+        <div class="modalField"><label id="cfgKeyInputLabel" for="cfgKeyInput" data-i18n="ui.ahk_input">Input AHK</label><input id="cfgKeyInput" type="text" list="ahkInputSuggestions" autocomplete="off" spellcheck="false"></div>
+        <datalist id="ahkInputSuggestions"></datalist>
+        <div class="customProfileEditor hidden" id="cfgCustomProfileEditor">
+          <div class="customProfileEditorTitle" data-i18n="ui.static.fc30d7b663">Mappatura profilo personalizzato</div>
+          <div class="configuratorHint" data-i18n="ui.static.5d68b7a937">Comportamento nativo derivato dal profilo base. Non sono override AutoHotkey.</div>
+          <div class="configuratorFieldGrid">
+            <div class="modalField"><label for="cfgCustomShift">Shift</label><input id="cfgCustomShift" type="text" autocomplete="off"></div>
+            <div class="modalField"><label for="cfgCustomShiftAltGr">Shift+AltGr</label><input id="cfgCustomShiftAltGr" type="text" autocomplete="off"></div>
+            <div class="modalField"><label for="cfgCustomBase" data-i18n="ui.base">Base</label><input id="cfgCustomBase" type="text" autocomplete="off"></div>
+            <div class="modalField"><label for="cfgCustomAltGr">AltGr</label><input id="cfgCustomAltGr" type="text" autocomplete="off"></div>
+          </div>
+          <div class="customProfileEditorActions"><button class="secondaryButton" id="cfgResetCustomKey" type="button" data-i18n="ui.restore_key">Ripristina tasto</button></div>
+        </div>
+        <div class="modalField"><label for="cfgKeySecondary" data-i18n="ui.secondary_label">Etichetta secondaria</label><input id="cfgKeySecondary" type="text" autocomplete="off"></div>
+        <div class="configuratorFieldGrid">
+          <div class="modalField"><label for="cfgKeyX">X (u)</label><input id="cfgKeyX" type="number" step="0.25"></div>
+          <div class="modalField"><label for="cfgKeyY">Y (u)</label><input id="cfgKeyY" type="number" step="0.25"></div>
+          <div class="modalField"><label for="cfgKeyW" data-i18n="ui.width_u">Larghezza (u)</label><input id="cfgKeyW" type="number" min="0.25" step="0.25"></div>
+          <div class="modalField"><label for="cfgKeyH" data-i18n="ui.height_u">Altezza (u)</label><input id="cfgKeyH" type="number" min="0.25" step="0.25"></div>
+        </div>
+        <details class="editorAdvanced">
+          <summary data-i18n="ui.advanced">Avanzate</summary>
+          <div class="modalField"><label for="cfgKeyId" data-i18n="ui.internal_id">ID interno</label><input id="cfgKeyId" type="text" autocomplete="off" disabled></div>
+          <div class="modalField"><label for="cfgKeyPhysicalId" data-i18n="ui.physical_id">ID fisico</label><input id="cfgKeyPhysicalId" type="text" autocomplete="off" disabled></div>
+          <div class="modalField"><label for="cfgKeyDisplayName" data-i18n="ui.display_name">Nome descrittivo</label><input id="cfgKeyDisplayName" type="text" autocomplete="off"></div>
+          <label class="editorCheckRow"><input id="cfgKeyConfigurable" type="checkbox"><span data-i18n="ui.not_configurable_via_ahk">Non configurabile da AHK</span></label>
+          <div class="modalField" id="editorFirmwareNoteField"><label for="cfgKeyFirmwareNote" data-i18n="ui.non_configurable_tooltip">Tooltip non configurabile</label><input id="cfgKeyFirmwareNote" type="text" autocomplete="off" placeholder="Non configurabile da AutoHotkey"></div>
+          <label class="editorCheckRow"><input id="cfgKeyIsoEnter" type="checkbox"><span data-i18n="ui.iso_enter_shape">Forma ISO Enter</span></label>
+          <div class="configuratorFieldGrid editorIsoFields" id="editorIsoFields">
+            <div class="modalField"><label for="cfgIsoTopW" data-i18n="ui.upper_part_u">Parte alta (u)</label><input id="cfgIsoTopW" type="number" min="0.25" step="0.25"></div>
+            <div class="modalField"><label for="cfgIsoBottomW" data-i18n="ui.lower_part_u">Parte bassa (u)</label><input id="cfgIsoBottomW" type="number" min="0.25" step="0.25"></div>
+          </div>
+        </details>
+      </div>
+    </aside>
+  </div>
+  <div class="configuratorStatus" id="configuratorStatus" data-i18n="ui.static.f78676d157">Pronto.</div>
+</div>
+
+
+<div class="layoutConfigurator" id="mouseConfigurator" aria-hidden="true">
+  <div class="configuratorTop">
+    <button class="secondaryButton" id="mouseCfgBack" type="button" data-i18n="ui.back_to_map">← Torna alla mappa</button>
+    <div class="configuratorTitle"><b id="mouseCfgTitle" data-i18n="ui.static.727add0baa">Configuratore mouse</b><span class="configuratorDirty" id="mouseCfgDirty" data-i18n="ui.modified">● modificato</span></div>
+    <div class="configuratorToolbar">
+      <button class="secondaryButton configuratorHelpButton" id="mouseCfgHelp" type="button" title="Scorciatoie" aria-label="Scorciatoie">?</button>
+      <button class="secondaryButton" id="mouseCfgUndo" type="button" title="Ctrl+Z" data-i18n="ui.undo">↶ Undo</button>
+      <button class="secondaryButton" id="mouseCfgRedo" type="button" title="Ctrl+Y" data-i18n="ui.redo">↷ Redo</button>
+      <button class="secondaryButton" id="mouseCfgAdd" type="button" data-i18n="ui.key">+ Tasto</button>
+      <button class="secondaryButton" id="mouseCfgDuplicate" type="button" data-i18n="ui.duplicate">Duplica</button>
+      <button class="secondaryButton" id="mouseCfgDelete" type="button" data-i18n="ui.delete">Cancella</button>
+      <span class="configuratorToolbarSeparator" aria-hidden="true"></span>
+      <button class="actionButton" id="mouseCfgSave" type="button" data-i18n="ui.save">Salva</button>
+      <button class="secondaryButton" id="mouseCfgSaveAsButton" type="button" data-i18n="ui.save_as">Salva con nome…</button>
+      <button class="secondaryButton" id="mouseCfgNewFromTemplate" type="button" data-i18n="ui.new_from_template">Nuovo da modello…</button>
+      <button class="dangerButton" id="mouseCfgDeleteLayout" type="button" data-i18n="ui.delete_layout">Elimina layout</button>
+    </div>
+  </div>
+  <div class="configuratorBody">
+    <div class="configuratorCanvasPanel" id="mouseCfgCanvasPanel">
+      <div class="configuratorCanvasShell" id="mouseCfgShell">
+        <div class="mouseCfgSnapRow"><span>Snap</span>
+          <select id="mouseCfgSnap" aria-label="Snap in pixel"><option value="1">1 px</option><option value="2">2 px</option><option value="5" selected>5 px</option><option value="10">10 px</option><option value="20">20 px</option><option value="0" data-i18n="ui.off">Disattivato</option></select>
+        </div>
+        <svg id="mouseCfgSvg" viewBox="0 0 1040 340" aria-label="Editor visuale layout mouse"></svg>
+      </div>
+    </div>
+    <aside class="configuratorSidebar">
+      <div class="modalField"><label for="mouseCfgName" data-i18n="ui.layout_name">Nome layout</label><input id="mouseCfgName" type="text" autocomplete="off" spellcheck="false"></div>
+      <div class="configuratorFieldGrid">
+        <div class="modalField"><label for="mouseCfgWidth" data-i18n="ui.canvas_width_px">Canvas larghezza (px)</label><input id="mouseCfgWidth" type="number" min="50" max="5000" step="1"></div>
+        <div class="modalField"><label for="mouseCfgHeight" data-i18n="ui.canvas_height_px">Canvas altezza (px)</label><input id="mouseCfgHeight" type="number" min="50" max="5000" step="1"></div>
+      </div>
+      <section id="mouseEditorOverview" class="editorOverview" hidden role="region" aria-label="Layout overview"></section>
+      <div id="mouseCfgNoSelection" class="configuratorEmpty" data-i18n="ui.static.e4adb725ce">Seleziona un controllo del mouse per modificare etichetta, input e geometria.</div>
+      <div id="mouseCfgInspector" hidden>
+        <h3 data-i18n="ui.static.0b59eea232">Controllo selezionato</h3>
+        <div class="modalField"><label for="mouseCfgLabel" data-i18n="ui.label">Etichetta</label><input id="mouseCfgLabel" type="text" autocomplete="off"></div>
+        <div class="modalField"><label for="mouseCfgInput" data-i18n="ui.ahk_input_emitted_by_device">Input AHK emesso dal dispositivo</label><input id="mouseCfgInput" type="text" list="mouseCfgInputHints" autocomplete="off" spellcheck="false"><datalist id="mouseCfgInputHints"></datalist><div id="mouseCfgInputWarning"></div></div>
+        <div class="modalField"><label for="mouseCfgSecondary" data-i18n="ui.secondary_label">Etichetta secondaria</label><input id="mouseCfgSecondary" type="text" autocomplete="off"></div>
+        <div class="configuratorFieldGrid">
+          <div class="modalField"><label for="mouseCfgX">X (px)</label><input id="mouseCfgX" type="number" step="1"></div>
+          <div class="modalField"><label for="mouseCfgY">Y (px)</label><input id="mouseCfgY" type="number" step="1"></div>
+          <div class="modalField"><label for="mouseCfgW" data-i18n="ui.width_px">Larghezza (px)</label><input id="mouseCfgW" type="number" min="10" step="1"></div>
+          <div class="modalField"><label for="mouseCfgH" data-i18n="ui.height_px">Altezza (px)</label><input id="mouseCfgH" type="number" min="10" step="1"></div>
+        </div>
+        <details class="editorAdvanced"><summary data-i18n="ui.advanced">Avanzate</summary>
+          <div class="modalField"><label for="mouseCfgId" data-i18n="ui.internal_id">ID interno</label><input id="mouseCfgId" type="text" autocomplete="off" disabled></div>
+          <div class="modalField"><label for="mouseCfgDisplay" data-i18n="ui.display_name">Nome descrittivo</label><input id="mouseCfgDisplay" type="text" autocomplete="off"></div>
+          <label class="editorCheckRow"><input id="mouseCfgNonConfigurable" type="checkbox"><span data-i18n="ui.not_configurable_via_ahk">Non configurabile da AHK</span></label>
+          <div class="modalField" id="mouseCfgFirmwareNoteField" hidden><label for="mouseCfgFirmwareNote" data-i18n="ui.non_configurable_tooltip">Tooltip non configurabile</label><input id="mouseCfgFirmwareNote" type="text" autocomplete="off" placeholder="Non configurabile da AutoHotkey"></div>
+        </details>
+      </div>
+    </aside>
+  </div>
+  <div class="configuratorStatus" id="mouseCfgStatus" data-i18n="ui.static.f78676d157">Pronto.</div>
+</div>
+<div class="modalBackdrop" id="mouseCfgTemplateModal" aria-hidden="true">
+  <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="mouseCfgTemplateTitle">
+    <div class="modalHead"><div><h2 id="mouseCfgTemplateTitle" data-i18n="ui.new_mouse_from_template">Nuovo mouse da modello</h2>
+      <div class="sub" data-i18n="ui.static.ee237c5147">Crea un layout indipendente: il modello e il mouse corrente restano invariati.</div>
+    </div><button class="modalClose" id="mouseCfgTemplateClose" type="button">×</button></div>
+    <div class="modalField"><label for="mouseCfgTemplateSelect" data-i18n="ui.mouse_template">Modello mouse</label><select id="mouseCfgTemplateSelect"></select></div>
+    <div class="configuratorHint" id="mouseCfgTemplateMeta"></div>
+    <div class="modalFieldRow">
+      <div class="modalField modalFieldHalf"><label for="mouseCfgTemplateName" data-i18n="ui.new_mouse_name">Nome nuovo mouse</label><input id="mouseCfgTemplateName" type="text" autocomplete="off"></div>
+      <div class="modalField modalFieldHalf"><label for="mouseCfgTemplateId" data-i18n="ui.new_layout_id">ID nuovo layout</label><input id="mouseCfgTemplateId" type="text" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="configuratorHint" data-i18n="ui.static.ead353d4dc">Il nuovo layout sarà salvato in Hardware/Layouts/Mice e attivato. Gli input AHK del modello sono solo valori iniziali e si possono personalizzare; gli input vuoti sono ammessi.</div>
+    <div class="backendMessage" id="mouseCfgTemplateStatus"></div>
+    <div class="modalActions">
+      <button class="secondaryButton" id="mouseCfgTemplateCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="secondaryButton" id="mouseCfgTemplateCustomize" type="button" data-i18n="ui.customize">Personalizza…</button>
+      <button class="actionButton" id="mouseCfgTemplateCreate" type="button" data-i18n="ui.create_mouse">Crea mouse</button>
+    </div>
+  </div>
+</div>
+<div class="modalBackdrop" id="mouseCfgSaveAs" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="mouseCfgSaveAsTitle">
+    <div class="modalHead"><h2 id="mouseCfgSaveAsTitle" data-i18n="ui.save_a_copy_of_the_mouse">Salva una copia del mouse</h2><button class="modalClose" id="mouseCfgSaveAsClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalField"><label for="mouseCfgSaveAsName" data-i18n="ui.layout_name">Nome layout</label><input id="mouseCfgSaveAsName" type="text" autocomplete="off"></div>
+    <div class="modalField"><label for="mouseCfgSaveAsId" data-i18n="ui.new_layout_id_json_name">ID nuovo layout (nome JSON)</label><input id="mouseCfgSaveAsId" type="text" autocomplete="off" spellcheck="false"></div>
+    <div class="backendMessage" id="mouseCfgSaveAsStatus"></div>
+    <div class="modalActions"><button class="secondaryButton" id="mouseCfgSaveAsCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="actionButton" id="mouseCfgSaveAsConfirm" type="button" data-i18n="ui.create_layout">Crea layout</button></div>
+  </div>
+</div>
+<div class="modalBackdrop" id="mouseCfgDeleteModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="mouseCfgDeleteTitle">
+    <div class="modalHead"><div><h2 id="mouseCfgDeleteTitle" data-i18n="ui.delete_layout">Elimina layout</h2></div><button class="modalClose" id="mouseCfgDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalBodyText"><span data-i18n="ui.static.50afa519b9">Vuoi eliminare definitivamente il layout</span> <b id="mouseCfgDeleteName"></b>?</div>
+    <div class="configuratorHint" id="mouseCfgDeleteFallback"></div>
+    <div class="backendMessage" id="mouseCfgDeleteStatus"></div>
+    <div class="modalActions"><button class="secondaryButton" id="mouseCfgDeleteCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="dangerButton" id="mouseCfgDeleteConfirm" type="button" data-i18n="ui.delete_layout">Elimina layout</button></div>
+  </div>
+</div>
+<div class="modalBackdrop" id="mouseCfgHelpModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="mouseCfgHelpTitle">
+    <div class="modalHead"><div><h2 id="mouseCfgHelpTitle" data-i18n="ui.configurator_shortcuts">Scorciatoie Configurator</h2></div><button class="modalClose" id="mouseCfgHelpClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="shortcutList">
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>Z</kbd></div><div class="shortcutDesc" data-i18n="ui.static.39fc721248">Undo</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>Y</kbd></div><div class="shortcutDesc" data-i18n="ui.static.471b94d402">Redo</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>C</kbd></div><div class="shortcutDesc" data-i18n="ui.copy_selection">Copia selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>V</kbd></div><div class="shortcutDesc" data-i18n="ui.paste_a_copy_of_the_selection">Incolla una copia della selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>D</kbd></div><div class="shortcutDesc" data-i18n="ui.duplicate_selection">Duplica selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><span>+</span><span>drag</span></div><div class="shortcutDesc" data-i18n="ui.drag_a_copy_of_the_selection">Trascina una copia della selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><span data-i18n="ui.static.de4a94c12f">drag vuoto →</span></div><div class="shortcutDesc" data-i18n="ui.static.0df64c33c9">Seleziona solo i controlli interamente racchiusi</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><span data-i18n="ui.static.ec2dc4ef73">drag vuoto ←</span></div><div class="shortcutDesc" data-i18n="ui.static.e8ec1a678e">Seleziona tutti i controlli toccati dal riquadro</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></div><div class="shortcutDesc" data-i18n="ui.move_selection_by_one_snap_step">Sposta la selezione di uno snap</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Shift</kbd><kbd>↑↓←→</kbd></div><div class="shortcutDesc" data-i18n="ui.static.384d25e13e">Sposta la selezione di 20 px</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Delete</kbd></div><div class="shortcutDesc" data-i18n="ui.delete_selection">Elimina selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>S</kbd></div><div class="shortcutDesc" data-i18n="ui.save_layout">Salva layout</div></div>
+    </div>
+    <div class="modalActions" style="margin-top:14px"><button class="secondaryButton" id="mouseCfgHelpDone" type="button" data-i18n="ui.close">Chiudi</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="layoutTemplateModal" aria-hidden="true">
+  <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="layoutTemplateTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="layoutTemplateTitle" data-i18n="ui.new_keyboard_from_template">Nuova tastiera da modello</h2>
+        <div class="sub" data-i18n="ui.static.2bba9225c5">Crea un nuovo layout indipendente. Il layout corrente non viene modificato.</div>
+      </div>
+      <button class="modalClose" id="layoutTemplateClose" type="button">×</button>
+    </div>
+
+    <div class="modalField">
+      <label for="layoutTemplateSelect" data-i18n="ui.geometry_template">Modello geometrico</label>
+      <select id="layoutTemplateSelect"></select>
+    </div>
+    <div class="configuratorHint" id="layoutTemplateMeta"></div>
+
+    <div class="modalField">
+      <label for="layoutTemplateProfile" data-i18n="ui.input_profile">Profilo input</label>
+      <select id="layoutTemplateProfile"></select>
+    </div>
+
+    <div class="modalFieldRow">
+      <div class="modalField modalFieldHalf">
+        <label for="layoutTemplateName" data-i18n="ui.new_keyboard_name">Nome nuova tastiera</label>
+        <input id="layoutTemplateName" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modalField modalFieldHalf">
+        <label for="layoutTemplateId" data-i18n="ui.layout_id">ID layout</label>
+        <input id="layoutTemplateId" type="text" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+
+    <div class="configuratorHint" data-i18n="ui.static.2917ee85cb">Il modello è immutabile: viene copiato in Hardware/Layouts/Keyboards e il nuovo layout viene attivato automaticamente.</div>
+    <div class="backendMessage" id="layoutTemplateStatus"></div>
+
+    <div class="modalActions">
+      <button class="secondaryButton" id="layoutTemplateCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="secondaryButton" id="layoutTemplateCustomize" type="button" data-i18n="ui.customize">Personalizza…</button>
+      <button class="actionButton" id="layoutTemplateCreate" type="button" data-i18n="ui.create_keyboard">Crea tastiera</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="layoutSaveAsModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="layoutSaveAsTitle">
+    <div class="modalHead"><div><h2 id="layoutSaveAsTitle" data-i18n="ui.save_layout_as">Salva layout come…</h2></div><button class="modalClose" id="layoutSaveAsClose" type="button">×</button></div>
+    <div class="modalField"><label for="layoutSaveAsName" data-i18n="ui.name">Nome</label><input id="layoutSaveAsName" type="text" autocomplete="off"></div>
+    <div class="modalField"><label for="layoutSaveAsId" data-i18n="ui.file_layout_id">ID file/layout</label><input id="layoutSaveAsId" type="text" autocomplete="off" spellcheck="false"></div>
+    <div class="configuratorHint" data-i18n="ui.static.fb454146df">L'ID usa lettere, numeri, punto, trattino e underscore. Il nuovo layout viene attivato automaticamente.</div>
+    <div class="backendMessage" id="layoutSaveAsStatus"></div>
+    <div class="modalActions"><button class="secondaryButton" id="layoutSaveAsCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="actionButton" id="layoutSaveAsConfirm" type="button" data-i18n="ui.save_copy">Salva copia</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="layoutDiscardModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="layoutDiscardTitle">
+    <div class="modalHead"><div><h2 id="layoutDiscardTitle" data-i18n="ui.unsaved_changes">Modifiche non salvate</h2></div><button class="modalClose" id="layoutDiscardClose" type="button">×</button></div>
+    <div class="modalBodyText" id="layoutDiscardBody" data-i18n="ui.static.4fb657055d">Vuoi uscire dal configuratore e scartare le modifiche fatte al layout?</div>
+    <div class="modalActions"><button class="secondaryButton" id="layoutDiscardCancel" type="button" data-i18n="ui.continue_editing">Continua a modificare</button><button class="dangerButton" id="layoutDiscardConfirm" type="button" data-i18n="ui.discard_changes">Scarta modifiche</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="layoutDeleteModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="layoutDeleteTitle">
+    <div class="modalHead"><div><h2 id="layoutDeleteTitle" data-i18n="ui.delete_layout">Elimina layout</h2></div><button class="modalClose" id="layoutDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalBodyText"><span data-i18n="ui.static.50afa519b9">Vuoi eliminare definitivamente il layout</span> <b id="layoutDeleteName"></b>?</div>
+    <div class="configuratorHint" id="layoutDeleteFallback"></div>
+    <div class="backendMessage" id="layoutDeleteStatus"></div>
+    <div class="modalActions"><button class="secondaryButton" id="layoutDeleteCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="dangerButton" id="layoutDeleteConfirm" type="button" data-i18n="ui.delete_layout">Elimina layout</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="inputProfileResetModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="inputProfileResetTitle">
+    <div class="modalHead"><div><h2 id="inputProfileResetTitle" data-i18n="ui.restore_default_profile">Ripristinare il profilo standard?</h2></div><button class="modalClose" id="inputProfileResetClose" type="button">×</button></div>
+    <div class="modalBodyText" data-i18n="ui.static.02bf7d7173">Verranno eliminate tutte le modifiche del profilo input personalizzato. Geometria, tasti e altre proprietà della tastiera non cambieranno.</div>
+    <div class="configuratorHint" id="inputProfileResetBase"></div>
+    <div class="modalActions"><button class="secondaryButton" id="inputProfileResetCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="dangerButton" id="inputProfileResetConfirm" type="button" data-i18n="ui.restore_default">Ripristina standard</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="keyboardShortcutsModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="keyboardShortcutsTitle">
+    <div class="modalHead"><div><h2 id="keyboardShortcutsTitle" data-i18n="ui.configurator_shortcuts">Scorciatoie Configurator</h2></div><button class="modalClose" id="keyboardShortcutsClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="shortcutList">
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>Z</kbd></div><div class="shortcutDesc" data-i18n="ui.static.39fc721248">Undo</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>Y</kbd></div><div class="shortcutDesc" data-i18n="ui.static.471b94d402">Redo</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>C</kbd></div><div class="shortcutDesc" data-i18n="ui.copy_selection">Copia selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>V</kbd></div><div class="shortcutDesc" data-i18n="ui.paste_a_copy_of_the_selection">Incolla una copia della selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>D</kbd></div><div class="shortcutDesc" data-i18n="ui.duplicate_selection">Duplica selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><span>+</span><span>drag</span></div><div class="shortcutDesc" data-i18n="ui.drag_a_copy_of_the_selection">Trascina una copia della selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><span data-i18n="ui.static.de4a94c12f">drag vuoto →</span></div><div class="shortcutDesc" data-i18n="ui.select_fully_enclosed_keys_only">Seleziona solo i tasti interamente racchiusi</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><span data-i18n="ui.static.ec2dc4ef73">drag vuoto ←</span></div><div class="shortcutDesc" data-i18n="ui.select_all_keys_touched_by_selection_box">Seleziona tutti i tasti toccati dal riquadro</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></div><div class="shortcutDesc" data-i18n="ui.move_selection_by_one_snap_step">Sposta la selezione di uno snap</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Shift</kbd><kbd>↑↓←→</kbd></div><div class="shortcutDesc" data-i18n="ui.move_selection_by_1u">Sposta la selezione di 1u</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Delete</kbd></div><div class="shortcutDesc" data-i18n="ui.delete_selection">Elimina selezione</div></div>
+      <div class="shortcutRow"><div class="shortcutKeys"><kbd>Ctrl</kbd><kbd>S</kbd></div><div class="shortcutDesc" data-i18n="ui.save_layout">Salva layout</div></div>
+    </div>
+    <div class="modalActions" style="margin-top:14px"><button class="secondaryButton" id="keyboardShortcutsDone" type="button" data-i18n="ui.close">Chiudi</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="deviceSelectModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="deviceSelectTitle">
+    <div class="modalHead">
+      <div><h2 id="deviceSelectTitle" data-i18n="ui.select_layout">Seleziona layout</h2></div>
+      <button class="modalClose" id="deviceSelectClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+    <div class="deviceList" id="deviceSelectList"></div>
+    <div class="deviceModalNote"><span data-i18n="ui.static.40d9adf990">La scelta viene salvata in</span> <span class="mono">Hardware/[Local]/active.ini</span> <span data-i18n="ui.static.e9308a83b3">ed è locale a questo PC.</span></div>
+    <div class="backendMessage" id="deviceSelectStatus"></div>
+    <div class="modalActions">
+      <button class="secondaryButton" id="deviceSelectCreate" type="button" data-i18n="device.new_keyboard">Nuova tastiera…</button>
+      <button class="secondaryButton" id="deviceSelectCancel" type="button" data-i18n="ui.close">Chiudi</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="deviceQuickDeleteModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="deviceQuickDeleteTitle">
+    <div class="modalHead"><div><h2 id="deviceQuickDeleteTitle" data-i18n="ui.delete_layout">Elimina layout</h2></div><button class="modalClose" id="deviceQuickDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalBodyText"><span data-i18n="ui.static.50afa519b9">Vuoi eliminare definitivamente il layout</span> <b id="deviceQuickDeleteName"></b>?</div>
+    <div class="configuratorHint" id="deviceQuickDeleteFallback"></div>
+    <div class="backendMessage" id="deviceQuickDeleteStatus"></div>
+    <div class="modalActions"><button class="secondaryButton" id="deviceQuickDeleteCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="dangerButton" id="deviceQuickDeleteConfirm" type="button" data-i18n="ui.delete_layout">Elimina layout</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="contextModal" aria-hidden="true">
+  <div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="contextModalTitle">
+    <div class="modalHead">
+      <div><h2 id="contextModalTitle" data-i18n="ui.add_context">Aggiungi contesto</h2></div>
+      <button class="modalClose" id="contextModalClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div id="hotkeyContextReuse" hidden>
+      <div class="modalField"><label for="hotkeyContextReuseSelect" data-i18n="ui.context.reuse">Contesto già esistente</label><select id="hotkeyContextReuseSelect"></select></div>
+    </div>
+    <label id="hotkeyContextAppsHeading" for="contextAppSearch" hidden data-i18n="ui.context.from_app">Da un'applicazione aperta</label>
+    <div class="contextAppToolbar">
+      <input id="contextAppSearch" type="search" autocomplete="off" placeholder="Cerca tra le app aperte…" data-i18n-placeholder="ui.search_open_apps">
+      <button class="secondaryButton" id="refreshContextApps" type="button" data-i18n="ui.refresh">Aggiorna</button>
+    </div>
+
+    <div class="contextAppList" id="contextAppList"></div>
+    <div class="backendMessage" id="contextAppsStatus"></div>
+    <div class="modalActions" id="hotkeyContextPickerActions" hidden>
+      <button class="secondaryButton" id="hotkeyContextPickerCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="actionButton" id="hotkeyContextUseButton" type="button" disabled data-i18n="ui.context.use">Usa contesto</button>
+    </div>
+
+    <div class="contextSelectionPanel hidden" id="contextSelectionPanel">
+      <div class="modalFieldRow">
+        <div class="modalField modalFieldHalf" id="contextNameWrap">
+          <label for="contextName" data-i18n="ui.context_file_name">Nome contesto / file</label>
+          <input id="contextName" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="modalField modalFieldHalf">
+          <label for="contextExe" data-i18n="ui.executable">Eseguibile</label>
+          <input id="contextExe" type="text" readonly spellcheck="false">
+        </div>
+      </div>
+      <div id="contextDuplicateArea"></div>
+      <div class="backendMessage" id="newContextStatus"></div>
+      <div class="modalActions">
+        <button class="secondaryButton" id="contextModalCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+        <button class="actionButton" id="createContextButton" type="button" data-i18n="ui.create_and_open">Crea e apri</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="projectFilesModal" aria-hidden="true">
+  <div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="projectFilesTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="projectFilesTitle" data-i18n="ui.autohotkey_files">File AutoHotkey</h2>
+        <div class="sub" data-i18n="ui.static.ad91cbf14d">Apri rapidamente i file .ahk del progetto o creane uno nuovo.</div>
+      </div>
+      <button class="modalClose" id="projectFilesClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div class="projectBrowserToolbar">
+      <input id="projectFileSearch" type="search" autocomplete="off" placeholder="Cerca file .ahk…">
+      <button class="actionButton" id="toggleNewAhkPanel" type="button" data-i18n="ui.new_ahk_file">+ Nuovo file AHK</button>
+    </div>
+
+    <div class="newAhkPanel hidden" id="newAhkPanel">
+      <div class="modalFieldRow">
+        <div class="modalField modalFieldHalf">
+          <label for="newAhkFolder" data-i18n="ui.folder">Cartella</label>
+          <select id="newAhkFolder">
+            <option value="AHK/Hotkeys">AHK / Hotkeys</option>
+            <option value="AHK/Apps">AHK / Apps</option>
+            <option value="AHK/Features">AHK / Features</option>
+            <option value="AHK/Lib">AHK / Lib</option>
+          </select>
+        </div>
+        <div class="modalField modalFieldHalf">
+          <label for="newAhkName" data-i18n="ui.file_name">Nome file</label>
+          <input id="newAhkName" type="text" autocomplete="off" spellcheck="false" placeholder="NuovoContesto.ahk">
+        </div>
+      </div>
+      <label class="inlineCheck">
+        <input id="newAhkInclude" type="checkbox" checked>
+        <span data-i18n="ui.static.ed9a5fc8e8">Aggiungi automaticamente</span> <span class="mono">#Include</span> <span data-i18n="ui.static.f3fe60ba55">a Main.ahk</span>
+      </label>
+      <div class="versionNote">Per <b>Lib</b> l'include automatico viene disattivato di default; puoi riattivarlo manualmente.</div>
+      <div class="backendMessage" id="newAhkStatus"></div>
+      <div class="modalActions">
+        <button class="secondaryButton" id="cancelNewAhk" type="button" data-i18n="ui.cancel">Annulla</button>
+        <button class="actionButton" id="createNewAhk" type="button" data-i18n="ui.create_and_open">Crea e apri</button>
+      </div>
+    </div>
+
+    <div class="projectTree" id="projectFileTree"></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="versionModal" aria-hidden="true">
+  <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="versionModalTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="versionModalTitle" data-i18n="ui.project_versions">Versioni progetto</h2>
+      </div>
+      <button class="modalClose" id="versionModalClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div class="versionGrid">
+      <div class="modalField">
+        <label for="versionAhk">AutoHotkey</label>
+        <div class="versionInputGroup">
+          <input id="versionAhk" type="text" spellcheck="false">
+          <button class="versionStepButton" id="versionAhkUp" type="button" title="Incrementa versione" aria-label="Incrementa versione AutoHotkey">↑</button>
+        </div>
+      </div>
+      <div class="modalField">
+        <label for="versionMap">Hotkey Map</label>
+        <div class="versionInputGroup">
+          <input id="versionMap" type="text" spellcheck="false">
+          <button class="versionStepButton" id="versionMapUp" type="button" title="Incrementa versione" aria-label="Incrementa versione Hotkey Map">↑</button>
+        </div>
+      </div>
+      <div class="modalField">
+        <label for="versionSchema" data-i18n="ui.schema">Schema</label>
+        <div class="versionInputGroup">
+          <input id="versionSchema" type="text" inputmode="numeric" spellcheck="false">
+          <button class="versionStepButton" id="versionSchemaUp" type="button" title="Incrementa schema" aria-label="Incrementa versione schema">↑</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="versionNote" data-i18n="ui.static.f141fcf254">Se una versione cambia, il builder archivia automaticamente lo snapshot immutabile della release precedente prima di generare la nuova baseline.</div>
+    <div class="backendMessage" id="versionStatus"></div>
+
+    <div class="modalActions" style="justify-content:space-between;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="secondaryButton secondaryButtonLink" href="autohotkey-map://open-default?file=CHANGELOG.md" data-i18n="ui.static.5a0b8af6b1">Apri CHANGELOG</a>
+        <a class="secondaryButton secondaryButtonLink" href="autohotkey-map://open?file=VERSION.ini&line=1" data-i18n="ui.static.b5b5dd0ddf">Apri VERSION.ini</a>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="secondaryButton" id="versionModalCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+        <button class="actionButton" id="saveVersions" type="button" data-i18n="ui.save_and_rebuild">Salva e rigenera</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="addHotkeyModal" aria-hidden="true">
+  <div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="addHotkeyTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="addHotkeyTitle" data-i18n="ui.new_hotkey">Nuova hotkey</h2>
+        <div class="sub" id="addHotkeyCombo"></div>
+      </div>
+      <button class="modalClose" id="addHotkeyClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div class="modalField" id="addHotkeyNameWrap">
+      <label for="addHotkeyName" data-i18n="ui.optional_action_name">Nome azione opzionale</label>
+      <input id="addHotkeyName" type="text" autocomplete="off" placeholder="">
+    </div>
+
+    <div class="hotkeyContextInfo" id="addHotkeyContextInfo"></div>
+
+
+    <div class="modalField">
+      <label for="addHotkeyCode" data-i18n="ui.ahk_code">Codice AHK</label>
+      <textarea id="addHotkeyCode" spellcheck="false"></textarea>
+      <div class="configuratorHint hotkeyCodeHint" id="addHotkeyCodeHint" data-i18n="ui.static.18c4ffde85">Il codice verrà scritto esattamente come mostrato.</div>
+    </div>
+
+    <div id="addHotkeyTargetWrap">
+      <div class="modalFieldRow" id="addHotkeyDestinationRow">
+    <span id="addHotkeyContextHome" hidden></span>
+    <div class="modalField hotkeyContextChoice hidden" id="addHotkeyContextWrap">
+      <label for="addHotkeyContext" id="addHotkeyContextLabel" data-i18n="ui.hotkey.new_file_context">Contesto</label>
+      <select id="addHotkeyContext"></select>
+    </div>
+        <div class="modalField modalFieldHalf">
+          <label for="addHotkeyCategory" data-i18n="ui.hotkey.category">Categoria</label>
+          <select id="addHotkeyCategory"></select>
+        </div>
+
+        <div class="modalField modalFieldHalf">
+          <label for="addHotkeyFile" data-i18n="ui.ahk_file">File .AHK</label>
+          <select id="addHotkeyFile" disabled></select>
+        </div>
+      </div>
+
+      <div class="configuratorHint" id="addHotkeyContextHint"></div>
+      <div class="modalField hidden" id="addHotkeyNewFileHeading"><span data-i18n="ui.hotkey.new_file_heading">Nuovo file .AHK</span></div>
+      <div class="newAhkPanel hotkeyNewFilePanel hidden" id="addHotkeyNewFilePanel">
+        <div class="modalFieldRow hotkeyNewFileRow" id="addHotkeyNewFileRow">
+          <div class="modalField modalFieldHalf">
+            <label for="addHotkeyNewContext" data-i18n="ui.hotkey.new_file_context">Contesto</label>
+            <select id="addHotkeyNewContext"></select>
+          </div>
+          <div class="modalField modalFieldHalf">
+            <label for="addHotkeyNewFolder" data-i18n="ui.hotkey.category">Categoria</label>
+            <select id="addHotkeyNewFolder">
+              <option value="" disabled hidden data-i18n="ui.hotkey.choose_category">(Scegli categoria)</option>
+              <option value="AHK/Hotkeys">AHK / Hotkeys</option>
+              <option value="AHK/Apps">AHK / Apps</option>
+              <option value="AHK/Features">AHK / Features</option>
+              <option value="AHK/Lib">AHK / Lib</option>
+            </select>
+          </div>
+          <div class="modalField modalFieldHalf">
+            <label for="addHotkeyNewName" data-i18n="ui.file_name">Nome file</label>
+            <input id="addHotkeyNewName" type="text" autocomplete="off" spellcheck="false" placeholder="MioFile.ahk">
+          </div>
+        </div>
+        <label class="inlineCheck">
+          <input id="addHotkeyNewInclude" type="checkbox" checked>
+          <span data-i18n="ui.static.ed9a5fc8e8">Aggiungi automaticamente</span> <span class="mono">#Include</span> <span data-i18n="ui.static.f3fe60ba55">a Main.ahk</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="backendMessage" id="addHotkeyStatus"></div>
+
+    <div class="modalActions">
+      <button class="secondaryButton" id="addHotkeyCancel" type="button" data-i18n="ui.close">Chiudi</button>
+      <button class="secondaryButton" id="openHotkeyFile" type="button" disabled data-i18n="ui.open_ahk_file">Apri file AHK</button>
+      <button class="secondaryButton" id="copyHotkeySnippet" type="button" data-i18n="ui.copy_code">Copia codice</button>
+      <button class="actionButton" id="saveHotkeyEditor" type="button" data-i18n="ui.add_hotkey">Aggiungi hotkey</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="hotkeyContextNoticeModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="alertdialog" aria-modal="true" aria-labelledby="hotkeyContextNoticeTitle" aria-describedby="hotkeyContextNoticeBody">
+    <div class="modalHead"><h2 id="hotkeyContextNoticeTitle" data-i18n="ui.select_a_context">Seleziona un contesto</h2></div>
+    <p class="modalBodyText" id="hotkeyContextNoticeBody" data-i18n="ui.static.8dcfb22c85">Seleziona un contesto preciso prima di creare una hotkey.</p>
+    <div class="modalActions"><button class="actionButton" id="hotkeyContextNoticeOk" type="button">OK</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="layerManagerModal" aria-hidden="true">
+  <div class="modalBox modalBoxWide layerManagerModalBox" role="dialog" aria-modal="true" aria-labelledby="layerManagerTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="layerManagerTitle" data-i18n="ui.layer.manager_title">Gestione layer</h2>
+      </div>
+      <button class="modalClose" id="layerManagerClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+    <div class="layerManagerSection">
+      <div class="layerManagerSectionTitle" data-i18n="ui.layer.native_layers">Layer nativi</div>
+      <div class="layerManagerMatrix layerManagerTableShell">
+        <div class="layerManagerTableHead layerManagerGrid layerManagerNativeGrid" role="row">
+          <span data-i18n="ui.layer">Layer</span><span data-i18n="ui.layer.trigger">Trigger</span><span data-i18n="ui.layer.source_keys">Tasti sorgente</span><span data-i18n="ui.combinations">Combinazioni</span><span aria-hidden="true"></span>
+        </div>
+        <div class="layerManagerTableBody layerManagerNativeBody">
+          <div id="layerManagerBindings"></div>
+        </div>
+      </div>
+    </div>
+    <div class="layerManagerSection">
+      <div class="layerManagerSectionBar">
+        <div class="layerManagerSectionTitle" data-i18n="ui.layer.custom_layers">Layer personalizzati</div>
+        <button class="secondaryButton layerManagerAdd" id="layerManagerAddTrigger" type="button" data-i18n="ui.layer.add_new" >+ Nuovo layer…</button>
+      </div>
+      <div class="layerManagerMatrix layerManagerTableShell">
+        <div class="layerManagerTableHead layerManagerGrid layerManagerCustomGrid" role="row">
+          <span data-i18n="ui.layer">Layer</span><span data-i18n="ui.layer.trigger">Trigger</span><span data-i18n="ui.layer.source_keys">Tasti sorgente</span><span data-i18n="ui.combinations">Combinazioni</span><span></span>
+        </div>
+        <div class="layerManagerTableBody layerManagerCustomBody">
+          <div id="layerManagerCustomBindings"></div>
+          <div id="visualLayerRows"></div>
+          <div id="layerManagerCustomEmpty" class="layerManagerEmptyRow" data-i18n="ui.layer.none_custom">Nessun layer personalizzato</div>
+        </div>
+      </div>
+      <div id="layerManagerStaticSection" hidden>
+        <p class="layerManagerStaticNote"><b data-i18n="ui.static.4435eaaaaa">Solo hotkey esplicite:</b> <span id="layerManagerStaticBindings"></span> <span title="Questi tasti sono usati come prefissi nei file AHK ma non hanno un binding dinamico in KeymapsData.">ⓘ</span></p>
+      </div>
+    </div>
+    <div class="backendMessage" id="layerManagerStatus" aria-live="polite"></div>
+    <div class="modalActions">
+      <button class="secondaryButton" id="layerManagerCancel" type="button" data-i18n="ui.close">Chiudi</button>
+      <button class="actionButton" id="layerManagerSave" type="button" disabled data-i18n="ui.save_changes">Salva modifiche</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="visualLayerCreateModal" aria-hidden="true">
+  <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="visualLayerCreateTitle">
+    <div class="modalHead"><div><h2 id="visualLayerCreateTitle" data-i18n="ui.new_layer">Nuovo layer</h2></div><button class="modalClose" id="visualLayerCreateClose" type="button" data-i18n-aria="ui.close" aria-label="Chiudi">×</button></div>
+    <div class="modalField"><label for="visualLayerName" data-i18n="ui.layer_name">Nome del layer</label><input id="visualLayerName" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div>
+    <div class="modalField"><label for="visualLayerPick" data-i18n="ui.reviewed.activator">Tasto attivatore</label><div class="visualLayerInputPicker"><button class="secondaryButton" id="visualLayerPick" type="button" data-i18n-title="ui.reviewed.choose_keyboard" data-i18n-aria="ui.reviewed.choose_keyboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg></button><span id="visualLayerSourceLabel"></span></div></div>
+    <div class="visualLayerLabel" data-i18n="ui.reviewed.result">Configurazione risultante</div><div id="visualLayerRoute" class="visualLayerRoute" aria-live="polite"></div>
+    <div class="backendMessage" id="visualLayerStatusMessage" aria-live="polite"></div>
+    <div class="modalActions"><button class="secondaryButton" id="visualLayerCancel" type="button" data-i18n="ui.cancel">Annulla</button><button class="actionButton" id="visualLayerConfirm" type="button" disabled data-i18n="ui.layer.c40_create">Crea layer</button></div>
+  </div>
+</div>
+<div class="modalBackdrop" id="visualLayerPickerModal" aria-hidden="true">
+  <div class="modalBox modalBoxWide" role="dialog" aria-modal="true" aria-labelledby="visualLayerPickerTitle">
+    <div class="modalHead"><h2 id="visualLayerPickerTitle" data-i18n="ui.reviewed.choose_key">Seleziona tasto</h2><button class="modalClose" id="visualLayerPickerClose" type="button" data-i18n-aria="ui.close" aria-label="Chiudi">×</button></div>
+    <div class="newLayerLegend"><span><i></i><span data-i18n="ui.static.d7f701bdca">Disponibile</span></span><span><i class="used"></i><span data-i18n="ui.reviewed.occupied">Occupato</span></span><span><i class="selected"></i><span data-i18n="ui.static.1f90756000">Selezionato</span></span><span><i class="incompatible"></i><span data-i18n="ui.reviewed.incompatible">Non compatibile</span></span><span><i class="unavailable"></i><span data-i18n="ui.not_configurable">Non gestibile</span></span></div>
+    <div class="newLayerKeyScroll"><svg id="visualLayerPickerKeyboard" xmlns="http://www.w3.org/2000/svg" role="group" data-i18n-aria="ui.reviewed.choose_key"></svg></div>
+    <div class="modalActions" style="margin-top:12px"><button class="secondaryButton" id="visualLayerPickerCancel" type="button" data-i18n="ui.cancel">Annulla</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="newLayerModal" aria-hidden="true">
+  <div class="modalBox newLayerBox" role="dialog" aria-modal="true" aria-labelledby="newLayerTitle">
+    <div class="modalHead"><div><h2 id="newLayerTitle" data-i18n="ui.new_layer">Nuovo layer</h2>
+      <div class="sub" id="newLayerSubtitle" data-i18n="ui.static.211c53b521">Mappa indipendente in KeymapsData.ahk</div></div>
+      <button class="modalClose" id="newLayerClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalField" id="newLayerNameField"><label for="newLayerName" data-i18n="ui.layer_name">Nome del layer</label>
+      <input id="newLayerName" type="text" maxlength="31" autocomplete="off" spellcheck="false" placeholder="">
+      <div class="configuratorHint" data-i18n="ui.static.ebd141693e">Lettere, cifre e underscore; iniziare con una lettera. Nome univoco.</div></div>
+    <div class="modalField"><label data-i18n="ui.trigger_key_active_keyboard">Tasto attivatore · tastiera attiva</label></div>
+    <input id="newLayerTrigger" type="hidden"><input id="newLayerPhysicalId" type="hidden">
+    <div class="newLayerLegend">
+      <span><i></i><span data-i18n="ui.static.d7f701bdca">Disponibile</span></span>
+      <span><i class="used"></i><span data-i18n="ui.static.faa064458b">Già utilizzato</span></span>
+      <span><i class="selected"></i><span data-i18n="ui.static.1f90756000">Selezionato</span></span>
+      <span><i class="unavailable"></i><span data-i18n="ui.static.a1ca091d1c">Non selezionabile</span></span>
+    </div>
+    <div class="newLayerKeyScroll"><svg id="newLayerKeyboard" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Seleziona un tasto fisico della tastiera attiva" data-i18n-aria="ui.layer.choose_physical_key"></svg></div>
+    <div class="newLayerSelected" id="newLayerSelected" aria-live="polite"></div>
+    <p class="layerManagerNote" id="newLayerHelp" data-i18n="ui.static.7c73100bcf">Sono selezionabili soltanto F13–F24 presenti nella tastiera attiva.</p>
+    <div class="backendMessage" id="newLayerStatus" aria-live="polite"></div>
+    <div class="modalActions"><button class="secondaryButton" id="newLayerCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="actionButton" id="newLayerConfirm" type="button" data-i18n="ui.confirm">Conferma</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="virtualInputModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="virtualInputTitle">
+    <div class="modalHead"><div><h2 id="virtualInputTitle" data-i18n="ui.virtual_ahk_input">Input virtuale AHK</h2>
+      <div class="sub" id="virtualInputSubtitle"></div></div>
+      <button class="modalClose" id="virtualInputClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button></div>
+    <div class="modalField"><label for="virtualInputTarget" data-i18n="ui.emulate_function_key">Simula il tasto funzione</label>
+      <select id="virtualInputTarget"></select></div>
+    <p class="virtualInputNotice"><strong data-i18n="ui.static.9362c857ce">Attenzione:</strong> questa riassegnazione è eseguita da AutoHotkey, non dal firmware. Il tasto originale perde la sua funzione normale (anche con altri modificatori). La compatibilità delle combinazioni deve essere verificata su Windows.</p>
+    <label class="editorCheckRow"><input id="virtualInputAcknowledged" type="checkbox"><span data-i18n="ui.i_understand_the_original_key_function_will_be_replaced">Ho capito che la funzione originale del tasto verrà sostituita.</span></label>
+    <div class="backendMessage" id="virtualInputStatus" aria-live="polite"></div>
+    <div class="modalActions"><button class="dangerButton" id="virtualInputRemove" type="button" hidden data-i18n="ui.restore_original_input">Ripristina input originale</button>
+      <button class="secondaryButton" id="virtualInputCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="actionButton" id="virtualInputSave" type="button" data-i18n="ui.save_reassignment">Salva riassegnazione</button></div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="outputEditorModal" aria-hidden="true">
+  <div class="modalBox outputEditorBox" role="dialog" aria-modal="true" aria-labelledby="outputEditorTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="outputEditorTitle" data-i18n="ui.edit_output">Modifica output</h2>
+        <div class="sub" id="outputEditorKeyInfo"></div>
+      </div>
+      <button class="modalClose" id="outputEditorClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+    <div class="outputKeycap" id="outputEditorFields" role="group" aria-label="Output del tasto nei quattro angoli" data-i18n-aria="ui.output.four_corners"></div>
+    <section class="namedOutputSection" id="namedOutputSection" hidden>
+      <div class="namedOutputTitle" data-i18n="ui.custom_layers">Layer personalizzati</div>
+      <p class="namedOutputHelp" data-i18n="ui.static.1671c9e29e">Override indipendenti per il tasto selezionato. La gestione tap/hold dei tasti carattere non è inclusa; scegli trigger dedicati.</p>
+      <div id="namedOutputFields"></div>
+    </section>
+    <div class="backendMessage" id="outputEditorStatus" aria-live="polite"></div>
+    <div class="modalActions">
+      <button class="secondaryButton" id="outputEditorReset" type="button" title="Svuota tutti gli override AHK del tasto, inclusi quelli dei layer personalizzati; salva per applicare" data-i18n-title="ui.output.reset_tooltip" data-i18n="ui.restore_key">Ripristina tasto</button>
+      <button class="secondaryButton" id="outputEditorCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="actionButton" id="outputEditorSave" type="button" data-i18n="ui.save_output">Salva output</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="hotkeyDeleteModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="hotkeyDeleteTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="hotkeyDeleteTitle" data-i18n="ui.delete_hotkey">Elimina hotkey</h2>
+        <div class="sub" data-i18n="ui.static.8a839b860e">L'operazione modifica direttamente il file AHK sorgente.</div>
+      </div>
+      <button class="modalClose" id="hotkeyDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+    <div class="modalBodyText" id="hotkeyDeleteMessage"></div>
+    <div class="backendMessage" id="hotkeyDeleteStatus"></div>
+    <div class="modalActions">
+      <button class="secondaryButton" id="hotkeyDeleteCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="dangerButton" id="hotkeyDeleteConfirm" type="button" data-i18n="ui.delete_6b177">Elimina</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="snippetEditorModal" aria-hidden="true">
+  <div class="modalBox" role="dialog" aria-modal="true" aria-labelledby="snippetEditorTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="snippetEditorTitle" data-i18n="ui.new_snippet">Nuova hotstring</h2>
+        <div class="sub" data-i18n="ui.static.3e28394b94">Le modifiche vengono scritte direttamente nel file base.</div>
+      </div>
+      <button class="modalClose" id="snippetEditorClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div class="modalFieldRow">
+      <div class="modalField modalFieldHalf">
+        <label for="snippetSection" data-i18n="ui.section">Sezione</label>
+        <select id="snippetSection"></select>
+      </div>
+      <div class="modalField modalFieldHalf" id="snippetNewSectionWrap" style="display:none">
+        <label for="snippetNewSection" data-i18n="ui.new_section">Nuova sezione</label>
+        <input id="snippetNewSection" type="text" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="modalFieldRow">
+      <div class="modalField modalFieldHalf">
+        <label for="snippetTrigger" data-i18n="ui.combination_trigger">Combinazione / trigger</label>
+        <input id="snippetTrigger" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modalField modalFieldHalf">
+        <label for="snippetKind" data-i18n="ui.type">Tipo</label>
+        <select id="snippetKind">
+          <option value="text" data-i18n="ui.text">Testo</option>
+          <option value="script" data-i18n="ui.ahk_code">Codice AHK</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="modalField snippetTerminationField">
+      <label for="snippetRequireEnding" class="snippetTerminationLabel settingsCheck">
+        <input id="snippetRequireEnding" type="checkbox">
+        <span data-i18n="ui.hotstrings.require_ending">Richiedi carattere di terminazione</span>
+      </label>
+    </div>
+    <div class="modalField">
+      <label for="snippetContent" data-i18n="ui.content">Contenuto</label>
+      <textarea id="snippetContent" spellcheck="false"></textarea>
+    </div>
+
+    <div class="backendMessage" id="snippetEditorError"></div>
+
+    <div class="modalActions">
+      <button class="secondaryButton" id="snippetEditorCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="actionButton" id="snippetEditorSave" type="button" data-i18n="ui.save_snippet">Salva hotstring</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBackdrop" id="snippetDeleteModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="snippetDeleteTitle">
+    <div class="modalHead">
+      <div>
+        <h2 id="snippetDeleteTitle" data-i18n="ui.delete_snippet">Elimina hotstring</h2>
+        <div class="sub" data-i18n="ui.static.2e653d2f00">L'operazione modifica direttamente il file base.</div>
+      </div>
+      <button class="modalClose" id="snippetDeleteClose" type="button" aria-label="Chiudi" data-i18n-aria="ui.close">×</button>
+    </div>
+
+    <div class="modalBodyText" id="snippetDeleteMessage"></div>
+    <div class="backendMessage" id="snippetDeleteError"></div>
+
+    <div class="modalActions">
+      <button class="secondaryButton" id="snippetDeleteCancel" type="button" data-i18n="ui.cancel">Annulla</button>
+      <button class="dangerButton" id="snippetDeleteConfirm" type="button" data-i18n="ui.delete_6b177">Elimina</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Step 10A: local, non-destructive UI preferences (not hardware settings). -->
+<div class="modalBackdrop" id="generalSettingsModal" aria-hidden="true">
+  <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="generalSettingsTitle">
+    <div class="modalHead"><h2 id="generalSettingsTitle" data-i18n="ui.static.e977040102">Impostazioni generali</h2><button class="modalClose" id="generalSettingsClose" type="button" aria-label="Chiudi">×</button></div>
+    <div class="modalField"><label for="generalCodeFont" data-i18n="ui.static.661ea6edc2">Font codice</label><select id="generalCodeFont"></select></div>
+    <div class="modalField"><label for="generalLanguage" data-i18n="ui.static.8bfe8ec988">Lingua dell'interfaccia</label>
+      <select id="generalLanguage"></select></div>
+    <div class="settingsCodePreview" id="generalCodeFontPreview">F13 &amp; ^!k::Send, Hello 123</div>
+    <p class="settingsHint" id="generalSettingsHint"></p>
+    <div class="modalActions"><button class="secondaryButton" id="generalSettingsReset" type="button" data-i18n="ui.static.a9de6307cf">Ripristina predefiniti</button><button class="secondaryButton" id="generalSettingsDone" type="button" data-i18n="ui.static.a3be8a9af8">Chiudi</button></div>
+  </div>
+</div>
+<script><!-- MAP_INLINE_JS --></script>
+</body></html>

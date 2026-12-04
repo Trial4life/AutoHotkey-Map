@@ -32,22 +32,17 @@ class KeymapOutputError(TransactionError):
 
 @lru_cache(maxsize=1)
 def _legacy_edit_contract():
-    original=ast.parse(LEGACY_BUILDER.read_text(encoding='utf-8-sig'))
-    template=[n.value.value for n in ast.walk(original)
-              if isinstance(n,ast.Assign)
-              and any(isinstance(t,ast.Name) and t.id=='helper_template' for t in n.targets)
-              and isinstance(n.value,ast.Constant) and isinstance(n.value.value,str)]
-    if len(template)!=1:
-        raise KeymapOutputError('Original Keymaps writer is unavailable')
+    helper = LEGACY_BUILDER.parent / 'helpers/open_ahk_source.py.in'
+    tree = ast.parse(helper.read_text(encoding='utf-8'), filename=str(helper))
     original_functions={'_keymap_encode_string','_keymap_edit_output_lines',
                         '_keymap_edit_named_output_lines','_keymap_literal_reserved_keys'}
-    nodes=[n for n in ast.parse(template[0]).body
+    nodes=[n for n in tree.body
            if isinstance(n,ast.FunctionDef) and n.name in original_functions]
     if {n.name for n in nodes}!=original_functions:
         raise KeymapOutputError('Original Keymaps writer contract changed')
     namespace={'re':re}
     exec(compile(ast.fix_missing_locations(ast.Module(body=nodes,type_ignores=[])),
-                 str(LEGACY_BUILDER),'exec'),namespace)
+                 str(helper),'exec'),namespace)
     # Override only the encoder used by the extracted, original output edits.
     namespace['_keymap_encode_string'] = encode_v1_output
     return SimpleNamespace(**{key:namespace[key] for key in original_functions})

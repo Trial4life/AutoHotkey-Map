@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from project_store import ProjectError, _id, _read_registry, _folder, _project
+from core.map_engine_stage import stage_engine
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_BUILDER = APP_ROOT / 'app' / 'map_engine' / 'build_hotkey_map.py'
@@ -106,7 +107,7 @@ def _staged_v1(pid: str, *, mode: str, v2_projection: dict | None = None):
         staged = Path(tmp) / 'project'
         parser = staged / 'Hotkey map'
         parser.mkdir(parents=True)
-        shutil.copyfile(SOURCE_BUILDER, parser / 'build_hotkey_map.py')
+        stage_engine(SOURCE_BUILDER, parser)
         shutil.copytree(DEFAULTS / 'layouts', parser / 'defaults' / 'layouts')
         shutil.copytree(LOCALES, parser / 'localization', ignore=shutil.ignore_patterns('shell'))
         shutil.copyfile(APP_ROOT / 'VERSION.ini', staged / 'VERSION.ini')

@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import winreg
+from pathlib import Path
+
+# Resolve the project and interpreter AT REGISTRATION TIME.
+SOURCE_HELPER = Path(__file__).resolve().parent / "open_ahk_source.py"
+PYTHON_EXE = sys.executable
+
+
+def set_default(path: str, value: str) -> None:
+    with winreg.CreateKeyEx(
+        winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE
+    ) as key:
+        winreg.SetValueEx(key, None, 0, winreg.REG_SZ, value)
+
+
+def set_named(path: str, name: str, value: str) -> None:
+    with winreg.CreateKeyEx(
+        winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE
+    ) as key:
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+
+def main() -> int:
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if not local_appdata:
+        raise RuntimeError("LOCALAPPDATA non disponibile.")
+
+    install_dir = Path(local_appdata) / "AHKHotkeyMapPublic"
+    install_dir.mkdir(parents=True, exist_ok=True)
+
+    installed_helper = install_dir / "open_ahk_source.py"
+    shutil.copy2(SOURCE_HELPER, installed_helper)
+    project_builder = SOURCE_HELPER.parent.parent / "build_hotkey_map.py"
+    if not project_builder.is_file():
+        raise RuntimeError("Builder non trovato accanto alla cartella output.")
+    locator = install_dir / "project_location.json"
+    tmp = locator.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"builder": str(project_builder.resolve())}), encoding="utf-8")
+    os.replace(tmp, locator)
+
+    base = r"Software\Classes\autohotkey-map"
+    set_default(base, "URL:AHK Map Source Launcher")
+    set_named(base, "URL Protocol", "")
+
+    # IMPORTANT: the protocol handler must use pythonw.exe, not python.exe.
+    # python.exe allocates a console window every time Windows invokes autohotkey-map://,
+    # which causes the black flash even if child processes use CREATE_NO_WINDOW.
+    python_path = Path(PYTHON_EXE)
+    pythonw_path = python_path.with_name("pythonw.exe")
+    handler_python = str(pythonw_path if pythonw_path.is_file() else python_path)
+
+    command = f'"{handler_python}" "{installed_helper}" "%1"'
+    set_default(base + r"\shell\open\command", command)
+
+    print("autohotkey-map:// registrato correttamente.")
+    print()
+    print("Handler stabile:")
+    print(installed_helper)
+    print()
+    print("Interprete handler:")
+    print(handler_python)
+    print()
+    print("Comando:")
+    print(command)
+    print()
+    input("Premi INVIO per chiudere...")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

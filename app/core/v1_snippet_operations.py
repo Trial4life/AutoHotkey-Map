@@ -30,20 +30,13 @@ class SnippetOperationError(TransactionError):
 
 @lru_cache(maxsize=1)
 def _legacy_snippet_contract():
-    """Compile only snippet helpers from the ORIGINAL embedded legacy handler.
+    """Compile only snippet helpers from the trusted legacy handler source.
 
-    The original builder embeds the Windows handler in helper_template. Rather
-    than copying its editing algorithm, extract exactly the required functions
-    and regexes from its parsed AST. No helper top-level code is executed.
-    A missing/changed contract blocks all writes instead of guessing.
+    No helper top-level code is executed. A missing/changed contract blocks
+    writes instead of guessing. Removing AST extraction is a later refactor.
     """
-    original = ast.parse(LEGACY_BUILDER.read_text(encoding='utf-8-sig'))
-    sources=[n.value.value for n in ast.walk(original)
-             if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='helper_template' for t in n.targets)
-             and isinstance(n.value,ast.Constant) and isinstance(n.value.value,str)]
-    if len(sources)!=1:
-        raise SnippetOperationError('Original snippet helper template is unavailable')
-    tree=ast.parse(sources[0])
+    helper = LEGACY_BUILDER.parent / 'helpers/open_ahk_source.py.in'
+    tree = ast.parse(helper.read_text(encoding='utf-8'), filename=str(helper))
     names={'_section_title_at','_parse_snippet_blocks','_build_snippet_block',
            '_section_ranges','_snippet_sort_key','_insert_snippet',
            '_sort_snippet_section','_remove_snippet_block'}
@@ -56,7 +49,7 @@ def _legacy_snippet_contract():
         raise SnippetOperationError('Legacy snippet editor contract has changed')
     namespace={'re':re,'__name__':'_ahkmap_snippets_contract'}
     exec(compile(ast.fix_missing_locations(ast.Module(body=nodes,type_ignores=[])),
-                 str(LEGACY_BUILDER),'exec'), namespace)
+                 str(helper),'exec'), namespace)
     return SimpleNamespace(**{n:namespace[n] for n in names})
 
 

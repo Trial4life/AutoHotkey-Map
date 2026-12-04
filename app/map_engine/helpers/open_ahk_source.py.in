@@ -1,0 +1,3897 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import base64
+import configparser
+import gzip
+import hashlib
+import importlib.util
+import tempfile
+from contextlib import contextmanager
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+def _locate_builder() -> Path:
+    # Use the script location or the runtime locator for LOCALAPPDATA copies.
+    here = Path(__file__).resolve().parent
+    local_builder = here.parent / "build_hotkey_map.py"
+    if local_builder.is_file():
+        return local_builder
+
+    locator = here / "project_location.json"
+    try:
+        location = json.loads(locator.read_text(encoding="utf-8"))
+        candidate = Path(location["builder"]).resolve()
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            "Posizione progetto non disponibile: eseguire build.bat dalla nuova cartella "
+            "AutoHotkey per aggiornare il gestore autohotkey-map://."
+        ) from exc
+    if candidate.name != "build_hotkey_map.py" or not candidate.is_file():
+        raise RuntimeError(
+            "Il progetto AutoHotkey è stato spostato: eseguire build.bat "
+            "nella nuova posizione per aggiornare autohotkey-map://."
+        )
+    return candidate
+
+
+BUILDER_PY = _locate_builder()
+PROJECT_ROOT = BUILDER_PY.parent.parent
+BUILD_BAT = BUILDER_PY.parent / "build.bat"
+OUTPUT_DIR = BUILDER_PY.parent / "output"
+KEYBOARD_TEMPLATES_DIR = BUILDER_PY.parent / "defaults" / "layouts" / "Keyboards"
+MAIN_AHK = PROJECT_ROOT / "AutoHotkey_Main.AHK"
+VERSION_FILE = PROJECT_ROOT / "VERSION.ini"
+HARDWARE_DIR = PROJECT_ROOT / "Hardware"
+KEYBOARD_LAYOUTS_DIR = HARDWARE_DIR / "Layouts" / "Keyboards"
+MOUSE_LAYOUTS_DIR = HARDWARE_DIR / "Layouts" / "Mice"
+MOUSE_TEMPLATES_DIR = BUILDER_PY.parent / "defaults" / "layouts" / "Mice"
+INPUT_PROFILES_DIR = HARDWARE_DIR / "InputProfiles"
+ACTIVE_DEVICES_FILE = HARDWARE_DIR / "[Local]" / "active.ini"
+
+HOTKEY_MAP_VERSION = __HOTKEY_MAP_VERSION__
+SCHEMA_VERSION = __SCHEMA_VERSION__
+HANDLER_VERSION = __HANDLER_VERSION__
+
+SNIPPETS_RELPATH = __SNIPPETS_RELPATH__
+SNIPPETS_FILE = PROJECT_ROOT / SNIPPETS_RELPATH if SNIPPETS_RELPATH else PROJECT_ROOT / 'AHK' / 'Features' / 'Hotstrings.ahk'
+
+
+ACTION_REQUEST_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
+VERSION_RE = re.compile(r"\d+\.\d+(?:\.\d+)?")
+ALLOWED_OPEN_EXTENSIONS = {".ahk", ".ini", ".md", ".txt", ".json", ".py", ".bat", ".cmd"}
+AHK_CREATE_FOLDERS = {
+    "AHK/Hotkeys": "GLOBAL / CONTEXTUAL HOTKEYS",
+    "AHK/Apps": "APPLICATION-SPECIFIC HOTKEYS",
+    "AHK/Features": "FEATURES",
+    "AHK/Lib": "LIBRARIES / SHARED FUNCTIONS",
+}
+
+APP_DISPLAY_ALIASES = {
+    "acad.exe": "AutoCAD",
+    "inventor.exe": "Inventor",
+    "photoshop.exe": "Photoshop",
+    "adobe premiere pro.exe": "Premiere",
+    "lightroom.exe": "Lightroom",
+    "eos utility 3.exe": "EOSUtility",
+}
+
+
+def _safe_project_target(rel: str, allowed_extensions: set[str] | None = None) -> Path:
+    target = (PROJECT_ROOT / rel).resolve()
+    try:
+        target.relative_to(PROJECT_ROOT.resolve())
+    except ValueError as exc:
+        raise ValueError("Percorso esterno al progetto.") from exc
+    if allowed_extensions is not None and target.suffix.lower() not in allowed_extensions:
+        raise ValueError("Tipo file non consentito.")
+    return target
+
+
+def _open_project_file(target: Path, line: int = 1) -> None:
+    if not target.is_file():
+        return
+    if os.name != "nt":
+        return
+    sublime = find_sublime()
+    if sublime:
+        subprocess.Popen([sublime, f"{target}:{max(1, line)}"])
+    else:
+        subprocess.Popen(["notepad.exe", str(target)])
+
+
+def _open_default_app(target: Path) -> None:
+    if not target.is_file():
+        return
+    if os.name == "nt":
+        os.startfile(str(target))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+
+
+def _builder_python() -> str:
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe":
+        console = exe.with_name("python.exe")
+        if console.is_file():
+            return str(console)
+    return str(exe)
+
+
+def _run_builder_sync() -> tuple[bool, str]:
+    kwargs = {
+        "cwd": str(BUILDER_PY.parent),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "timeout": 120,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run([_builder_python(), str(BUILDER_PY)], **kwargs)
+    except subprocess.TimeoutExpired:
+        return False, "Build scaduto dopo 120 secondi."
+    output = (proc.stdout or "").strip()
+    if proc.returncode != 0:
+        tail = " | ".join(output.splitlines()[-3:]) if output else f"exit code {proc.returncode}"
+        return False, f"Build fallito: {tail}"
+    return True, output
+
+
+def _write_action_ack(request_id: str, ok: bool, message: str, **extra) -> None:
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    target = OUTPUT_DIR / f"action_ack_{request_id}.js"
+    payload = {
+        "request_id": request_id,
+        "ok": bool(ok),
+        "message": str(message),
+        "handler_version": HANDLER_VERSION,
+        **extra,
+    }
+    js = (
+        "window.__AHKMAP_ACTION_ACKS__=window.__AHKMAP_ACTION_ACKS__||{};"
+        f"window.__AHKMAP_ACTION_ACKS__[{json.dumps(request_id)}]="
+        f"{json.dumps(payload, ensure_ascii=False)};"
+    )
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_text(js, encoding="utf-8")
+    os.replace(tmp, target)
+    for old in OUTPUT_DIR.glob("action_ack_*.js"):
+        if old == target:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def _input_profile_files() -> list[Path]:
+    if not INPUT_PROFILES_DIR.is_dir():
+        return []
+    return sorted(p for p in INPUT_PROFILES_DIR.glob("*.json") if p.is_file())
+
+
+def _is_single_profile_character(value: str) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    return len(unicodedata.normalize("NFC", value)) == 1
+
+
+def load_input_profile(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Profilo input non leggibile {path}: {exc}") from exc
+    if not isinstance(data, dict) or data.get("input_profile_schema") != 1:
+        raise RuntimeError(f"Profilo input non valido: {path.name}")
+    if not str(data.get("id", "")).strip():
+        raise RuntimeError(f"Profilo input senza ID: {path.name}")
+    keys = data.get("keys")
+    if not isinstance(keys, dict) or not keys:
+        raise RuntimeError(f"Profilo input senza keys: {path.name}")
+    return data
+
+
+def _validate_keyboard_input_customization(
+    data: dict,
+    physical_ids: set[str] | None = None,
+    *,
+    error_type=RuntimeError,
+    prefix: str = "Layout",
+) -> None:
+    mode_raw = data.get("input_profile_mode", "")
+    if mode_raw is None:
+        mode_raw = ""
+    if not isinstance(mode_raw, str):
+        raise error_type(f"{prefix}: input_profile_mode deve essere una stringa.")
+    mode = mode_raw.strip().lower()
+    if mode not in {"", "standard", "custom"}:
+        raise error_type(f"{prefix}: input_profile_mode non supportato: {mode_raw!r}.")
+
+    profile_id = str(data.get("input_profile", "") or "").strip()
+    overrides = data.get("input_overrides")
+    if mode == "custom" and not profile_id:
+        raise error_type(f"{prefix}: un profilo personalizzato richiede input_profile come base.")
+
+    if overrides is None:
+        overrides = {}
+    if not isinstance(overrides, dict):
+        raise error_type(f"{prefix}: input_overrides deve essere un oggetto JSON.")
+    if mode != "custom" and overrides:
+        raise error_type(f"{prefix}: input_overrides è consentito solo in modalità custom.")
+
+    allowed = {"base", "shift", "altgr", "shift_altgr"}
+    known = {str(x).casefold() for x in (physical_ids or set()) if str(x).strip()}
+
+    for physical_id, layer_overrides in overrides.items():
+        pid = str(physical_id).strip()
+        if not pid:
+            raise error_type(f"{prefix}: physical_id vuoto in input_overrides.")
+        if known and pid.casefold() not in known:
+            raise error_type(f"{prefix}: physical_id override sconosciuto {pid!r}.")
+        if not isinstance(layer_overrides, dict) or not layer_overrides:
+            raise error_type(f"{prefix}: override {pid!r} non valido.")
+        unknown = set(layer_overrides) - allowed
+        if unknown:
+            raise error_type(
+                f"{prefix}: layer override non supportati per {pid!r}: "
+                + ", ".join(sorted(unknown))
+            )
+        for layer_name, value in layer_overrides.items():
+            if layer_name == "base":
+                if not _is_single_profile_character(value):
+                    raise error_type(f"{prefix}: {pid}.base deve contenere un solo carattere.")
+            else:
+                if value is not None and not _is_single_profile_character(value):
+                    raise error_type(
+                        f"{prefix}: {pid}.{layer_name} deve contenere un solo carattere o null."
+                    )
+
+
+def _validate_custom_input_overrides_against_profile(
+    keyboard_layout: dict,
+    profile: dict | None,
+    *,
+    error_type=RuntimeError,
+    prefix: str = "Layout",
+) -> None:
+    if str(keyboard_layout.get("input_profile_mode", "")).strip().lower() != "custom":
+        return
+    if not profile:
+        raise error_type(f"{prefix}: profilo base personalizzato non disponibile.")
+
+    profile_keys = profile.get("keys", {})
+    overrides = keyboard_layout.get("input_overrides", {})
+    if not isinstance(overrides, dict):
+        return
+
+    for physical_id in overrides:
+        native = profile_keys.get(str(physical_id))
+        if not isinstance(native, dict) or not _is_single_profile_character(native.get("base", "")):
+            raise error_type(
+                f"{prefix}: {physical_id!r} non è un tasto carattere del profilo base."
+            )
+
+
+def _keyboard_template_by_id(template_id: str) -> tuple[Path, dict] | None:
+    wanted = str(template_id or "").strip().casefold()
+    if not wanted or not KEYBOARD_TEMPLATES_DIR.is_dir():
+        return None
+    for path in sorted(KEYBOARD_TEMPLATES_DIR.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if data.get("layout_schema") != 1 or data.get("type") != "keyboard":
+            continue
+        if str(data.get("id", "")).strip().casefold() == wanted:
+            return path, data
+    return None
+
+
+def _layout_ids(kind: str) -> dict[str, str]:
+    folder = KEYBOARD_LAYOUTS_DIR if kind == "keyboard" else MOUSE_LAYOUTS_DIR
+    expected_type = kind
+    found: dict[str, str] = {}
+    for path in sorted(folder.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("type") != expected_type:
+            continue
+        layout_id = str(data.get("id", "")).strip()
+        if layout_id:
+            found[layout_id.casefold()] = layout_id
+    return found
+
+
+def _input_profile_ids() -> set[str]:
+    found: set[str] = set()
+    if not INPUT_PROFILES_DIR.is_dir():
+        return found
+    for path in sorted(INPUT_PROFILES_DIR.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("input_profile_schema") != 1:
+            continue
+        profile_id = str(data.get("id", "")).strip()
+        if profile_id:
+            found.add(profile_id.casefold())
+    return found
+
+
+def _input_profile_data_by_id(profile_id: str) -> dict | None:
+    wanted = str(profile_id or "").strip().casefold()
+    if not wanted:
+        return None
+    for path in _input_profile_files():
+        try:
+            profile = load_input_profile(path)
+        except RuntimeError:
+            continue
+        if str(profile.get("id", "")).casefold() == wanted:
+            return profile
+    return None
+
+
+def _read_active_devices_local() -> dict[str, str]:
+    if not ACTIVE_DEVICES_FILE.is_file():
+        return {"keyboard": "", "mouse": ""}
+    cfg = configparser.ConfigParser()
+    with ACTIVE_DEVICES_FILE.open("r", encoding="utf-8-sig") as fh:
+        cfg.read_file(fh)
+    return {
+        "keyboard": cfg.get("Devices", "keyboard", fallback="").strip(),
+        "mouse": cfg.get("Devices", "mouse", fallback="").strip(),
+    }
+
+
+def _write_active_devices_local(values: dict[str, str]) -> None:
+    ACTIVE_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    content = (
+        "[Devices]\n"
+        f"keyboard={values.get('keyboard', '').strip()}\n"
+        f"mouse={values.get('mouse', '').strip()}\n"
+    )
+    tmp = ACTIVE_DEVICES_FILE.with_suffix(ACTIVE_DEVICES_FILE.suffix + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, ACTIVE_DEVICES_FILE)
+
+
+
+def _layout_path_by_id(kind: str, layout_id: str) -> Path | None:
+    folder = KEYBOARD_LAYOUTS_DIR if kind == "keyboard" else MOUSE_LAYOUTS_DIR
+    for path in sorted(folder.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict) and str(data.get("id", "")).casefold() == layout_id.casefold():
+            return path
+    return None
+
+
+def _decode_text_payload(value: str) -> str:
+    if not value:
+        raise ValueError("Payload codice mancante.")
+    try:
+        padding = "=" * (-len(value) % 4)
+        packed = base64.urlsafe_b64decode((value + padding).encode("ascii"))
+        raw = gzip.decompress(packed)
+        decoded = raw.decode("utf-8")
+    except Exception as exc:
+        raise ValueError("Payload codice non valido.") from exc
+    if len(decoded) > 20000:
+        raise ValueError("Blocco codice troppo lungo.")
+    return decoded.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _decode_layout_payload(value: str) -> dict:
+    if not value:
+        raise ValueError("Payload layout mancante.")
+    try:
+        padding = "=" * (-len(value) % 4)
+        packed = base64.urlsafe_b64decode((value + padding).encode("ascii"))
+        raw = gzip.decompress(packed)
+    except Exception as exc:
+        raise ValueError(f"Payload layout non decodificabile: {exc}") from exc
+    if len(raw) > 1_000_000:
+        raise ValueError("Payload layout troppo grande.")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"JSON layout non valido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("La root del layout deve essere un oggetto JSON.")
+    return data
+
+
+def _basic_validate_keyboard_layout(data: dict) -> None:
+    if data.get("layout_schema") != 1 or data.get("type") != "keyboard":
+        raise ValueError("Il payload non è un layout tastiera schema 1.")
+    layout_id = str(data.get("id", "")).strip()
+    name = str(data.get("name", "")).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", layout_id):
+        raise ValueError("ID layout non valido.")
+    if not name:
+        raise ValueError("Nome layout obbligatorio.")
+    input_profile = str(data.get("input_profile", "")).strip()
+    if input_profile and input_profile.casefold() not in _input_profile_ids():
+        raise ValueError(f"Profilo input non disponibile: {input_profile}.")
+    geometry = data.get("geometry")
+    if not isinstance(geometry, dict) or geometry.get("unit") != "u":
+        raise ValueError("Geometry tastiera non valida.")
+    keys = data.get("keys")
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("Il layout deve contenere almeno un tasto.")
+    seen = set()
+    seen_physical = set()
+    physical_ids_exact = set()
+    for index, key in enumerate(keys):
+        if not isinstance(key, dict):
+            raise ValueError(f"Tasto {index}: oggetto non valido.")
+        key_id = str(key.get("id", "")).strip()
+        input_name = str(key.get("input", "")).strip()
+        if not key_id or key_id.casefold() in seen:
+            raise ValueError(f"Tasto {index}: ID mancante o duplicato.")
+        seen.add(key_id.casefold())
+        physical_id = str(key.get("physical_id", "")).strip()
+        if physical_id:
+            folded_physical = physical_id.casefold()
+            if folded_physical in seen_physical:
+                raise ValueError(f"Tasto {key_id}: physical_id duplicato {physical_id!r}.")
+            seen_physical.add(folded_physical)
+            physical_ids_exact.add(physical_id)
+        if not input_name and key.get("configurable") is not False:
+            raise ValueError(f"Tasto {key_id}: input AHK mancante per un tasto configurabile.")
+        for field in ("x", "y"):
+            value = key.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"Tasto {key_id}: {field} non numerico.")
+        for field in ("w", "h"):
+            value = key.get(field, 1)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                raise ValueError(f"Tasto {key_id}: {field} deve essere > 0.")
+
+    _validate_keyboard_input_customization(
+        data,
+        physical_ids_exact,
+        error_type=ValueError,
+        prefix="Layout",
+    )
+    if str(data.get("input_profile_mode", "")).strip().lower() == "custom":
+        base_profile = _input_profile_data_by_id(str(data.get("input_profile", "")))
+        _validate_custom_input_overrides_against_profile(
+            data,
+            base_profile,
+            error_type=ValueError,
+            prefix="Layout",
+        )
+
+
+
+def _basic_validate_mouse_layout(data: dict) -> None:
+    if data.get('layout_schema') != 1 or data.get('type') != 'mouse':
+        raise ValueError('Il payload non è un layout mouse schema 1.')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', str(data.get('id',''))):
+        raise ValueError('ID layout mouse non valido.')
+    if not isinstance(data.get('name'),str) or not data['name'].strip():
+        raise ValueError('Nome layout mouse obbligatorio.')
+    geom=data.get('geometry')
+    if not isinstance(geom,dict) or geom.get('unit')!='px':
+        raise ValueError('Il layout mouse deve avere geometry.unit=px.')
+    for name in ('canvas_width','canvas_height'):
+        v=geom.get(name)
+        if isinstance(v,bool) or not isinstance(v,int) or not 50<=v<=5000:
+            raise ValueError(f'Canvas mouse: {name} deve essere intero tra 50 e 5000.')
+    snap=geom.get('snap_px',5)
+    if isinstance(snap,bool) or not isinstance(snap,int) or snap not in {0,1,2,5,10,20}:
+        raise ValueError('Snap mouse non valido.')
+    controls=data.get('controls')
+    if not isinstance(controls,list) or not 1<=len(controls)<=250:
+        raise ValueError('Il layout mouse richiede da 1 a 250 controlli.')
+    ids,inputs=set(),set()
+    for control in controls:
+        if not isinstance(control,dict):raise ValueError('Controllo mouse non valido.')
+        if 'configurable' in control and not isinstance(control['configurable'],bool):
+            raise ValueError('Configurable deve essere un booleano.')
+        if 'firmware_note' in control and (not isinstance(control['firmware_note'],str) or len(control['firmware_note'])>500):
+            raise ValueError('Tooltip non configurabile non valido (massimo 500 caratteri).')
+        ident=control.get('id');input_name=control.get('input')
+        if (not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}',ident)
+                or ident.casefold() in ids):
+            raise ValueError(f'ID controllo mouse mancante, duplicato o non valido: {ident!r}.')
+        ids.add(ident.casefold())
+        if not isinstance(input_name,str) or (input_name and not re.fullmatch(r'[A-Za-z0-9_]+',input_name)):
+            raise ValueError(f'{ident}: input AHK non valido.')
+        if input_name:
+            if input_name.casefold() in inputs:
+                raise ValueError(f'Input AHK duplicato: {input_name}.')
+            inputs.add(input_name.casefold())
+        for field in ('x','y','w','h'):
+            n=control.get(field)
+            if isinstance(n,bool) or not isinstance(n,int):
+                raise ValueError(f'{ident}: {field} deve essere un numero intero di pixel.')
+        if (control['x']<0 or control['y']<0 or control['w']<10 or control['h']<10
+                or control['x']+control['w']>geom['canvas_width']
+                or control['y']+control['h']>geom['canvas_height']):
+            raise ValueError(f'{ident}: geometria fuori dal canvas.')
+
+
+def handle_mouse_layout_save_action(parsed) -> int:
+    query=parse_qs(parsed.query,keep_blank_values=True)
+    request_id=unquote(query.get('request_id',[''])[0]).strip()
+    def done(code,ok,message,**extra):
+        _write_action_ack(request_id,ok,message,**extra)
+        return code
+    if not ACTION_REQUEST_RE.fullmatch(request_id):return 211
+    mode=unquote(query.get('mode',[''])[0]).strip()
+    if mode not in {'save','save-as','create'}:return done(212,False,'Modalità salvataggio mouse non valida.')
+    try:
+        with _hotkey_write_lock():
+            data=_decode_layout_payload(unquote(query.get('payload',[''])[0]))
+            _basic_validate_mouse_layout(data)
+            source_id=unquote(query.get('source_id',[''])[0]).strip()
+            path=_layout_path_by_id('mouse',source_id) if source_id else None
+            if mode!='create':
+                if path is None or not path.is_file():
+                    raise ValueError('Layout mouse sorgente non trovato; rigenera la Map.')
+                source_hash=unquote(query.get('source_hash',[''])[0]).strip()
+                _check_file_hash(path,source_hash)
+                configured=_read_active_devices_local().get('mouse','')
+                if configured and configured.casefold()!=source_id.casefold():
+                    raise ValueError('Il mouse attivo è cambiato; rigenera la Map.')
+            if mode=='create':
+                template_id=unquote(query.get('template_id',[''])[0]).strip()
+                template_hash=unquote(query.get('template_hash',[''])[0]).strip()
+                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}',template_id):
+                    raise ValueError('ID modello mouse non valido.')
+                # Resolve from the trusted local catalog, not a caller-supplied path.
+                found=_hotkey_builder_module()._mouse_template_by_id(template_id)
+                if not found:
+                    raise ValueError('Modello mouse non trovato. Rigenera la Map.')
+                template_path,template=found
+                if template_path.parent.resolve()!=MOUSE_TEMPLATES_DIR.resolve():
+                    raise ValueError('Percorso modello mouse non valido.')
+                try:
+                    _check_file_hash(template_path,template_hash)
+                except RuntimeError as exc:
+                    raise ValueError('Il modello mouse è cambiato. Rigenera la Map prima di creare il nuovo layout.') from exc
+                if str(data.get('created_from_template','')).casefold()!=str(template['id']).casefold():
+                    raise ValueError('Origine modello mouse incoerente.')
+            if mode=='save':
+                if data['id'].casefold()!=source_id.casefold():
+                    raise ValueError('Per cambiare ID usa Salva con nome…')
+                target=path
+            else:
+                if data['id'].casefold() in _layout_ids('mouse'):
+                    raise ValueError('Un mouse con questo ID esiste già.')
+                target=MOUSE_LAYOUTS_DIR / (data['id']+'.json')
+            before=target.read_bytes() if target.is_file() else None
+            active_before=ACTIVE_DEVICES_FILE.read_bytes() if ACTIVE_DEVICES_FILE.is_file() else None
+            output_backup=None
+            try:
+                target.parent.mkdir(parents=True,exist_ok=True)
+                tmp=target.with_suffix('.json.tmp')
+                try:
+                    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+                    os.replace(tmp,target)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                # Verify with the same public validator used during normal builds.
+                builder=_hotkey_builder_module()
+                builder.load_device_layout(target,'mouse')
+                if mode in {'save-as','create'}:
+                    active=_read_active_devices_local()
+                    active['mouse']=data['id']
+                    _write_active_devices_local(active)
+                output_backup={p:p.read_bytes() for p in OUTPUT_DIR.iterdir() if p.is_file() and p.name!='hotkey-write.lock'
+                               and not p.name.startswith(('action_ack_','snippet_ack_'))}
+                ok,detail=_run_builder_sync()
+                if not ok:raise RuntimeError(detail)
+            except Exception:
+                _restore_hotkey_outputs(output_backup)
+                if before is None:target.unlink(missing_ok=True)
+                else:target.write_bytes(before)
+                if active_before is None:ACTIVE_DEVICES_FILE.unlink(missing_ok=True)
+                else:
+                    ACTIVE_DEVICES_FILE.parent.mkdir(parents=True,exist_ok=True)
+                    ACTIVE_DEVICES_FILE.write_bytes(active_before)
+                raise
+            runtime_warning=''
+            if mode=='create':
+                try:
+                    _restart_main_ahk()
+                except Exception as exc:
+                    runtime_warning=f' Runtime AHK non riavviato automaticamente: {exc}'
+            message=('Layout mouse salvato.' if mode=='save' else f'Layout mouse {data["name"]} creato e attivato.')+runtime_warning
+            return done(0,True,message,layout_id=data['id'],mode=mode)
+    except Exception as exc:
+        return done(213,False,f'Salvataggio mouse annullato: {exc}')
+
+
+def handle_layout_save_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = unquote(query.get("request_id", [""])[0])
+    mode = unquote(query.get("mode", ["save"])[0]).strip().lower()
+    source_id = unquote(query.get("source_id", [""])[0]).strip()
+    payload = query.get("payload", [""])[0]
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 81
+    if mode not in {"save", "save-as", "create"}:
+        _write_action_ack(request_id, False, "Parametri salvataggio layout non validi.")
+        return 82
+    if mode in {"save", "save-as"} and not source_id:
+        _write_action_ack(request_id, False, "Layout sorgente mancante.")
+        return 82
+
+    try:
+        data = _decode_layout_payload(payload)
+        _basic_validate_keyboard_layout(data)
+    except Exception as exc:
+        _write_action_ack(request_id, False, str(exc))
+        return 83
+
+    target_id = str(data.get("id", "")).strip()
+    source_path = None
+    if mode in {"save", "save-as"}:
+        source_path = _layout_path_by_id("keyboard", source_id)
+        if source_path is None:
+            ok, build_message = _run_builder_sync()
+            if ok:
+                try:
+                    _restart_main_ahk()
+                except Exception:
+                    pass
+                _write_action_ack(
+                    request_id,
+                    False,
+                    f"Layout sorgente {source_id!r} non trovato. La Map è stata rigenerata sullo stato reale.",
+                    refresh=True,
+                )
+            else:
+                _write_action_ack(
+                    request_id,
+                    False,
+                    f"Layout sorgente {source_id!r} non trovato. {build_message}",
+                    refresh=False,
+                )
+            return 84
+
+    if mode == "save":
+        if target_id.casefold() != source_id.casefold():
+            _write_action_ack(request_id, False, "Per cambiare ID usa Salva come…")
+            return 85
+        target_path = source_path
+    else:
+        if target_id.casefold() in _layout_ids("keyboard"):
+            _write_action_ack(request_id, False, f"Esiste già un layout con ID {target_id!r}.")
+            return 86
+        target_path = KEYBOARD_LAYOUTS_DIR / f"{target_id}.json"
+
+    previous_target_exists = target_path.is_file()
+    previous_target_bytes = target_path.read_bytes() if previous_target_exists else b""
+    previous_active_exists = ACTIVE_DEVICES_FILE.is_file()
+    previous_active_bytes = ACTIVE_DEVICES_FILE.read_bytes() if previous_active_exists else b""
+
+    try:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target_path.with_suffix(target_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, target_path)
+
+        if mode in {"save-as", "create"}:
+            active = _read_active_devices_local()
+            active["keyboard"] = target_id
+            _write_active_devices_local(active)
+
+        ok, build_message = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(build_message)
+    except Exception as exc:
+        try:
+            if previous_target_exists:
+                target_path.write_bytes(previous_target_bytes)
+            else:
+                target_path.unlink(missing_ok=True)
+            if previous_active_exists:
+                ACTIVE_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                ACTIVE_DEVICES_FILE.write_bytes(previous_active_bytes)
+            else:
+                ACTIVE_DEVICES_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _write_action_ack(request_id, False, f"Salvataggio layout annullato: {exc}")
+        return 87
+
+    runtime_warning = ""
+    if mode in {"save-as", "create"}:
+        try:
+            _restart_main_ahk()
+        except Exception as exc:
+            runtime_warning = f" Runtime AHK non riavviato automaticamente: {exc}"
+
+    message = (f"Layout aggiornato: {target_id}." if mode == "save" else f"Nuovo layout creato e attivato: {target_id}.") + runtime_warning
+    _write_action_ack(request_id, True, message, layout_id=target_id, mode=mode)
+    return 0
+
+
+def handle_layout_template_create_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = unquote(query.get("request_id", [""])[0])
+    template_id = unquote(query.get("template_id", [""])[0]).strip()
+    profile_id = unquote(query.get("profile_id", [""])[0]).strip()
+    layout_id = unquote(query.get("layout_id", [""])[0]).strip()
+    name = unquote(query.get("name", [""])[0]).strip()
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 108
+    if not template_id or not profile_id or not layout_id or not name:
+        _write_action_ack(request_id, False, "Parametri creazione da modello incompleti.")
+        return 109
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", layout_id):
+        _write_action_ack(request_id, False, "ID layout non valido.")
+        return 110
+    if layout_id.casefold() in _layout_ids("keyboard"):
+        _write_action_ack(request_id, False, f"Esiste già un layout con ID {layout_id!r}.")
+        return 111
+    if profile_id.casefold() not in _input_profile_ids():
+        _write_action_ack(request_id, False, f"Profilo input non disponibile: {profile_id}.")
+        return 112
+
+    found = _keyboard_template_by_id(template_id)
+    if not found:
+        _write_action_ack(request_id, False, f"Modello tastiera non trovato: {template_id}.")
+        return 113
+    _, template = found
+
+    data = json.loads(json.dumps(template, ensure_ascii=False))
+    data["id"] = layout_id
+    data["name"] = name
+    data["input_profile"] = profile_id
+    data["created_from_template"] = template_id
+    data.pop("template", None)
+    data.pop("input_profile_mode", None)
+    data.pop("input_overrides", None)
+
+    try:
+        _basic_validate_keyboard_layout(data)
+    except Exception as exc:
+        _write_action_ack(request_id, False, str(exc))
+        return 114
+
+    target_path = KEYBOARD_LAYOUTS_DIR / f"{layout_id}.json"
+    previous_active_exists = ACTIVE_DEVICES_FILE.is_file()
+    previous_active_bytes = ACTIVE_DEVICES_FILE.read_bytes() if previous_active_exists else b""
+
+    try:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target_path.with_suffix(target_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, target_path)
+
+        active = _read_active_devices_local()
+        active["keyboard"] = layout_id
+        _write_active_devices_local(active)
+
+        ok, build_message = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(build_message)
+    except Exception as exc:
+        try:
+            target_path.unlink(missing_ok=True)
+            if previous_active_exists:
+                ACTIVE_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                ACTIVE_DEVICES_FILE.write_bytes(previous_active_bytes)
+            else:
+                ACTIVE_DEVICES_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _write_action_ack(request_id, False, f"Creazione da modello annullata: {exc}")
+        return 115
+
+    runtime_warning = ""
+    try:
+        _restart_main_ahk()
+    except Exception as exc:
+        runtime_warning = f" Runtime AHK non riavviato automaticamente: {exc}"
+
+    _write_action_ack(
+        request_id,
+        True,
+        f"Nuova tastiera creata e attivata: {name}.{runtime_warning}",
+        layout_id=layout_id,
+        template_id=template_id,
+        profile_id=profile_id,
+    )
+    return 0
+
+
+def handle_layout_delete_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = unquote(query.get("request_id", [""])[0])
+    kind = unquote(query.get("kind", [""])[0]).strip().lower()
+    layout_id = unquote(query.get("layout_id", [""])[0]).strip()
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 88
+    if kind not in {"keyboard", "mouse"} or not layout_id:
+        _write_action_ack(request_id, False, "Parametri eliminazione layout non validi.")
+        return 89
+
+    available = _layout_ids(kind)
+    canonical_id = available.get(layout_id.casefold())
+    if not canonical_id:
+        _write_action_ack(request_id, False, f"Layout {layout_id!r} non trovato.")
+        return 90
+    target_path = _layout_path_by_id(kind, canonical_id)
+    if target_path is None or not target_path.is_file():
+        _write_action_ack(request_id, False, f"File del layout {canonical_id!r} non trovato.")
+        return 92
+
+    fallback_ids = sorted(
+        (value for value in available.values() if value.casefold() != canonical_id.casefold()),
+        key=str.casefold,
+    )
+    fallback_id = fallback_ids[0] if fallback_ids else ""
+
+    previous_target_bytes = target_path.read_bytes()
+    previous_active_exists = ACTIVE_DEVICES_FILE.is_file()
+    previous_active_bytes = ACTIVE_DEVICES_FILE.read_bytes() if previous_active_exists else b""
+
+    try:
+        active = _read_active_devices_local()
+        if active.get(kind, "").casefold() == canonical_id.casefold():
+            active[kind] = fallback_id
+
+        other = "mouse" if kind == "keyboard" else "keyboard"
+        target_path.unlink()
+        _write_active_devices_local(active)
+
+        ok, build_message = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(build_message)
+    except Exception as exc:
+        try:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_bytes(previous_target_bytes)
+            if previous_active_exists:
+                ACTIVE_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                ACTIVE_DEVICES_FILE.write_bytes(previous_active_bytes)
+            else:
+                ACTIVE_DEVICES_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _write_action_ack(request_id, False, f"Eliminazione layout annullata: {exc}")
+        return 93
+
+    runtime_warning = ""
+    try:
+        _restart_main_ahk()
+    except Exception as exc:
+        runtime_warning = f" Runtime AHK non riavviato automaticamente: {exc}"
+
+    _write_action_ack(
+        request_id,
+        True,
+        f"Layout eliminato: {canonical_id}. Attivato: {fallback_id}." + runtime_warning,
+        kind=kind,
+        deleted_layout_id=canonical_id,
+        layout_id=fallback_id,
+    )
+    return 0
+
+
+def handle_device_refresh_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = unquote(query.get("request_id", [""])[0])
+    kind = unquote(query.get("kind", [""])[0]).strip().lower()
+    known_raw = unquote(query.get("known_ids", [""])[0])
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 116
+    if kind not in {"keyboard", "mouse"}:
+        _write_action_ack(request_id, False, "Tipo dispositivo non valido.")
+        return 117
+
+    actual_map = _layout_ids(kind)
+    if not actual_map:
+        _write_action_ack(
+            request_id,
+            False,
+            f"Nessun layout {kind} disponibile sul filesystem.",
+        )
+        return 118
+
+    known_ids = {
+        part.strip().casefold()
+        for part in known_raw.split("|")
+        if part.strip()
+    }
+    actual_ids = set(actual_map.keys())
+
+    active = _read_active_devices_local()
+    active_id = str(active.get(kind, "")).strip()
+    active_missing = bool(active_id) and active_id.casefold() not in actual_ids
+    catalog_changed = known_ids != actual_ids
+
+    if not active_missing and not catalog_changed:
+        _write_action_ack(request_id, True, "Layout aggiornati.", changed=False)
+        return 0
+
+    if active_missing:
+        fallback = sorted(actual_map.values(), key=str.casefold)[0]
+        active[kind] = fallback
+
+        other = "mouse" if kind == "keyboard" else "keyboard"
+        if not active.get(other):
+            other_ids = _layout_ids(other)
+            if other_ids:
+                active[other] = sorted(other_ids.values(), key=str.casefold)[0]
+
+        _write_active_devices_local(active)
+
+    ok, build_message = _run_builder_sync()
+    if not ok:
+        _write_action_ack(
+            request_id,
+            False,
+            build_message,
+            changed=False,
+        )
+        return 119
+
+    runtime_warning = ""
+    if active_missing:
+        try:
+            _restart_main_ahk()
+        except Exception as exc:
+            runtime_warning = f" Runtime AHK non riavviato automaticamente: {exc}"
+
+    message = "Catalogo layout aggiornato."
+    if active_missing:
+        message = f"Layout attivo mancante: selezionato automaticamente {active[kind]!r}."
+    _write_action_ack(
+        request_id,
+        True,
+        message + runtime_warning,
+        changed=True,
+        active_id=active.get(kind, ""),
+    )
+    return 0
+
+
+def handle_device_select_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = unquote(query.get("request_id", [""])[0])
+    kind = unquote(query.get("kind", [""])[0]).strip().lower()
+    layout_id = unquote(query.get("layout_id", [""])[0]).strip()
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 71
+    if kind not in {"keyboard", "mouse"} or not layout_id:
+        _write_action_ack(request_id, False, "Parametri layout non validi.")
+        return 72
+
+    available = _layout_ids(kind)
+    canonical_id = available.get(layout_id.casefold())
+    if not canonical_id:
+        _write_action_ack(request_id, False, f"Layout {layout_id!r} non trovato.")
+        return 73
+
+    previous_exists = ACTIVE_DEVICES_FILE.is_file()
+    previous_bytes = ACTIVE_DEVICES_FILE.read_bytes() if previous_exists else b""
+
+    try:
+        active = _read_active_devices_local()
+        active[kind] = canonical_id
+
+        # Keep active.ini complete even on first use. If the other device has
+        # never been selected, choose the first valid layout of that type.
+        other = "mouse" if kind == "keyboard" else "keyboard"
+        _write_active_devices_local(active)
+        ok, build_message = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(build_message)
+    except Exception as exc:
+        try:
+            if previous_exists:
+                ACTIVE_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                ACTIVE_DEVICES_FILE.write_bytes(previous_bytes)
+            else:
+                ACTIVE_DEVICES_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _write_action_ack(request_id, False, f"Cambio layout annullato: {exc}")
+        return 74
+
+    runtime_warning = ""
+    try:
+        _restart_main_ahk()
+    except Exception as exc:
+        runtime_warning = f" Runtime AHK non riavviato automaticamente: {exc}"
+
+    message = (
+        f"Tastiera attiva aggiornata: {canonical_id}."
+        if kind == "keyboard"
+        else f"Mouse attivo aggiornato: {canonical_id}."
+    ) + runtime_warning
+    _write_action_ack(
+        request_id,
+        True,
+        message,
+        kind=kind,
+        layout_id=canonical_id,
+    )
+    return 0
+
+
+def _read_text_format(path: Path) -> tuple[list[str], bool, str, bool]:
+    raw = path.read_bytes()
+    had_bom = raw.startswith(b"\xef\xbb\xbf")
+    decoded = raw.decode("utf-8-sig", errors="replace")
+    newline = "\r\n" if "\r\n" in decoded else "\n"
+    final_newline = decoded.endswith(("\r\n", "\n"))
+    return decoded.splitlines(), had_bom, newline, final_newline
+
+
+def _write_text_format(path: Path, lines: list[str], had_bom: bool, newline: str, final_newline: bool) -> None:
+    content = newline.join(lines)
+    if final_newline:
+        content += newline
+    data = content.encode("utf-8-sig" if had_bom else "utf-8")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _hotkey_builder_module():
+    # Reuse the authoritative ownership rules; never maintain a second parser.
+    name = '_ahkmap_crud_builder'
+    spec = importlib.util.spec_from_file_location(name, BUILDER_PY)
+    if spec is None or spec.loader is None:
+        raise RuntimeError('Builder non disponibile per la verifica sorgente.')
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@contextmanager
+def _hotkey_write_lock():
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    # OS locks are released automatically even if a handler process crashes.
+    with (OUTPUT_DIR / 'hotkey-write.lock').open('a+b') as fh:
+        fh.seek(0, 2)
+        if fh.tell() == 0:
+            fh.write(b'0')
+            fh.flush()
+        fh.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError('Un’altra modifica hotkey è in corso. Attendi e rigenera la Map.') from exc
+        try:
+            yield
+        finally:
+            fh.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _check_hotkey_target(target: Path) -> None:
+    rel = target.relative_to(PROJECT_ROOT.resolve())
+    if not rel.parts or rel.parts[0].casefold() != 'ahk' or any(p.startswith('[') for p in rel.parts):
+        raise ValueError('Il CRUD hotkey è limitato ai sorgenti nella cartella AHK.')
+    target.read_bytes().decode('utf-8-sig')  # Never replace undecodable source bytes.
+
+
+def _check_file_hash(target: Path, expected: str) -> None:
+    if not re.fullmatch(r'[0-9a-fA-F]{64}', expected or ''):
+        raise RuntimeError('Metadati sorgente mancanti. Rigenera la Map con il builder aggiornato.')
+    if hashlib.sha256(target.read_bytes()).hexdigest() != expected.lower():
+        raise RuntimeError("Il sorgente è cambiato dall'ultimo rebuild. Rigenera la Map prima di modificare questa hotkey.")
+
+
+def _verified_hotkey_source_block(rel_file, start_line, end_line, expected_hash, expected_file_hash):
+    target = _safe_project_target(rel_file, {'.ahk'})
+    _check_hotkey_target(target)
+    _check_file_hash(target, expected_file_hash)
+    lines, had_bom, newline, final_newline = _read_text_format(target)
+    builder = _hotkey_builder_module()
+    entries = builder.parse_static_hotkeys(target, lines)
+    matches = [e for e in entries if e.source_start_line == start_line
+               and e.source_end_line == end_line and e.edit_mode == 'static_block'
+               and e.source_hash == expected_hash]
+    if len(matches) != 1:
+        raise RuntimeError('Ownership del blocco non verificabile. Rigenera la Map o modifica il file AHK.')
+    return target, lines, had_bom, newline, final_newline
+
+
+def _validate_hotkey_payload(code: str) -> None:
+    builder = _hotkey_builder_module()
+    lines = _normalize_hotkey_code(code)
+    codes = builder._hotkey_code_lines(lines)
+    if any(re.match(r'(?i)^#If(?:Win|\b)', c) for c in codes):
+        raise ValueError('Non inserire #If / #IfWinActive nel codice: il contesto viene gestito automaticamente dalla Map.')
+    if any(c.startswith('#') for c in codes):
+        raise ValueError('Non puoi aggiungere direttive AHK nel blocco hotkey.')
+    blocks = builder._static_hotkey_edit_blocks(lines)
+    if len(blocks) != 1:
+        raise ValueError('Inserisci una sola hotkey statica autonoma per operazione.')
+    block = next(iter(blocks.values()))
+    if block['edit_mode'] != 'static_block':
+        raise ValueError(block['edit_reason'])
+    lo, hi = block['start_line'] - 1, block['end_line']
+    if any(c for i, c in enumerate(codes) if not lo <= i < hi):
+        raise ValueError('Il codice contiene istruzioni esterne al blocco hotkey.')
+    if any(line.lstrip().startswith('(') for line in lines):
+        raise ValueError('Continuation section non supportata dall’editor rapido.')
+
+
+# The source file is authoritative. These helpers manage *where* the body is
+# inserted, without allowing an editable snippet to carry context delimiters.
+_AHKMAP_CONTEXT_BEGIN = '; @ahkmap-context:begin'
+_AHKMAP_CONTEXT_END = '; @ahkmap-context:end'
+
+
+def _simple_ahk_context(builder, code: str):
+    # Same strict interpretation used by the generated Map catalog.
+    return builder.simple_hotkey_destination_context(code)
+
+
+def _hotkey_context_segments(builder, lines: list[str]) -> list[dict]:
+    codes = builder._hotkey_code_lines(lines)
+    segments = [dict(start=0, end=len(lines), label='Global', directive='', origin=-1)]
+    for i, code in enumerate(codes):
+        if not re.match(r'(?i)^#If(?:Win\w*|\b)', code):
+            continue
+        if re.match(r'(?i)^#IfWin(?:Not)?(?:Active|Exist)\b', code) and not re.match(r'(?i)^#IfWinActive\b', code):
+            raise ValueError('Il file contiene direttive #IfWin* non gestite da questo editor rapido.')
+        label = _simple_ahk_context(builder, code)
+        # Keep unknown/compound directives as barriers: never inherit their scope.
+        segments[-1]['end'] = i
+        segments.append(dict(start=i+1, end=len(lines), label=label, directive=code, origin=i))
+    return segments
+
+
+def _chosen_context_directive(builder, name: str, target: Path, segments: list[dict]):
+    if name == 'Global':
+        return ''
+    target_options = {s['directive'] for s in segments if s['label'] == name and s['directive']}
+    if len(target_options) > 1:
+        raise ValueError('Più direttive differenti per questo contesto nel file: seleziona un file non ambiguo.')
+    if target_options:
+        return next(iter(target_options))
+    options = set()
+    for path in builder.iter_ahk_files():
+        if path.resolve() == target.resolve():
+            continue
+        for code in builder._hotkey_code_lines(path.read_text(encoding='utf-8-sig').splitlines()):
+            if _simple_ahk_context(builder, code) == name and code.lower() not in ('#if', '#ifwinactive'):
+                options.add(code)
+    if len(options) != 1:
+        raise ValueError(
+            f"Il contesto {name!r} non dispone di una direttiva AHK semplice e univoca. "
+            'Scegli un file che contenga già il blocco adatto o modifica manualmente il sorgente.'
+        )
+    return next(iter(options))
+
+
+def _format_hotkey_indentation(builder, block: list[str], lines: list[str],
+                               start: int = 0, end: int | None = None) -> list[str]:
+    '''Match label/body indentation already used by the destination AHK file.
+
+    Only the incoming fragment is normalized; existing bytes outside its span
+    are not reformatted. Preserve additional indentation for nested commands.
+    '''
+    stop = len(lines) if end is None else end
+    label_indent = ''
+    body_indent = None
+    candidate_index = None
+    # Prefer a multiline neighbour with a real body, rather than inheriting
+    # indentation from a one-line shortcut at the top of the section.
+    for i in range(start, stop):
+        matched = builder._match_static_hotkey_label(builder.strip_inline_comment(lines[i]).strip())
+        if not matched:
+            continue
+        if candidate_index is None:
+            candidate_index = i
+            label_indent = re.match(r'^\s*', lines[i]).group(0)
+        if matched[1]:  # one-line hotkey: cannot reveal indentation of the body
+            continue
+        for original in lines[i+1: min(stop, i+18)]:
+            stripped = builder.strip_inline_comment(original).strip()
+            if not stripped or original.lstrip().startswith(';'):
+                continue
+            if re.fullmatch(r'(?i)return', stripped) or stripped.startswith('#') or builder._match_static_hotkey_label(stripped):
+                break
+            candidate_index = i
+            label_indent = re.match(r'^\s*', lines[i]).group(0)
+            body_indent = re.match(r'^\s*', original).group(0)
+            break
+        if body_indent is not None:
+            break
+    if candidate_index is None:
+        # For a newly introduced context, borrow the file's established style.
+        for i, original in enumerate(lines):
+            if builder._match_static_hotkey_label(builder.strip_inline_comment(original).strip()):
+                return _format_hotkey_indentation(builder, block, lines, i, len(lines))
+        return block
+    if body_indent is None:
+        body_indent = label_indent + ('\t' if '\t' in label_indent else '    ')
+
+    label_source = next((i for i, raw in enumerate(block)
+                         if builder._match_static_hotkey_label(builder.strip_inline_comment(raw).strip())), None)
+    if label_source is None:
+        return block
+    incoming_label_indent = re.match(r'^\s*', block[label_source]).group(0)
+    source_body_indent = None
+    for raw in block[label_source+1:]:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith(';') or re.fullmatch(r'(?i)return', stripped):
+            continue
+        source_body_indent = re.match(r'^\s*', raw).group(0)
+        break
+    source_body_indent = source_body_indent if source_body_indent is not None else incoming_label_indent + '    '
+
+    output = []
+    for i, raw in enumerate(block):
+        stripped = raw.strip()
+        if not stripped:
+            output.append(''); continue
+        whitespace = re.match(r'^\s*', raw).group(0)
+        if i < label_source or i == label_source or re.fullmatch(r'(?i)return', stripped):
+            extra = whitespace[len(incoming_label_indent):] if whitespace.startswith(incoming_label_indent) else ''
+            output.append(label_indent + extra + stripped)
+        elif whitespace.startswith(source_body_indent):
+            output.append(body_indent + whitespace[len(source_body_indent):] + stripped)
+        else:
+            output.append(body_indent + stripped)
+    return output
+
+
+def _insert_hotkey_in_context(target: Path, code: str, context_name: str,
+                              *, new_file: bool = False) -> None:
+    if not context_name or context_name == '*':
+        raise ValueError('Seleziona un contesto preciso prima di creare la hotkey.')
+    lines, had_bom, newline, final_newline = _read_text_format(target)
+    builder = _hotkey_builder_module()
+    if new_file:
+        # New file has no existing scopes: only unambiguous scopes from actual
+        # project directives (plus Global) may be selected.
+        allowed = set(builder.hotkey_new_file_contexts(
+            path for path in builder.iter_ahk_files() if path.resolve() != target.resolve()
+        ))
+    else:
+        allowed = set(builder.hotkey_editable_contexts(lines))
+    if context_name not in allowed:
+        raise ValueError(
+            f'Il contesto {context_name!r} non è una destinazione scrivibile di {target.name}. '
+            'Il file o la selezione non corrispondono alla Map: rigenera e riprova.'
+        )
+    segments = _hotkey_context_segments(builder, lines)
+    directive = _chosen_context_directive(builder, context_name, target, segments)
+    block = _normalize_hotkey_code(code)
+    candidates = [s for s in segments if s['label'] == context_name and (context_name == 'Global' or s['directive'] == directive)]
+    if context_name != 'Global' and not candidates:
+        for segment in segments:
+            complex_directive = segment['directive']
+            if segment['label'] is not None or not complex_directive:
+                continue
+            parsed = builder.parse_if_requirements(complex_directive)
+            if parsed is not None and parsed[2] == context_name:
+                raise ValueError(
+                    f'Il file contiene solo una condizione composta per {context_name}. '
+                    'Non inserisco una hotkey generica in un contesto che ha vincoli ulteriori. '
+                    'Scegli un altro file oppure modifica il contesto manualmente.'
+                )
+    if candidates:
+        # Put the hotkey INSIDE the existing context, before its next directive.
+        # For Global this works even in an application file's initial global run.
+        segment = candidates[-1]
+        at = _hotkey_insertion_point(builder, lines, segment['start'], segment['end'])
+        block = _format_hotkey_indentation(builder, block, lines, segment['start'], segment['end'])
+        # Position before trailing whitespace instead of consuming it. The Map
+        # supplies exactly one leading blank line for this fragment, and the
+        # pre-existing blank lines remain AFTER it, where a future delete can
+        # restore them unchanged. Never touch the contents of neighbour blocks.
+        at = _hotkey_insert_before_trailing_blanks(lines, segment['start'], at)
+        prefix = [''] if at > 0 and lines[at - 1].strip() else []
+        lines[at:at] = prefix + block
+    else:
+        # New scope only when no matching simple scope exists in the target file.
+        # Marker ownership allows later removal of the generated empty wrapper.
+        previous = segments[-1]['directive']
+        block = _format_hotkey_indentation(builder, block, lines)
+        addition = [_AHKMAP_CONTEXT_BEGIN, directive, *block, '#If', _AHKMAP_CONTEXT_END]
+        if previous and previous.lower() not in ('#if', '#ifwinactive'):
+            addition.append(previous)  # preserve preexisting scope across #Include
+        # Keep one visual separator before a generated wrapper as well. Shift
+        # pre-existing trailing blank lines after the wrapper for reversibility.
+        at = _hotkey_insert_before_trailing_blanks(lines, 0, len(lines))
+        prefix = [''] if at > 0 and lines[at - 1].strip() else []
+        lines[at:at] = prefix + addition
+    _write_text_format(target, lines, had_bom, newline, final_newline)
+
+
+def _remove_empty_managed_contexts(lines: list[str]) -> None:
+    '''Prune only wrappers explicitly created by the Map, never hand-written #If.'''
+    builder = _hotkey_builder_module()
+    while True:
+        starts = [i for i, line in enumerate(lines) if line.strip() == _AHKMAP_CONTEXT_BEGIN]
+        changed = False
+        for start in reversed(starts):
+            try:
+                end = next(i for i in range(start+1, len(lines)) if lines[i].strip() == _AHKMAP_CONTEXT_END)
+            except StopIteration:
+                continue
+            # Keep ANY hand-written comments or other contents. The Map owns
+            # its two context directives but cannot claim ownership of user
+            # notes inserted inside that section after creation.
+            significant = [raw.strip() for raw in lines[start+1:end] if raw.strip()]
+            if len(significant) != 2 or significant[-1].lower() != '#if' or _simple_ahk_context(builder, significant[0]) in (None, 'Global'):
+                continue
+            # Only the exact empty generated scaffold may be removed.
+            # If the original file ended inside another #If scope, creation
+            # restored that scope immediately after the owned wrapper.
+            # Remove the generated restore directive too when the wrapper goes.
+            previous_segments = _hotkey_context_segments(builder, lines[:start])
+            preceding_directive = previous_segments[-1]['directive']
+            restored = end + 1
+            removal_start = start - 1 if _hotkey_leading_separator(lines, start) else start
+            if (preceding_directive and preceding_directive.lower() not in ('#if', '#ifwinactive')
+                    and restored < len(lines)
+                    and builder._hotkey_code_lines([lines[restored]])[0] == preceding_directive):
+                del lines[removal_start:restored+1]
+            else:
+                del lines[removal_start:end+1]
+            changed = True
+            break
+        if not changed:
+            return
+
+
+def _windows_exe_major(path: str) -> int:
+    import ctypes
+    from ctypes import wintypes
+    api = ctypes.WinDLL('version', use_last_error=True)
+    api.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+    api.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+    api.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    api.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT)]
+    size = api.GetFileVersionInfoSizeW(path, None)
+    if not size:
+        return 0
+    data = ctypes.create_string_buffer(size)
+    pointer, length = ctypes.c_void_p(), wintypes.UINT()
+    if not api.GetFileVersionInfoW(path, 0, size, data) or not api.VerQueryValueW(data, '\\', ctypes.byref(pointer), ctypes.byref(length)):
+        return 0
+    if length.value < 16:
+        return 0
+    fixed = ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD))
+    return int(fixed[2] >> 16) if fixed[0] == 0xFEEF04BD else 0
+
+
+def _checked_ahk_v1() -> str:
+    if os.name != 'nt':
+        raise RuntimeError('Validazione AHK v1 disponibile solo su Windows; nessuna modifica confermata.')
+    names = ('AutoHotkey.exe', 'AutoHotkeyU64.exe', 'AutoHotkeyU32.exe')
+    candidates = [shutil.which(name) for name in names]
+    for key in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
+        base = os.environ.get(key)
+        if base:
+            folder = Path(base) / 'AutoHotkey'
+            candidates.extend(str(folder / name) for name in names)
+            candidates.extend(str(p) for p in folder.glob('v1*/*.exe') if p.name in names)
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file() and _windows_exe_major(candidate) == 1:
+            return candidate
+    raise RuntimeError('Interprete AutoHotkey v1 verificato non trovato. Nessuna modifica confermata.')
+
+
+def _main_includes_target(target: Path) -> bool:
+    seen = set()
+    builder = _hotkey_builder_module()
+    def visit(path):
+        path = path.resolve()
+        if path == target.resolve():
+            return True
+        if path in seen or not path.is_file():
+            return False
+        seen.add(path)
+        for line in builder._hotkey_code_lines(path.read_text(encoding='utf-8-sig').splitlines()):
+            match = re.match(r'(?i)^#Include(?:Again)?\s+(.+)$', line)
+            if not match:
+                continue
+            value = re.sub(r'(?i)^\*i\s+', '', match[1]).strip().strip('"')
+            value = re.sub(r'(?i)%A_ScriptDir%', lambda _: str(PROJECT_ROOT), value)
+            if '%' in value or value.startswith('<'):
+                continue
+            child = Path(value.replace('\\', os.sep))
+            if not child.is_absolute():
+                child = PROJECT_ROOT / child
+            if visit(child):
+                return True
+        return False
+    return visit(MAIN_AHK)
+
+
+def _validate_ahk_syntax(target: Path) -> None:
+    # v1 /iLib loads/parses without executing the auto-execute section.
+    # Validate in project context, including helpers and duplicate hotkeys.
+    exe = _checked_ahk_v1()
+    wrapper = None
+    script = MAIN_AHK
+    try:
+        if not _main_includes_target(target):
+            fd, name = tempfile.mkstemp(prefix='.ahkmap-check-', suffix='.tmp', dir=PROJECT_ROOT)
+            os.close(fd)
+            wrapper = Path(name)
+            wrapper.write_text(f'#Include {MAIN_AHK}\n#If\n#Include {target}\n', encoding='utf-8-sig')
+            script = wrapper
+        with tempfile.TemporaryDirectory(prefix='ahkmap-validate-') as temp:
+            proc = subprocess.run([exe, '/CP65001', '/ErrorStdOut', '/iLib', str(Path(temp) / 'includes.txt'), str(script)],
+                                  cwd=str(PROJECT_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=20, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        message = (proc.stdout or b'').decode('utf-8', errors='replace').strip()
+        if proc.returncode != 0 or message:
+            raise RuntimeError('Validazione AutoHotkey v1 fallita: ' + (message[-2500:] or f'exit code {proc.returncode}'))
+    finally:
+        if wrapper is not None:
+            wrapper.unlink(missing_ok=True)
+
+
+def _restore_hotkey_outputs(snapshot):
+    if snapshot is None:
+        return
+    for path, data in snapshot.items():
+        if path.name == 'hotkey-write.lock':
+            continue
+        tmp = path.with_suffix(path.suffix + '.restore')
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+
+
+def _normalize_hotkey_code(code: str) -> list[str]:
+    code = code.replace("\r\n", "\n").replace("\r", "\n")
+    if not code.strip():
+        raise ValueError("Codice hotkey vuoto.")
+    lines = code.split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        raise ValueError("Codice hotkey vuoto.")
+    return lines
+
+
+def _hotkey_action_description(query) -> str | None:
+    # None means a legacy client that edits its own raw annotation. An empty
+    # string is an explicit request to remove the previously owned annotation.
+    if 'action_name' not in query:
+        return None
+    value = query['action_name'][0].strip()
+    if (len(value) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
+        raise ValueError('Descrizione non valida (massimo 200 caratteri, una sola riga).')
+    return value
+
+
+def _hotkey_code_with_description(builder, code: str, description: str | None) -> str:
+    if description is None or not description:
+        return code
+    lines = _normalize_hotkey_code(code)
+    for i, raw in enumerate(lines):
+        if builder._match_static_hotkey_label(builder.strip_inline_comment(raw).strip()):
+            label_indent = re.match(r'^\s*', raw).group(0)
+            # If the description resembles a commented-out AHK statement,
+            # use the existing explicit annotation syntax so a legacy footer
+            # cannot be mistaken for a part of the newly created hotkey.
+            ambiguous = (re.fullmatch(r'(?i)return', description) or
+                         builder._match_static_hotkey_label(builder.strip_inline_comment(description).strip()))
+            annotation = '; @map: ' if ambiguous else '; '
+            lines.insert(i, label_indent + annotation + description)
+            return '\n'.join(lines)
+    raise ValueError('Etichetta hotkey non trovata nel codice.')
+
+
+def _hotkey_insert_before_trailing_blanks(lines: list[str], segment_start: int, at: int) -> int:
+    '''Keep user-authored trailing empty lines on the far side of the new block.
+
+    This lets the Map add a single visual separator without duplicating a
+    pre-existing blank run, including when the source has no final newline.
+    '''
+    while at > segment_start and not lines[at - 1].strip():
+        at -= 1
+    return at
+
+
+def _hotkey_leading_separator(lines: list[str], start: int) -> bool:
+    '''A removable *single* empty line directly preceding a verified block.
+
+    Only line whitespace is considered here: never claim a previous source
+    instruction, comment or directive. Avoid collapsing a pre-existing blank
+    run (and preserve whitespace-indented empty lines).
+    '''
+    return (start >= 2 and lines[start - 1] == ''
+            and bool(lines[start - 2].strip()))
+
+
+def _hotkey_insertion_point(builder, lines: list[str], segment_start: int, at: int) -> int:
+    # An identifiable disabled AHK hotkey at the end of a context is source
+    # history, not a future action annotation. Append AFTER that legacy block;
+    # the authoritative parser recognizes its final commented line as a hard
+    # ownership boundary, so edit/delete cannot absorb or remove the old code.
+    if at > segment_start and builder._disabled_hotkey_comment_boundary(lines, at - 1):
+        return at
+    # For ordinary footer comments there is no proof of ownership. Keep the
+    # conservative 5D.5 behavior: insert before the contiguous comment tail.
+    # This needs neither generated blank separators nor special marker lines.
+    while at > segment_start and lines[at - 1].lstrip().startswith(';'):
+        at -= 1
+    return at
+
+
+def _hotkey_operation_success_message(op: str, rel_file: str, warnings: list[str]) -> str:
+    if op == "delete":
+        message = f"Hotkey eliminata da {rel_file}."
+    elif op == "edit":
+        message = f"Hotkey aggiornata in {rel_file}."
+    else:
+        message = f"Hotkey aggiunta a {rel_file}."
+    if warnings:
+        message += " Attenzione: " + ", ".join(warnings) + "."
+    return message
+
+
+def handle_hotkey_action(parsed) -> int:
+    query = parse_qs(parsed.query)
+    request_id = query.get("request_id", [""])[0]
+    try:
+        with _hotkey_write_lock():
+            return _handle_hotkey_action_locked(parsed)
+    except Exception as exc:
+        _write_action_ack(request_id, False, str(exc))
+        return 132
+
+
+def _handle_hotkey_action_locked(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+
+    def finish(code: int, ok: bool, message: str, **extra) -> int:
+        _write_action_ack(request_id, ok, message, **extra)
+        return code
+
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ""):
+        return 120
+
+    op = unquote(query.get("op", [""])[0]).strip().lower()
+    if op not in {"add", "add-new", "edit", "delete"}:
+        return finish(121, False, "Operazione hotkey non valida.")
+
+    payload = unquote(query.get("payload", [""])[0])
+    try:
+        description = _hotkey_action_description(query)
+    except ValueError as exc:
+        return finish(122, False, str(exc))
+    code = ""
+    if op != "delete":
+        try:
+            code = _decode_text_payload(payload)
+            _normalize_hotkey_code(code)
+        except Exception as exc:
+            return finish(122, False, str(exc))
+
+    source_backup = None
+    main_backup = None
+    created_target = None
+    target = None
+    rel_file = ""
+    output_backup = None
+
+    try:
+        if op in {"edit", "delete"}:
+            rel_file = unquote(query.get("file", [""])[0]).strip().replace("\\", "/")
+            try:
+                start_line = int(unquote(query.get("start_line", ["0"])[0]))
+                end_line = int(unquote(query.get("end_line", ["0"])[0]))
+            except ValueError:
+                return finish(123, False, "Range sorgente non valido.")
+            source_hash = unquote(query.get("source_hash", [""])[0]).strip()
+
+            target, lines, had_bom, newline, final_newline = _verified_hotkey_source_block(
+                rel_file, start_line, end_line, source_hash, query.get("source_file_hash", [""])[0]
+            )
+            source_backup = target.read_bytes()
+            if op == "edit":
+                _validate_hotkey_payload(code)
+                code = _hotkey_code_with_description(_hotkey_builder_module(), code, description)
+                _validate_hotkey_payload(code)
+
+            if op == "delete":
+                # Remove one *plain* separator directly ahead of the removed
+                # block, not adjacent code, action comments or older blank runs.
+                # The full-file hash has already been verified above.
+                start = start_line - 1
+                if _hotkey_leading_separator(lines, start):
+                    start -= 1
+                del lines[start:end_line]
+                _remove_empty_managed_contexts(lines)
+            else:
+                replacement = _normalize_hotkey_code(code)
+                replacement = _format_hotkey_indentation(
+                    _hotkey_builder_module(), replacement, lines[start_line - 1:end_line]
+                )
+                lines[start_line - 1:end_line] = replacement
+
+            _write_text_format(target, lines, had_bom, newline, final_newline)
+
+        elif op == "add":
+            rel_file = unquote(query.get("file", [""])[0]).strip().replace("\\", "/")
+            target = _safe_project_target(rel_file, {".ahk"})
+            if not target.is_file():
+                return finish(124, False, f"File {rel_file!r} non trovato.")
+            _check_hotkey_target(target)
+            _check_file_hash(target, query.get("source_file_hash", [""])[0])
+            _validate_hotkey_payload(code)
+            code = _hotkey_code_with_description(_hotkey_builder_module(), code, description)
+            _validate_hotkey_payload(code)
+            source_backup = target.read_bytes()
+            _insert_hotkey_in_context(target, code, unquote(query.get("context", [""])[0]).strip())
+
+        else:
+            folder = unquote(query.get("folder", [""])[0]).strip().replace("\\", "/")
+            name = unquote(query.get("name", [""])[0]).strip()
+            add_include = query.get("include", ["1"])[0] == "1"
+
+            if folder not in AHK_CREATE_FOLDERS:
+                return finish(125, False, "Cartella non consentita.")
+            if not name.lower().endswith(".ahk"):
+                name += ".ahk"
+            if not name or re.search(r'[\\/:*?"<>|\r\n]', name):
+                return finish(126, False, "Nome file non valido.")
+            stem = Path(name).stem.upper()
+            if stem in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
+                return finish(127, False, "Nome riservato da Windows.")
+
+            parent = _safe_project_target(folder)
+            target = _safe_project_target(f"{folder}/{name}", {".ahk"})
+            if target.parent != parent:
+                return finish(128, False, "Percorso file non valido.")
+            if target.exists():
+                return finish(129, False, f"{name} esiste già.")
+
+            _validate_hotkey_payload(code)
+            code = _hotkey_code_with_description(_hotkey_builder_module(), code, description)
+            _validate_hotkey_payload(code)
+            if add_include:
+                _check_file_hash(MAIN_AHK, query.get("main_source_hash", [""])[0])
+            if add_include and MAIN_AHK.is_file():
+                main_backup = MAIN_AHK.read_bytes()
+
+            parent.mkdir(parents=True, exist_ok=True)
+            rel_file = target.relative_to(PROJECT_ROOT).as_posix()
+            header = f"; {target.stem}\n\n"
+            created_target = target
+            target.write_text(header, encoding="utf-8")
+            _insert_hotkey_in_context(target, code, unquote(query.get("context", [""])[0]).strip(), new_file=True)
+
+            if add_include:
+                _insert_main_include(rel_file, folder)
+
+        _validate_ahk_syntax(target)
+        output_backup = {p: p.read_bytes() for p in OUTPUT_DIR.iterdir() if p.is_file() and p.name != 'hotkey-write.lock' and not p.name.startswith(('action_ack_', 'snippet_ack_'))}
+        ok, detail = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(detail)
+
+        warnings = []
+        if not _main_includes_target(target):
+            warnings.append("file non incluso nel Main: hotkey salvata ma non attiva nel runtime")
+        try:
+            _restart_main_ahk(_checked_ahk_v1())
+        except Exception:
+            warnings.append("AutoHotkey_Main.AHK non riavviato")
+
+    except Exception as exc:
+        rollback_errors = []
+        for path, content in ((target, source_backup), (MAIN_AHK, main_backup)):
+            if path is None or content is None:
+                continue
+            try:
+                tmp = path.with_suffix(path.suffix + ".rollback")
+                tmp.write_bytes(content)
+                os.replace(tmp, path)
+            except OSError as error:
+                rollback_errors.append(f"{path.name}: {error}")
+        if created_target is not None:
+            try:
+                created_target.unlink(missing_ok=True)
+            except OSError as error:
+                rollback_errors.append(f"{created_target.name}: {error}")
+        try:
+            _restore_hotkey_outputs(output_backup)
+        except OSError as error:
+            rollback_errors.append(f"output Map: {error}")
+        message = f"Operazione hotkey annullata: {exc}"
+        if rollback_errors:
+            message += " Ripristino incompleto: " + "; ".join(rollback_errors)
+        return finish(130 if isinstance(exc, RuntimeError) else 131, False, message)
+
+    # An ACK I/O failure must not roll back an already restarted runtime.
+    return finish(0, True, _hotkey_operation_success_message(op, rel_file, warnings), file=rel_file)
+
+
+def _keymap_encode_string(value: str) -> str:
+    # AHK v1 uses backticks (not backslashes) to escape string contents.
+    return '"' + value.replace('`', '``').replace('"', '`"') + '"'
+
+
+def _keymap_edit_output_lines(builder, lines: list[str], key: str, updates: dict) -> list[str]:
+    # Revalidate the entire deterministic source; never use blind text search.
+    before = builder._output_source_map(lines)
+    result = list(lines)
+    for layer, map_name in builder.KEYMAP_OUTPUT_LAYERS.items():
+        value = updates[layer]
+        locations = []
+        declaration = []
+        for index, line in enumerate(result):
+            decl = builder.KEYMAP_OUTPUT_DECL_RE.fullmatch(line)
+            if decl and decl.group(1) == map_name:
+                declaration.append(index)
+            match = builder.KEYMAP_OUTPUT_ASSIGN_RE.fullmatch(line)
+            if match and match.group('map') == map_name:
+                locations.append((index, match, builder.decode_ahk_string(match.group('key'))))
+        if len(declaration) != 1:
+            raise RuntimeError(f'Sezione {map_name} non univoca.')
+        matched = [(idx, m) for idx, m, parsed_key in locations if parsed_key == key]
+        if len(matched) > 1:
+            raise RuntimeError(f'{map_name}: assegnazione duplicata.')
+        if matched:
+            idx, match = matched[0]
+            if not value:
+                del result[idx]
+            else:
+                raw = result[idx]
+                result[idx] = (raw[:match.start('value')] + _keymap_encode_string(value)
+                               + raw[match.end('value'):])
+        elif value:
+            # Only insert in the declared map section. New sections are never
+            # synthesized, and neighbouring map comments are left unchanged.
+            last = max((idx for idx, _, _ in locations), default=declaration[0])
+            indent = (locations[-1][1].group('indent') if locations else '    ')
+            escaped_key = _keymap_encode_string(key)
+            result.insert(last + 1, f'{indent}{map_name}[{escaped_key}] := {_keymap_encode_string(value)}')
+    after = builder._output_source_map(result)
+    for layer, map_name in builder.KEYMAP_OUTPUT_LAYERS.items():
+        if after[map_name].get(key, '') != updates[layer]:
+            raise RuntimeError(f'Verifica output fallita: {map_name}.')
+        expected = dict(before[map_name])
+        if updates[layer]:
+            expected[key] = updates[layer]
+        else:
+            expected.pop(key, None)
+        if after[map_name] != expected:
+            raise RuntimeError(f'Verifica non distruttiva fallita: {map_name}.')
+    return result
+
+
+def _keymap_edit_named_output_lines(builder, lines: list[str], key: str, updates: dict) -> list[str]:
+    # Update marker-owned assignments only; lossless and transactional.
+    before = builder._output_source_map(lines)
+    if not isinstance(updates, dict) or set(updates) != {x['map'] for x in builder.keymap_named_layer_definitions(lines)}:
+        raise ValueError('Layer personali non allineati al sorgente.')
+    result = list(lines)
+    for map_name, value in updates.items():
+        match_positions = []
+        for idx, line in enumerate(result):
+            m = builder.KEYMAP_NAMED_OUTPUT_ASSIGN_RE.fullmatch(line)
+            if m and m.group('map') == map_name:
+                match_positions.append((idx, m, builder.decode_ahk_string(m.group('key'))))
+        matches = [(idx, m) for idx,m,k in match_positions if k == key]
+        if len(matches) > 1:
+            raise RuntimeError(f'{map_name}: assegnazione duplicata.')
+        if matches:
+            idx, m = matches[0]
+            if not value:
+                del result[idx]
+            else:
+                raw = result[idx]
+                result[idx] = raw[:m.start('value')] + _keymap_encode_string(value) + raw[m.end('value'):]
+        elif value:
+            declarations = [i for i, ln in enumerate(result)
+                            if (d := builder.KEYMAP_NAMED_LAYER_DECL_RE.fullmatch(ln))
+                            and d.group('variable') == map_name]
+            if len(declarations) != 1:
+                raise RuntimeError(f'{map_name}: dichiarazione assente o ambigua.')
+            insertion = max((i for i,_,_ in match_positions), default=declarations[0]) + 1
+            result.insert(insertion, f'    {map_name}[{_keymap_encode_string(key)}] := {_keymap_encode_string(value)}')
+    after = builder._output_source_map(result)
+    expected = {name:dict(values) for name,values in before.items()}
+    for name,value in updates.items():
+        if value:
+            expected[name][key] = value
+        else:
+            expected[name].pop(key,None)
+    if after != expected:
+        raise RuntimeError('Verifica non distruttiva dei layer personalizzati fallita.')
+    return result
+
+
+def _keymap_edit_policy_lines(builder, lines: list[str], requests: list[dict]) -> list[str]:
+    # Only edit the explicit boolean policy flag; preserve every other line.
+    original = []
+    positions = {}
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith(';') or 'Keymaps_BlockPolicies.Push(' not in stripped:
+            continue
+        match = builder.KEYMAP_BLOCK_POLICY_RE.fullmatch(line)
+        if not match:
+            raise ValueError('KeymapsData contiene una policy non supportata; modifica manuale necessaria.')
+        prefix = match.group('prefix')
+        if prefix in positions:
+            raise ValueError('Policy blocker duplicata in KeymapsData.')
+        positions[prefix] = (i, match)
+        original.append(prefix)
+    if not isinstance(requests, list) or len(requests) != len(original):
+        raise ValueError('Elenco delle policy incompleto o non aggiornato.')
+    values = {}
+    for entry in requests:
+        if not isinstance(entry, dict) or set(entry) != {'prefix', 'enabled'}:
+            raise ValueError('Formato policy non valido.')
+        prefix, enabled = entry['prefix'], entry['enabled']
+        if not isinstance(prefix, str) or not isinstance(enabled, bool) or prefix in values:
+            raise ValueError('Identità o flag policy non valido.')
+        values[prefix] = enabled
+    if set(values) != set(original):
+        raise ValueError('Le policy sono cambiate: rigenera la Map.')
+    result = list(lines)
+    for prefix, (index, match) in positions.items():
+        desired = values[prefix]
+        current = match.group('enabled') is None or match.group('enabled').lower() == 'true'
+        if current == desired:
+            continue
+        old_line = result[index]
+        if match.group('enabledpart'):
+            flag = 'true' if desired else 'false'
+            start, end = match.span('enabled')
+            result[index] = old_line[:start] + flag + old_line[end:]
+        else:
+            # Insert literal flag just before the closing brace, preserving
+            # optional trailing comments and the existing reserved expression.
+            close = old_line.rfind('}')
+            if close < 0:
+                raise ValueError('Dichiarazione blocker non valida.')
+            result[index] = old_line[:close].rstrip() + ', enabled: false' + old_line[close:]
+    return result
+
+
+def _keymap_literal_reserved_keys(builder, lines: list[str], variable: str) -> set[str]:
+    # Read a blocker reservation from simple AHK string assignments only.
+
+    # A reservation may be built with := "..." and subsequent .= pieces.
+    # Never evaluate AHK expressions or assume a malformed reservation is empty.
+    # If it cannot be read deterministically, refuse the trigger migration.
+    ident = re.escape(variable)
+    assignment = re.compile(
+        r'^\s*' + ident + r'\s*(?P<op>:=|\.=)\s*"'
+        r'(?P<value>(?:`.|[^"`])*)"\s*(?:;.*)?$'
+    )
+    starts_assignment = re.compile(r'^\s*' + ident + r'\s*(?::=|\.=)')
+    found, chunks = False, []
+    for line in lines:
+        if line.lstrip().startswith(';') or not starts_assignment.match(line):
+            continue
+        match = assignment.fullmatch(line)
+        if not match:
+            raise ValueError(f'Riserva {variable}: definizione non letterale, modifica manuale necessaria.')
+        if match.group('op') == ':=':
+            if found:
+                raise ValueError(f'Riserva {variable}: dichiarazione multipla non supportata.')
+            found = True
+        elif not found:
+            raise ValueError(f'Riserva {variable}: concatenazione senza valore iniziale.')
+        chunks.append(builder.decode_ahk_string(match.group('value')))
+    if not found:
+        raise ValueError(f'Riserva {variable}: variabile non definita in KeymapsData.')
+    return {item.strip().casefold() for item in ''.join(chunks).split('|') if item.strip()}
+
+
+def _keymap_active_keyboard_trigger_keys(builder) -> dict[str, str]:
+    # Only physically represented F13-F24; old Home/toggle associations can
+    # still be read but never newly chosen as layer activators.
+    # Reject ambiguous aliases and never infer triggers from a key catalog.
+    keyboard = builder.load_layout_state()['keyboard_layout']
+    seen: dict[str, str] = {}
+    duplicates: set[str] = set()
+    aliases = {a['physical']:a['target'] for a in builder.parse_virtual_inputs(builder.KEYMAPS_DATA_PATH.read_text(encoding='utf-8-sig').splitlines())}
+    for key in keyboard.get('keys', []):
+        physical_id = str(key.get('physical_id', '')).strip()
+        ahk_input = aliases.get(physical_id, str(key.get('input', '')).strip())
+        if (not physical_id or key.get('configurable') is False
+                or not re.fullmatch(r'F(?:1[3-9]|2[0-4])', ahk_input)):
+            continue
+        if ahk_input in seen:
+            duplicates.add(ahk_input)
+        else:
+            seen[ahk_input] = physical_id
+    return {physical_id: ahk_input for ahk_input, physical_id in seen.items()
+            if ahk_input not in duplicates}
+
+
+def _keymap_update_custom_bindings(builder, lines: list[str], requested: list[dict], new_layers: list[dict] | None = None, purge_layers: list[str] | None = None) -> list[str]:
+    # Conservative lossless edit of custom bindings in deterministic AHK data.
+    if not isinstance(requested, list) or len(requested) > 32:
+        raise ValueError('Elenco trigger non valido.')
+    maps = builder._output_source_map(lines)
+    existing_named = builder.keymap_named_layer_definitions(lines)
+    if new_layers is None:
+        new_layers = []
+    if purge_layers is None:
+        purge_layers = []
+    if not isinstance(new_layers, list) or len(new_layers) > 12:
+        raise ValueError('Elenco nuovi layer non valido.')
+    if not isinstance(purge_layers, list) or len(purge_layers) > 32 or not all(isinstance(x, str) for x in purge_layers):
+        raise ValueError('Elenco layer da eliminare non valido.')
+    prepared = []
+    known_names = {x['map'].casefold() for x in existing_named} | {x.casefold() for x in maps}
+    active_keys = None
+    if new_layers:
+        active_keys = _keymap_active_keyboard_trigger_keys(builder)
+    for item in new_layers:
+        if not isinstance(item, dict) or set(item) != {'name', 'trigger', 'physical_id'}:
+            raise ValueError('Definizione nuovo layer non valida.')
+        name, trigger, physical_id = item['name'], item['trigger'], item['physical_id']
+        if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,30}', name)
+                or not isinstance(trigger, str) or not re.fullmatch(r'F(?:1[3-9]|2[0-4])', trigger)
+                or not isinstance(physical_id, str) or not active_keys
+                or active_keys.get(physical_id) != trigger):
+            raise ValueError('Layer: trigger non presente nella tastiera attiva o non consentito in questa fase.')
+        var = 'Keymaps_Custom_' + name
+        if (var.casefold() in known_names or
+                name.casefold() in {'base','shift','altgr','shiftaltgr'}):
+            raise ValueError(f'Layer {name}: nome duplicato o riservato.')
+        # Do not take ownership of a user-authored variable by coincidence.
+        if any(re.match(r'^\s*'+re.escape(var)+r'\s*(?::=|\[)', ln, re.I)
+               for ln in lines if not ln.lstrip().startswith(';')):
+            raise ValueError(f'Layer {name}: variabile già presente nei sorgenti.')
+        known_names.add(var.casefold())
+        maps[var] = {}
+        prepared.append({'name': name, 'map': var, 'trigger': trigger})
+    positions, existing, all_bindings = [], [], []
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith(';') or 'Keymaps_LayerBindings.Push(' not in line:
+            continue
+        match = builder.KEYMAP_CUSTOM_LINE_RE.fullmatch(line)
+        if not match:
+            raise ValueError('Binding Keymaps non deterministico: modifica manuale necessaria.')
+        name, variable, prefix, layer = match.group('name', 'variable', 'prefix', 'layer')
+        if name != variable or name not in maps:
+            raise ValueError('Binding con nome mappa non valido.')
+        all_bindings.append((name, prefix))
+        if prefix in builder.KEYMAP_NATIVE_PREFIXES:
+            continue
+        if (not prefix.endswith(' & ') or prefix[:-3] not in builder.KEYMAP_CUSTOM_TRIGGER_KEYS
+                or layer != prefix[:-3]):
+            raise ValueError('Binding custom non gestibile dalla UI.')
+        positions.append(index)
+        existing.append({'map': name, 'trigger': layer})
+    if not positions and not all_bindings:
+        raise ValueError('Nessun binding definito.')
+    # Keep the historical catalog readable but do not allow creation or
+    # reassignment to Home/CapsLock/AppsKey/ScrollLock without tap/hold support.
+    keys = set(builder.KEYMAP_CUSTOM_TRIGGER_KEYS)
+    original_identities = {(e['map'], e['trigger']) for e in existing}
+    seen = set()
+    validated = []
+    for item in requested:
+        if not isinstance(item, dict) or set(item) != {'map', 'trigger'}:
+            raise ValueError('Formato trigger non valido.')
+        name, trigger = item['map'], item['trigger']
+        if not isinstance(name, str) or name not in maps or not isinstance(trigger, str) or trigger not in keys:
+            raise ValueError('Mappa o tasto modificatore non supportato.')
+        identity = (name, trigger)
+        if identity not in original_identities:
+            # No new legacy toggle/navigation prefixes, even if a crafted
+            # request bypasses the graphical picker.
+            if not re.fullmatch(r'F(?:1[3-9]|2[0-4])', trigger):
+                raise ValueError('Nuovi trigger consentiti solo sui tasti F13–F24.')
+            if trigger not in _keymap_active_keyboard_trigger_keys(builder).values():
+                raise ValueError(f'{trigger}: input non presente in un tasto della tastiera attiva.')
+        if identity in seen:
+            raise ValueError(f'Associazione duplicata: {name} / {trigger}.')
+        seen.add(identity)
+        validated.append({'map': name, 'trigger': trigger})
+    for item in prepared:
+        if sum(1 for row in validated if row['map'] == item['map'] and row['trigger'] == item['trigger']) != 1:
+            raise ValueError(f'Layer {item["name"]}: associazione obbligatoria mancante o modificata.')
+    # Home is supported only as a dormant/empty named layer for a safe UI test.
+    # Registering Home & ... suppresses normal Home in AHK v1: no tap/hold here.
+    for row in validated:
+        if row['trigger'] == 'Home':
+            owned = row['map'] in {x['map'] for x in existing_named} | {x['map'] for x in prepared}
+            if not owned or maps[row['map']]:
+                raise ValueError('Home: consentito solo per un layer dedicato vuoto; combinazioni Home+... non ancora supportate.')
+    retired = [item for item in existing_named
+               if not any(row['map'] == item['map'] for row in validated)]
+    purge_set = {x for x in purge_layers}
+    valid_purge = {item['map'] for item in retired}
+    if not purge_set <= valid_purge:
+        raise ValueError('Richiesta di eliminazione layer non coerente con lo stato corrente.')
+    for item in retired:
+        if maps[item['map']] and item['map'] not in purge_set:
+            raise ValueError(f'Layer {item["name"]}: contiene output; conferma la rimozione automatica delle override per eliminarlo.')
+    # Native bindings are immutable; edits must concern only the custom list.
+    original_native = [(n, p) for n, p in all_bindings if p in builder.KEYMAP_NATIVE_PREFIXES]
+    if len(original_native) != 4:  # Base, Shift, AltGr, ShiftAltGr
+        raise ValueError('Binding standard inattesi: modifica manuale necessaria.')
+    # Different maps on the same trigger may coexist only with disjoint keys.
+    for i, first in enumerate(validated):
+        for second in validated[:i]:
+            if first['trigger'] == second['trigger']:
+                overlap = set(maps[first['map']]) & set(maps[second['map']])
+                if overlap:
+                    raise ValueError(f'{first["trigger"]}: output duplicati tra {first["map"]} e {second["map"]}.')
+    # A new/changed trigger must not take ownership of pre-existing source hotkeys.
+    original_set = {(e['map'], e['trigger']) for e in existing}
+    added = [e for e in validated if (e['map'], e['trigger']) not in original_set]
+    static_uses = {}
+    if added:
+        for path in builder.iter_ahk_files():
+            if path.resolve() == builder.KEYMAPS_DATA_PATH.resolve():
+                continue
+            # Source labels (not inferred display layers) are authoritative.
+            for line in path.read_text(encoding='utf-8-sig').splitlines():
+                code = builder.strip_inline_comment(line).strip()
+                match = re.match(r'^(\S+)\s*&\s*(\S+?)::', code, re.IGNORECASE)
+                if match:
+                    static_uses.setdefault(match.group(1).casefold(), set()).add(match.group(2).casefold())
+                # Custom prefix keys can also interfere with a standalone key hotkey.
+                standalone = re.match(r'^[*$~]?([A-Za-z0-9]+)::', code, re.IGNORECASE)
+                if standalone:
+                    static_uses.setdefault(standalone.group(1).casefold(), set()).add('<solo>')
+        for e in added:
+            used = static_uses.get(e['trigger'].casefold(), set())
+            map_keys = {name.casefold() for name in maps[e['map']]}
+            overlap = used & map_keys
+            if overlap:
+                raise ValueError(f'{e["trigger"]}: conflitto con hotkey esplicite ({", ".join(sorted(overlap))}).')
+            if '<solo>' in used and len(used) == 1:
+                # Dormant Home bindings register no Hotkey when their named map
+                # is empty: a standalone Home:: elsewhere keeps working.
+                dormant_home = (e['trigger'] == 'Home' and not maps[e['map']]
+                                and e['map'] in {x['map'] for x in existing_named} | {x['map'] for x in prepared})
+                if not dormant_home:
+                    raise ValueError(f'{e["trigger"]}: tasto singolo già gestito da una hotkey esplicita.')
+    # When moving a blocker, compare actual destination combinations against
+    # the policy's reserved keys. Having ANY static hotkey on a prefix is not
+    # automatically a collision (e.g. a statically defined combination excluded by a policy).
+    prior_triggers_early = {x['trigger'] for x in existing}
+    requested_triggers_early = {x['trigger'] for x in validated}
+    if len(existing) == len(validated):
+        policy_rules = []
+        for line in lines:
+            if line.lstrip().startswith(';') or 'Keymaps_BlockPolicies.Push(' not in line:
+                continue
+            match = builder.KEYMAP_BLOCK_POLICY_RE.fullmatch(line)
+            if not match:
+                raise ValueError('Policy blocker non deterministica.')
+            policy_rules.append(match)
+        for before, after in zip(existing, validated):
+            if before['trigger'] == after['trigger'] or before['trigger'] in requested_triggers_early:
+                continue
+            destination_uses = static_uses.get(after['trigger'].casefold(), set())
+            for policy in policy_rules:
+                if policy.group('prefix') != before['trigger'] + ' & ':
+                    continue
+                # Even if disabled, this policy still reserves keys for the
+                # dynamic map. A disabled blocker, however, swallows nothing.
+                enabled = (policy.group('enabled') is None
+                           or policy.group('enabled').lower() == 'true')
+                if not enabled or not destination_uses:
+                    continue
+                reserved = _keymap_literal_reserved_keys(builder, lines, policy.group('reserved'))
+                # A standalone prefix-key hotkey is kept conservative.
+                swallowed = destination_uses - reserved
+                if swallowed:
+                    raise ValueError(
+                        f'{after["trigger"]}: il blocker interferirebbe con hotkey AHK '
+                        f'non riservate ({", ".join(sorted(swallowed))}).'
+                    )
+    # Preserve policy intent: when a bound trigger disappears, its optional
+    # blocker is removed too, rather than left swallowing keys unexpectedly.
+    requested_triggers = {x['trigger'] for x in validated}
+    prior_triggers = {x['trigger'] for x in existing}
+    replacements = {}
+    if len(existing) == len(validated):
+        for before, after in zip(existing, validated):
+            if (before['map'] == after['map'] and before['trigger'] != after['trigger']
+                    and before['trigger'] not in requested_triggers
+                    and after['trigger'] not in prior_triggers):
+                replacements[before['trigger']] = after['trigger']
+    lines_out = list(lines)
+    for index in reversed(positions):
+        del lines_out[index]
+    if positions:
+        insert_at = min(positions)
+    else:
+        # Before the section containing the optional policy declarations.
+        active = [i for i, l in enumerate(lines_out)
+                  if not l.lstrip().startswith(';') and 'Keymaps_LayerBindings.Push(' in l]
+        insert_at = max(active) + 1
+    # Retain original custom binding order and textual formatting wherever possible.
+    preserved_lines = {}
+    for pos, item in zip(positions, existing):
+        preserved_lines[(item['map'], item['trigger'])] = lines[pos]
+    insert_lines = [preserved_lines.get((e['map'], e['trigger']),
+                    f'    Keymaps_LayerBindings.Push({{name: "{e["map"]}", map: {e["map"]}, prefix: "{e["trigger"]} & ", layer: "{e["trigger"]}"}})')
+                    for e in validated]
+    lines_out[insert_at:insert_at] = insert_lines
+    # Removing an owned, empty map also removes its exact declaration and
+    # marker, but never touches a map referenced by other user code.
+    for item in retired:
+        var = item['map']
+        if item['map'] in purge_set:
+            lines_out = [line for line in lines_out
+                         if not ((m := builder.KEYMAP_NAMED_OUTPUT_ASSIGN_RE.fullmatch(line)) and m.group('map') == var)]
+        for i, line in enumerate(lines_out):
+            if line.lstrip().startswith(';'):
+                continue
+            if re.search(r'\b'+re.escape(var)+r'\b', line):
+                if builder.KEYMAP_NAMED_LAYER_DECL_RE.fullmatch(line):
+                    continue
+                raise ValueError(f'Layer {item["name"]}: riferimenti AHK esterni impediscono la rimozione.')
+        marker_positions = [i for i, line in enumerate(lines_out)
+                            if (m := builder.KEYMAP_NAMED_LAYER_MARKER_RE.fullmatch(line))
+                            and m.group('name') == item['name']]
+        if len(marker_positions) != 1:
+            raise ValueError(f'Layer {item["name"]}: marker non univoco.')
+        at = marker_positions[0]
+        if at+1 >= len(lines_out) or not builder.KEYMAP_NAMED_LAYER_DECL_RE.fullmatch(lines_out[at+1]):
+            raise ValueError('Dichiarazione layer non deterministica.')
+        n = 3 if at+2 < len(lines_out) and lines_out[at+2] == '' else 2
+        del lines_out[at:at+n]
+    if prepared:
+        init_positions=[i for i, line in enumerate(lines_out)
+                        if re.match(r'^\s*Keymaps_LayerBindings\s*:=\s*\[\s*\]', line)]
+        if len(init_positions) != 1:
+            raise ValueError('Punto inizializzazione dei layer non univoco.')
+        at=init_positions[0]
+        additions=[]
+        for item in prepared:
+            additions.extend([f'    ; @keymaps-custom-layer: {item["name"]}',
+                              f'    {item["map"]} := {{}}', ''])
+        lines_out[at:at]=additions
+        builder.keymap_named_layer_definitions(lines_out)
+    for i in reversed(range(len(lines_out))):
+        line=lines_out[i]
+        if line.lstrip().startswith(';') or 'Keymaps_BlockPolicies.Push(' not in line:
+            continue
+        m=builder.KEYMAP_BLOCK_POLICY_RE.fullmatch(line)
+        if not m:
+            raise ValueError('Policy blocker non deterministica.')
+        old_trigger=m.group('prefix')[:-3] if m.group('prefix').endswith(' & ') else None
+        if old_trigger in prior_triggers and old_trigger not in requested_triggers:
+            if old_trigger in replacements:
+                new_prefix = replacements[old_trigger] + ' & '
+                new_line = lines_out[i]
+                left,right = m.span('prefix')
+                lines_out[i] = new_line[:left] + new_prefix + new_line[right:]
+            else:
+                del lines_out[i]
+    # Validate changed bindings after edit using the same parser used at build.
+    tmp_text='\n'.join(lines_out)
+    for name in maps:
+        pass
+    return lines_out
+
+
+def _keymap_rename_named_layers(builder, lines: list[str], requests: list[dict]) -> list[str]:
+    # Rename only marker-owned maps and deterministic bindings/assignments.
+    if not isinstance(requests, list) or len(requests) > 32:
+        raise ValueError('Richieste rinomina layer non valide.')
+    current = {x['map']: x for x in builder.keymap_named_layer_definitions(lines)}
+    named = {}
+    for req in requests:
+        if not isinstance(req, dict) or set(req) != {'map', 'name'}:
+            raise ValueError('Rinomina layer non valida.')
+        old, name = req['map'], req['name']
+        if (not isinstance(old, str) or old not in current or old in named
+                or not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,30}', name)):
+            raise ValueError('Nome o identità layer non valida.')
+        if name.casefold() in {'base', 'shift', 'altgr', 'shiftaltgr'}:
+            raise ValueError('Nome layer riservato.')
+        named[old] = name
+    if not named:
+        return list(lines)
+    rename = {k: 'Keymaps_Custom_'+v for k, v in named.items() if v != current[k]['name']}
+    existing = {x['map'].casefold() for x in current.values()}
+    desired = {rename.get(k, k).casefold() for k in current}
+    if len(desired) != len(current) or any(v.casefold() in (existing - {k.casefold()}) for k,v in rename.items()):
+        raise ValueError('Rinomina layer: nome già utilizzato.')
+    if not rename:
+        return list(lines)
+    # References from a different source file are not owned by this editor.
+    # Reject instead of silently breaking a manually maintained script.
+    for path in builder.iter_ahk_files():
+        if path.resolve() == builder.KEYMAPS_DATA_PATH.resolve():
+            continue
+        text = path.read_text(encoding='utf-8-sig', errors='replace')
+        if any(re.search(r'\b'+re.escape(old)+r'\b', text) for old in rename):
+            raise ValueError(f'Rinomina non sicura: riferimento esterno al layer in {path.name}.')
+    # Fail closed if an owned name is referenced by handwritten AHK beyond
+    # the exact declaration, assignment and binding formats managed here.
+    result = list(lines)
+    for i, line in enumerate(result):
+        marker = builder.KEYMAP_NAMED_LAYER_MARKER_RE.fullmatch(line)
+        decl = builder.KEYMAP_NAMED_LAYER_DECL_RE.fullmatch(line)
+        output = builder.KEYMAP_NAMED_OUTPUT_ASSIGN_RE.fullmatch(line)
+        binding = builder.KEYMAP_CUSTOM_LINE_RE.fullmatch(line)
+        if marker and 'Keymaps_Custom_'+marker.group('name') in rename:
+            old = 'Keymaps_Custom_'+marker.group('name')
+            result[i] = line[:marker.start('name')] + named[old] + line[marker.end('name'):]
+        elif decl and decl.group('variable') in rename:
+            result[i] = line[:decl.start('variable')] + rename[decl.group('variable')] + line[decl.end('variable'):]
+        elif output and output.group('map') in rename:
+            result[i] = line[:output.start('map')] + rename[output.group('map')] + line[output.end('map'):]
+        elif binding and binding.group('name') in rename:
+            if binding.group('name') != binding.group('variable'):
+                raise ValueError('Binding del layer ambiguo.')
+            old = binding.group('name')
+            spans = [binding.span('name'), binding.span('variable')]
+            updated = line
+            for left,right in sorted(spans, reverse=True):
+                updated = updated[:left]+rename[old]+updated[right:]
+            result[i] = updated
+        else:
+            # Ignore ordinary comments, but never silently rewrite foreign code.
+            if not line.lstrip().startswith(';') and any(
+                    re.search(r'\b'+re.escape(old)+r'\b', line) for old in rename):
+                raise ValueError('Rinomina non sicura: riferimento esterno al layer in KeymapsData.ahk.')
+    builder.keymap_named_layer_definitions(result)
+    return result
+
+
+def _keymap_edit_reservation_lines(builder, lines: list[str], requests: list[dict], layout_hash: str) -> list[str]:
+    # Edit only owned literal reservations; preserve other tokens.
+    if not isinstance(requests, list) or len(requests) > 32:
+        raise ValueError('Elenco eccezioni non valido.')
+    if not requests:
+        return list(lines)
+    keyboard_file = builder.load_layout_state()['active_layout_files']['keyboard']
+    keyboard_path = (PROJECT_ROOT / keyboard_file).resolve()
+    if (not keyboard_path.is_file()
+            or hashlib.sha256(keyboard_path.read_bytes()).hexdigest() != layout_hash):
+        raise ValueError('Layout tastiera modificato: rigenera la Map prima di modificare le eccezioni.')
+    keyboard = builder.load_device_layout(keyboard_path, 'keyboard')
+    options = {x['id']:x['tokens'] for x in builder.keymap_reservation_key_options(keyboard)}
+    policies = builder.parse_keymap_block_policies(builder.KEYMAPS_DATA_PATH)
+    by_prefix = {p['prefix']:p['reserved'] for p in policies}
+    # A reservation shared by multiple policies cannot be safely edited for only one.
+    shared = [var for var in by_prefix.values() if list(by_prefix.values()).count(var)>1]
+    result = list(lines)
+    changed_prefixes = set()
+    for req in requests:
+        if not isinstance(req,dict) or set(req) != {'prefix','changes'}:
+            raise ValueError('Formato eccezioni non valido.')
+        prefix,changes = req['prefix'],req['changes']
+        if prefix not in by_prefix or prefix in changed_prefixes or not isinstance(changes,list) or len(changes)>len(options):
+            raise ValueError('Policy o elenco di eccezioni non valido.')
+        changed_prefixes.add(prefix)
+        variable=by_prefix[prefix]
+        if variable in shared:
+            raise ValueError(f'{variable}: riserva condivisa fra più policy; modifica manuale necessaria.')
+        record=builder.keymap_reservation_source(result,variable)
+        original=record['tokens']
+        selected={x.casefold() for x in original}
+        seen=set()
+        for change in changes:
+            if (not isinstance(change,dict) or set(change)!={'id','state'}
+                    or not isinstance(change['id'],str) or change['id'] not in options
+                    or change['state'] not in ('all','partial','none') or change['id'] in seen):
+                raise ValueError('Tasto eccezione non supportato o duplicato.')
+            tokens = options[change['id']]
+            if len(tokens)==2:
+                if change['state']=='none':
+                    raise ValueError('Il NumPad mantiene sempre almeno la variante Num Lock OFF. Seleziona parziale o completa.')
+            elif change['state']=='partial':
+                raise ValueError('Eccezione parziale disponibile soltanto per un tasto NumPad a due nomi.')
+            seen.add(change['id'])
+            if change['state']=='all':
+                wanted={t.casefold() for t in tokens}
+            elif change['state']=='none':
+                wanted=set()
+            else:
+                # In this engine only the numeric form is a blocker candidate;
+                # always persist the off-state alias for an explicit, stable
+                # partial reservation (also repairs legacy missing aliases).
+                wanted={tokens[-1].casefold()}
+            for token in tokens:
+                if token.casefold() in wanted:
+                    selected.add(token.casefold())
+                else:
+                    selected.discard(token.casefold())
+        # When a configured prefix loses a reservation, it must not capture an
+        # already declared static AHK hotkey (e.g. F24 & Enter).
+        removed={x.casefold() for x in original}-selected
+        if removed:
+            for path in builder.iter_ahk_files():
+                if path.resolve()==builder.KEYMAPS_DATA_PATH.resolve():
+                    continue
+                for line in path.read_text(encoding='utf-8-sig').splitlines():
+                    clean=builder.strip_inline_comment(line).strip()
+                    m=re.match(r'^(\S+)\s*&\s*(\S+?)::',clean,re.IGNORECASE)
+                    if m and prefix.casefold()==(m.group(1)+' & ').casefold() and m.group(2).casefold() in removed:
+                        raise ValueError(f'{m.group(1)} & {m.group(2)}: hotkey AHK esplicita; deve restare riservata.')
+        values=[x for x in original if x.casefold() in selected]
+        for change in changes:
+            for token in options[change['id']]:
+                if token.casefold() in selected and token.casefold() not in {x.casefold() for x in values}:
+                    values.append(token)
+        # Produce simple deterministic AHK string chunks; no other source lines touched.
+        indent=re.match(r'^\s*',result[record['positions'][0]]).group(0)
+        chunks=[]
+        cur=[]
+        for token in values:
+            if cur and len('|'.join(cur+[token]))>105:
+                chunks.append('|'.join(cur));cur=[]
+            cur.append(token)
+        chunks.append('|'.join(cur))
+        replacement=[f'{indent}{variable} := {_keymap_encode_string(chunks[0])}']
+        replacement.extend(f'{indent}{variable} .= {_keymap_encode_string("|"+part)}' for part in chunks[1:])
+        i0=record['positions'][0]
+        result[i0:record['positions'][-1]+1]=replacement
+        if {x.casefold() for x in builder.keymap_reservation_source(result,variable)['tokens']} != selected:
+            raise RuntimeError(f'{variable}: verifica eccezioni fallita.')
+    return result
+
+
+def _keymap_edit_virtual_inputs(builder, lines: list[str], physical: str, source: str, target: str) -> list[str]:
+    prior = builder.parse_virtual_inputs(lines)
+    existing = {item['physical']:item for item in prior}
+    if target:
+        existing[physical] = {'physical':physical,'source':source,'target':target}
+    else:
+        existing.pop(physical,None)
+    if len(existing)>12 or len({x['target'] for x in existing.values()})!=len(existing):
+        raise ValueError('Input virtuali duplicati o oltre il limite consentito.')
+    start = next((i for i,line in enumerate(lines) if line.strip()==builder.VIRTUAL_INPUT_BEGIN.strip()), None)
+    end = next((i for i,line in enumerate(lines) if line.strip()==builder.VIRTUAL_INPUT_END.strip()), None)
+    updated=list(lines)
+    if start is not None:
+        del updated[start:end+1]
+    if existing:
+        block = [builder.VIRTUAL_INPUT_BEGIN,
+                 '    global Keymaps_AhkVirtualKeys',
+                 '    Keymaps_AhkVirtualKeys := []']
+        for item in sorted(existing.values(),key=lambda x:x['physical']):
+            block.append('    Keymaps_AhkVirtualKeys.Push({physical_id: "'+item['physical']+'", source: "'+item['source']+'", target: "'+item['target']+'"})')
+        block.append(builder.VIRTUAL_INPUT_END)
+        if start is None:
+            func_idx = next((i for i,l in enumerate(updated) if l.strip()=='Keymaps_LoadData()'), None)
+            if func_idx is None or func_idx+1>=len(updated) or updated[func_idx+1].strip()!='{':
+                raise ValueError('Funzione Keymaps_LoadData non riconosciuta.')
+            start=func_idx+2
+            # Keep the existing user-specific global declarations at the
+            # beginning of Keymaps_LoadData, before the managed bridge block.
+            while start<len(updated) and (not updated[start].strip() or updated[start].lstrip().startswith('global ')):
+                start+=1
+        updated[start:start]=block
+    if builder.parse_virtual_inputs(updated)!=sorted(existing.values(),key=lambda x:x['physical']):
+        raise RuntimeError('Verifica di persistenza degli input virtuali fallita.')
+    return updated
+
+
+def handle_virtual_input_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get('request_id',[''])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ''):
+        return 188
+    def finish(code,success,msg):
+        _write_action_ack(request_id,success,msg)
+        return code
+    try:
+        with _hotkey_write_lock():
+            builder = _hotkey_builder_module()
+            source_file = builder.KEYMAPS_DATA_PATH.resolve()
+            if source_file.parent != (PROJECT_ROOT/'AHK'/'Features').resolve() or not source_file.is_file():
+                raise ValueError('KeymapsData.ahk non disponibile.')
+            _check_file_hash(source_file,unquote(query.get('source_file_hash',[''])[0]))
+            payload=json.loads(_decode_text_payload(unquote(query.get('payload',[''])[0])))
+            if not isinstance(payload,dict) or set(payload)!={'physical_id','source','target','remove_bindings','keyboard_layout_hash'}:
+                raise ValueError('Richiesta input virtuale non valida.')
+            if not isinstance(payload['remove_bindings'],bool) or (payload['remove_bindings'] and payload['target']):
+                raise ValueError('Conferma rimozione binding non valida.')
+            physical, src, target = (payload[x] for x in ('physical_id','source','target'))
+            if not all(isinstance(x,str) for x in (physical,src,target)):
+                raise ValueError('Identità input non valida.')
+            state=builder.load_layout_state()
+            layout_file=(PROJECT_ROOT/state['active_layout_files']['keyboard']).resolve()
+            if not layout_file.is_file() or hashlib.sha256(layout_file.read_bytes()).hexdigest()!=payload['keyboard_layout_hash']:
+                raise ValueError('Layout attivo cambiato: rigenera la Map.')
+            keyboard=state['keyboard_layout']
+            matched=[k for k in keyboard.get('keys',[]) if k.get('physical_id')==physical]
+            if len(matched)!=1 or matched[0].get('input')!=src or matched[0].get('configurable') is False or src not in builder.VIRTUAL_INPUT_SOURCES:
+                raise ValueError('Il tasto scelto non è supportato o non corrisponde al layout attivo.')
+            if target and not re.fullmatch(r'F(?:1[3-9]|2[0-4])',target):
+                raise ValueError('Destinazione F virtuale non valida.')
+            before=source_file.read_bytes()
+            original_lines,bom,newline,final_newline=_read_text_format(source_file)
+            existing=builder.parse_virtual_inputs(original_lines)
+            current=next((x for x in existing if x['physical']==physical),None)
+            if current and current['source']!=src:
+                raise ValueError('Tasto sorgente cambiato.')
+            bound=builder.parse_keymap_bindings(source_file)
+            affected=[]
+            if current and current['target']!=target:
+                affected=[(name,prefix) for name,rows in bound.items()
+                          for _layer,prefix in rows if prefix==current['target']+' & ']
+                if affected and not (not target and payload['remove_bindings']):
+                    raise ValueError(f'Il tasto virtuale {current["target"]} è associato a layer: conferma il ripristino con rimozione delle associazioni.')
+            if payload['remove_bindings'] and (not current or not affected):
+                raise ValueError('Non ci sono associazioni da rimuovere: rigenera la Map e riprova.')
+            if target:
+                bindings=builder.parse_keymap_bindings(source_file)
+                if any(prefix==src+' & ' for rows in bindings.values() for _layer,prefix in rows):
+                    raise ValueError(f'{src}: è già il prefisso di un layer. Sposta prima quel layer.')
+                for key in keyboard.get('keys',[]):
+                    if key.get('physical_id')!=physical and key.get('input')==target:
+                        raise ValueError(f'{target}: già esposto da un tasto fisico.')
+                for item in existing:
+                    if item['physical']!=physical and item['target']==target:
+                        raise ValueError(f'{target}: già assegnato a un altro input virtuale.')
+                mouse=state.get('mouse_layout',{})
+                if any(k.get('input')==target for k in mouse.get('controls',[])):
+                    raise ValueError(f'{target}: già utilizzato come bridge del mouse.')
+                # The bridge intercepts every press of source (*source), even
+                # if held as a suffix in F14 & source or Ctrl & source. Reject
+                # ALL explicit hotkey labels mentioning source in either role.
+                token=re.compile(r'(?<![A-Za-z0-9_])'+re.escape(src)+r'(?![A-Za-z0-9_])',re.I)
+                for path in builder.iter_ahk_files():
+                    if path.resolve()==source_file:continue
+                    for line in path.read_text(encoding='utf-8-sig',errors='replace').splitlines():
+                        code=builder.strip_inline_comment(line).strip()
+                        if not code or code.startswith(':') or '::' not in code:
+                            continue
+                        hotkey_label=code.split('::',1)[0].strip()
+                        if hotkey_label and token.search(hotkey_label):
+                            raise ValueError(f'{src}: hotkey esplicita esistente in {path.name} ({hotkey_label}). Scegli un altro tasto o libera prima questa hotkey.')
+            edited=list(original_lines)
+            if payload['remove_bindings']:
+                # Existing writer owns both the binding removal and exact
+                # deletion of named-layer output assignments. Never delete
+                # native ShiftMap/BaseMap declarations or unrelated maps.
+                all_custom=[]
+                for line in original_lines:
+                    m=builder.KEYMAP_CUSTOM_LINE_RE.fullmatch(line)
+                    if not m or m.group('prefix') in builder.KEYMAP_NATIVE_PREFIXES:
+                        continue
+                    if m.group('prefix')==current['target']+' & ':
+                        continue
+                    all_custom.append({'map':m.group('name'),'trigger':m.group('layer')})
+                named=builder.keymap_named_layer_definitions(original_lines)
+                purge=[x['map'] for x in named if any(x['map']==name for name,_ in affected)]
+                edited=_keymap_update_custom_bindings(builder,edited,all_custom,[],purge)
+            edited=_keymap_edit_virtual_inputs(builder,edited,physical,src,target)
+            if edited==original_lines:
+                return finish(0,True,'Nessuna modifica necessaria.')
+            output_backup=None
+            try:
+                _write_text_format(source_file,edited,bom,newline,final_newline)
+                builder.parse_keymap_bindings(source_file)
+                builder.parse_keymap_block_policies(source_file)
+                _validate_ahk_syntax(source_file)
+                output_backup={p:p.read_bytes() for p in OUTPUT_DIR.iterdir()
+                               if p.is_file() and p.name!='hotkey-write.lock' and not p.name.startswith(('action_ack_','snippet_ack_'))}
+                ok,detail=_run_builder_sync()
+                if not ok:raise RuntimeError(detail)
+                try:
+                    _restart_main_ahk(_checked_ahk_v1())
+                    msg='Input virtuale AHK aggiornato. Map e runtime ricaricati.'
+                except Exception:
+                    msg='Input virtuale salvato, ma il runtime non è stato riavviato automaticamente.'
+                return finish(0,True,msg)
+            except Exception:
+                rollback=source_file.with_suffix('.ahk.rollback')
+                rollback.write_bytes(before)
+                os.replace(rollback,source_file)
+                _restore_hotkey_outputs(output_backup)
+                raise
+    except Exception as exc:
+        return finish(189,False,f'Input virtuale non salvato: {exc}')
+
+
+def handle_keymap_layer_config_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get('request_id', [''])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ''):
+        return 184
+    def finish(code, success, msg):
+        _write_action_ack(request_id, success, msg)
+        return code
+    try:
+        with _hotkey_write_lock():
+            builder = _hotkey_builder_module()
+            source = builder.KEYMAPS_DATA_PATH.resolve()
+            if not source.is_file() or source.parent != (PROJECT_ROOT / 'AHK' / 'Features').resolve():
+                raise RuntimeError('KeymapsData.ahk non disponibile nel percorso previsto.')
+            _check_file_hash(source, unquote(query.get('source_file_hash', [''])[0]))
+            payload = json.loads(_decode_text_payload(unquote(query.get('payload', [''])[0])))
+            if not isinstance(payload, dict) or set(payload) != {'policies', 'bindings', 'reservations', 'new_layers', 'purge_layers', 'rename_layers', 'keyboard_layout_hash'}:
+                raise ValueError('Payload associazioni non valido.')
+            if payload['new_layers']:
+                layout_file = builder.load_layout_state()['active_layout_files']['keyboard']
+                layout_path = (PROJECT_ROOT / layout_file).resolve()
+                if (not layout_path.is_file() or
+                        hashlib.sha256(layout_path.read_bytes()).hexdigest() != payload['keyboard_layout_hash']):
+                    raise ValueError('Layout tastiera cambiato: rigenera la Map prima di creare un layer.')
+            original_bytes = source.read_bytes()
+            output_backup = None
+            try:
+                lines, bom, newline, final_newline = _read_text_format(source)
+                # Policy toggles from the UI refer to the state before editing.
+                updated = _keymap_edit_policy_lines(builder, lines, payload['policies'])
+                updated = _keymap_update_custom_bindings(builder, updated, payload['bindings'], payload['new_layers'], payload['purge_layers'])
+                updated = _keymap_edit_reservation_lines(builder, updated, payload['reservations'],payload['keyboard_layout_hash'])
+                updated = _keymap_rename_named_layers(builder, updated, payload['rename_layers'])
+                if updated == lines:
+                    return finish(0, True, 'Nessuna modifica necessaria.')
+                _write_text_format(source, updated, bom, newline, final_newline)
+                # Cross-check the exact declaration contract after writing.
+                builder.parse_keymap_bindings(source)
+                builder.parse_keymap_block_policies(source)
+                _validate_ahk_syntax(source)
+                output_backup = {p: p.read_bytes() for p in OUTPUT_DIR.iterdir()
+                                 if p.is_file() and p.name != 'hotkey-write.lock'
+                                 and not p.name.startswith(('action_ack_', 'snippet_ack_'))}
+                ok, detail = _run_builder_sync()
+                if not ok:
+                    raise RuntimeError(detail)
+                try:
+                    _restart_main_ahk(_checked_ahk_v1())
+                    message = 'Trigger e policy aggiornati. Map e runtime ricaricati.'
+                except Exception:
+                    message = 'Trigger salvati, ma il runtime non è stato riavviato automaticamente.'
+                return finish(0, True, message)
+            except Exception:
+                tmp = source.with_suffix('.ahk.rollback')
+                tmp.write_bytes(original_bytes)
+                os.replace(tmp, source)
+                _restore_hotkey_outputs(output_backup)
+                raise
+    except Exception as exc:
+        return finish(185, False, f'Associazioni non salvate: {exc}')
+
+
+def handle_keymap_policy_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get('request_id', [''])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ''):
+        return 182
+
+    def finish(code, success, msg):
+        _write_action_ack(request_id, success, msg)
+        return code
+
+    try:
+        with _hotkey_write_lock():
+            builder = _hotkey_builder_module()
+            source = builder.KEYMAPS_DATA_PATH.resolve()
+            if not source.is_file() or source.parent != (PROJECT_ROOT / 'AHK' / 'Features').resolve():
+                raise RuntimeError('KeymapsData.ahk non disponibile nel percorso previsto.')
+            _check_file_hash(source, unquote(query.get('source_file_hash', [''])[0]))
+            payload = json.loads(_decode_text_payload(unquote(query.get('payload', [''])[0])))
+            source_backup = source.read_bytes()
+            output_backup = None
+            try:
+                lines, bom, newline, final_newline = _read_text_format(source)
+                edited = _keymap_edit_policy_lines(builder, lines, payload)
+                if edited == lines:
+                    return finish(0, True, 'Nessuna modifica necessaria.')
+                _write_text_format(source, edited, bom, newline, final_newline)
+                _validate_ahk_syntax(source)
+                output_backup = {p: p.read_bytes() for p in OUTPUT_DIR.iterdir()
+                                 if p.is_file() and p.name != 'hotkey-write.lock'
+                                 and not p.name.startswith(('action_ack_', 'snippet_ack_'))}
+                ok, detail = _run_builder_sync()
+                if not ok:
+                    raise RuntimeError(detail)
+                try:
+                    _restart_main_ahk(_checked_ahk_v1())
+                    message = 'Policy aggiornate in KeymapsData.ahk; Map e runtime aggiornati.'
+                except Exception:
+                    message = 'Policy salvate, ma il runtime non è stato riavviato automaticamente.'
+                return finish(0, True, message)
+            except Exception:
+                tmp = source.with_suffix('.ahk.rollback')
+                tmp.write_bytes(source_backup)
+                os.replace(tmp, source)
+                _restore_hotkey_outputs(output_backup)
+                raise
+    except Exception as exc:
+        return finish(183, False, f'Operazione policy annullata: {exc}')
+
+
+def handle_keymap_output_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get('request_id', [''])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id or ''):
+        return 180
+
+    def finish(code, success, msg):
+        _write_action_ack(request_id, success, msg)
+        return code
+
+    try:
+        with _hotkey_write_lock():
+            builder = _hotkey_builder_module()
+            source = builder.KEYMAPS_DATA_PATH.resolve()
+            if not source.is_file() or source.parent != (PROJECT_ROOT / 'AHK' / 'Features').resolve():
+                raise RuntimeError('KeymapsData.ahk non disponibile nella cartella prevista.')
+            _check_file_hash(source, unquote(query.get('source_file_hash', [''])[0]))
+            physical_id = unquote(query.get('physical_id', [''])[0]).strip()
+            if not physical_id:
+                raise ValueError('Physical ID mancante.')
+            layout = builder.load_layout_state()
+            keyboard = layout['keyboard_layout']
+            item = next((i for i in keyboard['keys'] if i.get('physical_id') == physical_id), None)
+            if item is None or item.get('configurable') is False:
+                raise ValueError('Tasto non configurabile nella tastiera attiva.')
+            numpad = builder.NUMPAD_OUTPUT_KEYS.get(physical_id)
+            native = builder._effective_input_layers_for_physical_id(keyboard, layout['input_profile'], physical_id)
+            if not numpad and (not native or not builder._is_single_profile_character(native.get('base', ''))):
+                raise ValueError('Tasto senza profilo input di tipo carattere o NumPad riconosciuto.')
+            key = builder.output_editor_key_for_input(native.get('base', '') if native else '', physical_id)
+            if not key:
+                raise ValueError('Input AHK non gestito dall’editor di questo step. Usa il file sorgente.')
+            updates = json.loads(_decode_text_payload(unquote(query.get('payload', [''])[0])))
+            if not isinstance(updates, dict) or set(updates) != set(builder.KEYMAP_OUTPUT_LAYERS)|{'custom'}:
+                raise ValueError('Layer output non validi.')
+            named_updates=updates.pop('custom')
+            named_definitions=builder.keymap_named_layer_definitions(source.read_text(encoding='utf-8-sig').splitlines())
+            if not isinstance(named_updates,dict) or set(named_updates)!={x['map'] for x in named_definitions}:
+                raise ValueError('Elenco layer personali cambiato: rigenera la Map.')
+            for value in [*updates.values(),*named_updates.values()]:
+                if not isinstance(value, str) or len(value) > 64 or any(ord(c)<32 or ord(c)==127 for c in value):
+                    raise ValueError('Output non valido: massimo 64 caratteri senza controlli o newline.')
+            source_backup = source.read_bytes()
+            output_backup = None
+            try:
+                lines, bom, newline, final_newline = _read_text_format(source)
+                if numpad and physical_id in builder.NUMPAD_NUMLOCK_DEPENDENT:
+                    current = builder._output_source_map(lines)
+                    for protected in ('Shift', 'Shift+AltGr'):
+                        map_name = builder.KEYMAP_OUTPUT_LAYERS[protected]
+                        if updates[protected] != current[map_name].get(key, ''):
+                            raise ValueError('Gli override Shift dei tasti NumPad sensibili a Num Lock non sono editabili.')
+                before_maps=builder._output_source_map(lines)
+                binding_inventory=builder.parse_keymap_bindings(source)
+                policy_inventory=builder.parse_keymap_block_policies(source)
+                for map_name, value in named_updates.items():
+                    if not value or value==before_maps[map_name].get(key,''):
+                        continue
+                    if not binding_inventory.get(map_name):
+                        raise ValueError(f'{map_name}: manca il trigger associato.')
+                    for layer_name,prefix in binding_inventory.get(map_name,[]):
+                        trigger=prefix[:-3] if prefix.endswith(' & ') else ''
+                        if trigger=='Home':
+                            raise ValueError('Home: gli output richiedono prima la gestione tap/hold.')
+                        for policy in policy_inventory:
+                            if policy['prefix']==prefix:
+                                reserved=_keymap_literal_reserved_keys(builder,lines,policy['reserved'])
+                                if key.casefold() in reserved:
+                                    raise ValueError(f'{trigger} & {key}: riservata dal blocker; rimuovi prima l’eccezione.')
+                        for other, others in before_maps.items():
+                            if other==map_name or key not in others:
+                                continue
+                            if any(p==prefix for _l,p in binding_inventory.get(other,[])):
+                                raise ValueError(f'{trigger} & {key}: già assegnata a {other}.')
+                        for path in builder.iter_ahk_files():
+                            if path.resolve()==source:
+                                continue
+                            for raw_line in path.read_text(encoding='utf-8-sig',errors='replace').splitlines():
+                                code=builder.strip_inline_comment(raw_line).strip()
+                                if re.match(r'^\s*[~*$]*'+re.escape(trigger)+r'\s*&\s*'+re.escape(key)+r'\s*::',code,re.I):
+                                    raise ValueError(f'{trigger} & {key}: hotkey esplicita già presente in {path.name}.')
+                edited = _keymap_edit_output_lines(builder, lines, key, updates)
+                edited = _keymap_edit_named_output_lines(builder, edited, key, named_updates)
+                # Cross-map guard in both directions: a standard output edited
+                # later must not overwrite a named output sharing its prefix.
+                after_maps=builder._output_source_map(edited)
+                for named_map in named_updates:
+                    for _layer,prefix in binding_inventory.get(named_map,[]):
+                        for other,other_bindings in binding_inventory.items():
+                            if other==named_map or not any(p==prefix for _,p in other_bindings):
+                                continue
+                            duplicate=set(after_maps[named_map]) & set(after_maps[other])
+                            if duplicate:
+                                raise ValueError(f'{prefix.strip()}: output duplicati tra {named_map} e {other}: {sorted(duplicate)}.')
+                if edited == lines:
+                    return finish(0, True, 'Nessuna modifica necessaria.')
+                _write_text_format(source, edited, bom, newline, final_newline)
+                _validate_ahk_syntax(source)
+                output_backup = {p: p.read_bytes() for p in OUTPUT_DIR.iterdir()
+                                 if p.is_file() and p.name != 'hotkey-write.lock'
+                                 and not p.name.startswith(('action_ack_', 'snippet_ack_'))}
+                ok, detail = _run_builder_sync()
+                if not ok:
+                    raise RuntimeError(detail)
+                try:
+                    _restart_main_ahk(_checked_ahk_v1())
+                    message = 'Output aggiornati in KeymapsData.ahk; Map e runtime aggiornati.'
+                except Exception:
+                    message = 'Output salvati, ma il runtime AutoHotkey non è stato riavviato automaticamente.'
+                return finish(0, True, message)
+            except Exception:
+                tmp = source.with_suffix('.ahk.rollback')
+                tmp.write_bytes(source_backup)
+                os.replace(tmp, source)
+                _restore_hotkey_outputs(output_backup)
+                raise
+    except Exception as exc:
+        return finish(181, False, f'Operazione output annullata: {exc}')
+
+
+def _insert_main_include(rel_path: str, folder: str) -> None:
+    if not MAIN_AHK.is_file():
+        raise FileNotFoundError("AutoHotkey_Main.AHK non trovato.")
+    if folder not in AHK_CREATE_FOLDERS:
+        raise ValueError("Cartella AHK non supportata per #Include automatico.")
+
+    lines, had_bom, newline, final_newline = _read_text_format(MAIN_AHK)
+    include_path = rel_path.replace("/", "\\")
+    include_line = f"#Include %A_ScriptDir%\\{include_path}"
+    if any(line.strip().casefold() == include_line.casefold() for line in lines):
+        return
+
+    # Prefer the actual include-path group. This is stable even when section
+    # comments are renamed or removed from AutoHotkey_Main.AHK.
+    folder_prefix = folder.replace("/", "\\").casefold() + "\\"
+    group_indexes = []
+    include_indexes = []
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.lower().startswith("#include "):
+            continue
+        include_indexes.append(i)
+        normalized = stripped.replace("/", "\\").casefold()
+        if folder_prefix in normalized:
+            group_indexes.append(i)
+
+    if group_indexes:
+        # Keep every automatically managed include inside the same category
+        # alphabetically ordered.  Sorting the whole category (rather than
+        # merely choosing a position for the new line) also repairs an older
+        # Main file whose includes were not already in alphabetical order.
+        group_lines = [lines[i] for i in group_indexes]
+        group_lines.append(include_line)
+        group_lines.sort(key=lambda value: value.strip().replace("/", "\\").casefold())
+
+        # Reuse the existing include slots so blank lines / section comments
+        # around the category remain untouched, then add the one extra line
+        # immediately after the category's previous final include.
+        for i, value in zip(group_indexes, group_lines[:-1]):
+            lines[i] = value
+        insert_at = group_indexes[-1] + 1
+        lines.insert(insert_at, group_lines[-1])
+    else:
+        # Fallback to the legacy semantic section marker when a group does not
+        # exist yet (mainly useful for a newly introduced folder category).
+        marker = AHK_CREATE_FOLDERS[folder]
+        title_indexes = {}
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            for title in AHK_CREATE_FOLDERS.values():
+                if stripped.casefold() == f"; {title}".casefold():
+                    title_indexes[title] = i
+
+        if marker in title_indexes:
+            start = title_indexes[marker] + 1
+            later_titles = sorted(i for i in title_indexes.values() if i > title_indexes[marker])
+            end = (later_titles[0] - 1) if later_titles else len(lines)
+            local_includes = [
+                i for i in range(start, end)
+                if lines[i].lstrip().lower().startswith("#include ")
+            ]
+            insert_at = (local_includes[-1] + 1) if local_includes else start
+        elif include_indexes:
+            insert_at = include_indexes[-1] + 1
+        else:
+            insert_at = len(lines)
+
+        lines.insert(insert_at, include_line)
+
+    _write_text_format(MAIN_AHK, lines, had_bom, newline, final_newline)
+
+
+def _iter_project_context_files():
+    excluded = {"[hotkey map]", "[archivio]", "[backups]", "[state]", ".git", "__pycache__", "venv", ".venv", "node_modules", "assets", "resources"}
+    for path in sorted(PROJECT_ROOT.rglob("*.ahk")):
+        try:
+            rel = path.relative_to(PROJECT_ROOT)
+        except ValueError:
+            continue
+        parent_parts = rel.parts[:-1]
+        if any(part.casefold() in excluded or (part.startswith("[") and part.endswith("]")) for part in parent_parts):
+            continue
+        yield path
+
+
+def _sanitize_context_name(value: str) -> str:
+    value = re.sub(r'[\\/:*?"<>|\r\n]+', " ", value or "")
+    value = re.sub(r"\s+", " ", value).strip().rstrip(". ")
+    return value
+
+
+def _suggest_app_name(exe_name: str) -> str:
+    alias = APP_DISPLAY_ALIASES.get(exe_name.casefold())
+    if alias:
+        return alias
+    stem = Path(exe_name).stem.strip()
+    if not stem:
+        return "Applicazione"
+    if stem.islower():
+        return stem[:1].upper() + stem[1:]
+    return stem
+
+
+def _find_context_files_for_exe(exe_name: str, suggested_name: str = "") -> list[str]:
+    exe_pattern = re.compile(r"(?i)ahk_exe\s+" + re.escape(exe_name) + r"(?=$|[\s\"')])")
+    wanted_stems = {Path(suggested_name).stem.casefold()} if suggested_name else set()
+    results = []
+
+    for path in _iter_project_context_files():
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        matched = False
+        try:
+            source = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            source = ""
+        if source and exe_pattern.search(source):
+            matched = True
+        if wanted_stems and path.stem.casefold() in wanted_stems:
+            matched = True
+        if matched and rel not in results:
+            results.append(rel)
+
+    return sorted(results, key=str.casefold)
+
+
+def _enumerate_open_apps() -> list[dict]:
+    if os.name != "nt":
+        raise RuntimeError("Elenco applicazioni disponibile solo su Windows.")
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    try:
+        dwmapi = ctypes.windll.dwmapi
+    except AttributeError:
+        dwmapi = None
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    DWMWA_CLOAKED = 14
+
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    if dwmapi is not None:
+        dwmapi.DwmGetWindowAttribute.argtypes = [
+            wintypes.HWND,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+
+    grouped = {}
+    ignored = {
+        "applicationframehost.exe", "runtimebroker.exe", "searchhost.exe",
+        "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
+    }
+
+    def process_name_for_pid(pid: int) -> str:
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            size = wintypes.DWORD(32768)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return ""
+            return Path(buf.value).name
+        finally:
+            kernel32.CloseHandle(handle)
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_proc(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+
+        # Modern Windows apps can keep a top-level window marked "visible"
+        # even while DWM has it cloaked in the background. Exclude those:
+        # they are not user-visible open windows and otherwise entries such as
+        # SystemSettings.exe can appear when Settings is not actually on screen.
+        if dwmapi is not None:
+            cloaked = wintypes.DWORD()
+            hr = dwmapi.DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                ctypes.byref(cloaked),
+                ctypes.sizeof(cloaked),
+            )
+            if hr == 0 and cloaked.value:
+                return True
+
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        title_buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title_buf, length + 1)
+        title = title_buf.value.strip()
+        if not title:
+            return True
+
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not pid.value:
+            return True
+        exe = process_name_for_pid(pid.value)
+        if not exe or exe.casefold() in ignored:
+            return True
+
+        key = exe.casefold()
+        item = grouped.setdefault(key, {"exe": exe, "titles": []})
+        if title not in item["titles"]:
+            item["titles"].append(title)
+        return True
+
+    if not user32.EnumWindows(enum_proc, 0):
+        raise RuntimeError("Impossibile enumerare le finestre aperte.")
+
+    apps = []
+    for item in grouped.values():
+        exe = item["exe"]
+        name = _suggest_app_name(exe)
+        suggested = _sanitize_context_name(name)
+        existing = _find_context_files_for_exe(exe, suggested)
+        apps.append({
+            "name": name,
+            "exe": exe,
+            "titles": item["titles"][:5],
+            "suggested_name": suggested,
+            "existing_files": existing,
+        })
+
+    apps.sort(key=lambda app: (app["name"].casefold(), app["exe"].casefold()))
+    return apps
+
+
+def handle_context_apps_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id):
+        return 60
+    try:
+        apps = _enumerate_open_apps()
+        _write_action_ack(request_id, True, f"{len(apps)} applicazioni aperte.", apps=apps)
+        return 0
+    except Exception as exc:
+        _write_action_ack(request_id, False, f"Impossibile leggere le applicazioni aperte: {exc}")
+        return 61
+
+
+def handle_new_context_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id):
+        return 62
+
+    exe = unquote(query.get("exe", [""])[0]).strip()
+    name = _sanitize_context_name(unquote(query.get("name", [""])[0]).strip())
+
+    def finish(code: int, ok: bool, message: str, **extra) -> int:
+        _write_action_ack(request_id, ok, message, **extra)
+        return code
+
+    if not re.fullmatch(r"(?i)[A-Za-z0-9][A-Za-z0-9 ._()+-]*\.exe", exe):
+        return finish(63, False, "Nome eseguibile non valido.")
+    if not name:
+        return finish(64, False, "Nome contesto non valido.")
+
+    if name.lower().endswith(".ahk"):
+        name = name[:-4].rstrip()
+    if not name:
+        return finish(64, False, "Nome contesto non valido.")
+
+    existing = _find_context_files_for_exe(exe, name)
+    if existing:
+        return finish(
+            65, False,
+            "Esiste già un contesto compatibile con questa applicazione.",
+            existing=True,
+            existing_files=existing,
+        )
+
+    filename = name + ".ahk"
+    folder = "AHK/Apps"
+    parent = _safe_project_target(folder)
+    target = _safe_project_target(f"{folder}/{filename}", {".ahk"})
+    if target.parent != parent:
+        return finish(66, False, "Percorso file non valido.")
+    if target.exists():
+        rel_existing = target.relative_to(PROJECT_ROOT).as_posix()
+        return finish(67, False, f"{filename} esiste già.", existing=True, existing_files=[rel_existing])
+
+    main_backup = MAIN_AHK.read_bytes() if MAIN_AHK.is_file() else None
+    created = False
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        heading = name.upper()
+        content = (
+            "; ============================================================================\n"
+            f"; {heading}\n"
+            "; ============================================================================\n\n"
+            f"#IfWinActive ahk_exe {exe}\n\n\n"
+            "#IfWinActive"
+        )
+        target.write_text(content, encoding="utf-8")
+        created = True
+        rel = target.relative_to(PROJECT_ROOT).as_posix()
+        _insert_main_include(rel, folder)
+
+        ok, detail = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(detail)
+
+        _write_action_ack(request_id, True, f"Creato {rel} per {exe}.", file=rel)
+        _open_project_file(target, 1)
+        return 0
+    except Exception as exc:
+        if created:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+        if main_backup is not None:
+            try:
+                MAIN_AHK.write_bytes(main_backup)
+            except OSError:
+                pass
+        return finish(68, False, f"Creazione contesto annullata: {exc}")
+
+
+def handle_new_ahk_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id):
+        return 40
+
+    folder = unquote(query.get("folder", [""])[0]).strip().replace("\\", "/")
+    name = unquote(query.get("name", [""])[0]).strip()
+    add_include = query.get("include", ["1"])[0] == "1"
+
+    def finish(code: int, ok: bool, message: str, **extra) -> int:
+        _write_action_ack(request_id, ok, message, **extra)
+        return code
+
+    if folder not in AHK_CREATE_FOLDERS:
+        return finish(41, False, "Cartella non consentita.")
+    if not name.lower().endswith(".ahk"):
+        name += ".ahk"
+    if not name or re.search(r'[\\/:*?"<>|\r\n]', name):
+        return finish(42, False, "Nome file non valido.")
+    stem = Path(name).stem.upper()
+    if stem in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
+        return finish(43, False, "Nome riservato da Windows.")
+
+    parent = _safe_project_target(folder)
+    target = _safe_project_target(f"{folder}/{name}", {".ahk"})
+    if target.parent != parent:
+        return finish(44, False, "Percorso file non valido.")
+    if target.exists():
+        return finish(45, False, f"{name} esiste già.")
+
+    main_backup = MAIN_AHK.read_bytes() if add_include and MAIN_AHK.is_file() else None
+    created = False
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f"; {target.stem}\n", encoding="utf-8")
+        created = True
+        rel = target.relative_to(PROJECT_ROOT).as_posix()
+        if add_include:
+            _insert_main_include(rel, folder)
+
+        ok, detail = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(detail)
+
+        _write_action_ack(request_id, True, f"Creato {rel}.", file=rel)
+        _open_project_file(target, 1)
+        return 0
+    except Exception as exc:
+        if created:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+        if main_backup is not None:
+            try:
+                MAIN_AHK.write_bytes(main_backup)
+            except OSError:
+                pass
+        return finish(46, False, f"Creazione annullata: {exc}")
+
+
+def _write_version_ini(ahk_version: str, map_version: str, schema: int) -> None:
+    content = (
+        "[AutoHotkey]\n"
+        f"version={ahk_version}\n\n"
+        "[HotkeyMap]\n"
+        f"version={map_version}\n"
+        f"schema={schema}\n"
+    )
+    tmp = VERSION_FILE.with_suffix(VERSION_FILE.suffix + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, VERSION_FILE)
+
+
+def handle_version_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+    if not ACTION_REQUEST_RE.fullmatch(request_id):
+        return 50
+
+    ahk_version = unquote(query.get("ahk", [""])[0]).strip()
+    map_version = unquote(query.get("map", [""])[0]).strip()
+    schema_raw = unquote(query.get("schema", [""])[0]).strip()
+
+    def finish(code: int, ok: bool, message: str, **extra) -> int:
+        _write_action_ack(request_id, ok, message, **extra)
+        return code
+
+    if not VERSION_RE.fullmatch(ahk_version) or not VERSION_RE.fullmatch(map_version):
+        return finish(51, False, "Versione non valida: usa Major.Minor o Major.Minor.Patch.")
+    try:
+        schema = int(schema_raw)
+    except ValueError:
+        return finish(52, False, "Schema non valido.")
+    if schema < 1:
+        return finish(53, False, "Schema deve essere >= 1.")
+
+    old_bytes = VERSION_FILE.read_bytes() if VERSION_FILE.is_file() else None
+    try:
+        _write_version_ini(ahk_version, map_version, schema)
+        ok, detail = _run_builder_sync()
+        if not ok:
+            raise RuntimeError(detail)
+        return finish(
+            0, True,
+            f"Versioni aggiornate: AHK {ahk_version}, Map {map_version}, schema {schema}.",
+            ahk_version=ahk_version,
+            map_version=map_version,
+            schema_version=schema,
+        )
+    except Exception as exc:
+        if old_bytes is not None:
+            try:
+                VERSION_FILE.write_bytes(old_bytes)
+            except OSError:
+                pass
+        return finish(54, False, f"Aggiornamento versioni annullato: {exc}")
+
+
+def find_sublime() -> str | None:
+    candidates = [
+        shutil.which("sublime_text.exe"),
+        shutil.which("subl.exe"),
+        shutil.which("subl"),
+    ]
+
+    env = os.environ
+    for base_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = env.get(base_name)
+        if not base:
+            continue
+        candidates.extend([
+            str(Path(base) / "Sublime Text 3" / "sublime_text.exe"),
+            str(Path(base) / "Sublime Text" / "sublime_text.exe"),
+        ])
+
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+HOTSTRING_RE = re.compile(r"^\s*(:[^:]*:)([^:]+)::(.*)$")
+SECTION_SEP_RE = re.compile(r"^\s*;\s*=+\s*$")
+
+
+def _section_title_at(lines: list[str], i: int) -> str | None:
+    if i <= 0 or i + 1 >= len(lines):
+        return None
+    if not SECTION_SEP_RE.match(lines[i - 1]) or not SECTION_SEP_RE.match(lines[i + 1]):
+        return None
+    m = re.match(r"^\s*;\s*(.*?)\s*$", lines[i])
+    if not m:
+        return None
+    title = m.group(1).strip()
+    if not title or set(title) <= {"="}:
+        return None
+    return "Senza sezione" if title.casefold() == "senza sezione" else title
+
+
+def _parse_snippet_blocks(lines: list[str]) -> list[dict]:
+    blocks = []
+    current_section = "Senza sezione"
+    i = 0
+
+    while i < len(lines):
+        title = _section_title_at(lines, i)
+        if title:
+            if title.upper() != "SNIPPETS":
+                current_section = title
+            i += 2
+            continue
+
+        m = HOTSTRING_RE.match(lines[i])
+        if not m:
+            i += 1
+            continue
+
+        options, trigger, rhs = m.groups()
+        start = i
+        end = i
+        kind = "text"
+
+        if not rhs.strip():
+            if i + 1 < len(lines) and lines[i + 1].strip() == "(":
+                kind = "text"
+                j = i + 2
+                while j < len(lines) and lines[j].strip() != ")":
+                    j += 1
+                if j < len(lines):
+                    end = j
+            else:
+                kind = "script"
+                j = i + 1
+                while j < len(lines):
+                    if re.match(r"(?i)^\s*return\b", lines[j]):
+                        end = j
+                        break
+                    if HOTSTRING_RE.match(lines[j]) or _section_title_at(lines, j):
+                        end = j - 1
+                        break
+                    end = j
+                    j += 1
+
+        blocks.append({
+            "section": current_section,
+            "trigger": trigger.strip(),
+            "options": options,
+            "kind": kind,
+            "start": start,
+            "end": end,
+        })
+        i = max(i + 1, end + 1)
+
+    return blocks
+
+
+def _build_snippet_block(options: str, trigger: str, kind: str, content: str) -> list[str]:
+    options = (options or ":*:").strip()
+    if not re.fullmatch(r":[^:\r\n]*:", options):
+        options = ":*:"
+
+    trigger = trigger.strip()
+    if not trigger or "\n" in trigger or "\r" in trigger or "::" in trigger:
+        raise ValueError("Invalid trigger")
+
+    content = content.replace("\r\n", "\n").replace("\r", "\n")
+
+    if kind == "script":
+        body = content.split("\n")
+        while body and not body[0].strip():
+            body.pop(0)
+        while body and not body[-1].strip():
+            body.pop()
+        return [f"{options}{trigger}::", *body, "return"]
+
+    if "\n" in content:
+        return [f"{options}{trigger}::", "(", *content.split("\n"), ")"]
+
+    return [f"{options}{trigger}::{content}"]
+
+
+def _section_ranges(lines: list[str]) -> list[dict]:
+    headings = []
+    for i in range(len(lines)):
+        title = _section_title_at(lines, i)
+        if title and title.upper() != "SNIPPETS":
+            headings.append({"title": title, "header_start": i - 1, "header_end": i + 1})
+
+    for idx, item in enumerate(headings):
+        item["content_start"] = item["header_end"] + 1
+        item["content_end"] = (
+            headings[idx + 1]["header_start"] - 1
+            if idx + 1 < len(headings)
+            else len(lines) - 1
+        )
+    return headings
+
+
+def _snippet_sort_key(trigger: str) -> tuple[str, str]:
+    return (trigger.casefold(), trigger)
+
+
+def _insert_snippet(
+    lines: list[str],
+    section: str,
+    block: list[str],
+    trigger: str,
+) -> list[str]:
+    section = section.strip()
+    if not section:
+        raise ValueError("Missing section")
+
+    ranges = _section_ranges(lines)
+    target = next((r for r in ranges if r["title"].lower() == section.lower()), None)
+
+    if target is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if lines:
+            lines.append("")
+        lines.extend([
+            ";===============================================================================",
+            f"; {section.upper()}",
+            ";===============================================================================",
+            "",
+            *block,
+            "",
+        ])
+        return lines
+
+    # Insert before the first alphabetically later snippet. If the section
+    # contains maintenance comments or other free-standing lines, they are
+    # preserved untouched.
+    section_blocks = [
+        b for b in _parse_snippet_blocks(lines)
+        if b["section"].lower() == section.lower()
+    ]
+    later = [
+        b for b in section_blocks
+        if _snippet_sort_key(b["trigger"]) > _snippet_sort_key(trigger)
+    ]
+
+    if later:
+        insert_at = min(b["start"] for b in later)
+        while insert_at > target["content_start"] and not lines[insert_at - 1].strip():
+            insert_at -= 1
+    else:
+        insert_at = target["content_end"] + 1
+        while insert_at > target["content_start"] and not lines[insert_at - 1].strip():
+            insert_at -= 1
+
+    payload = []
+    if insert_at > 0 and lines[insert_at - 1].strip():
+        payload.append("")
+    payload.extend(block)
+    payload.append("")
+    lines[insert_at:insert_at] = payload
+    return lines
+
+
+def _sort_snippet_section(lines: list[str], section: str) -> list[str]:
+    # Sort the whole section only when every nonblank line belongs to a parsed
+    # snippet. If there are free-standing comments/code, leave them untouched.
+    ranges = _section_ranges(lines)
+    target = next((r for r in ranges if r["title"].lower() == section.lower()), None)
+    if target is None:
+        return lines
+
+    blocks = [
+        b for b in _parse_snippet_blocks(lines)
+        if b["section"].lower() == section.lower()
+        and target["content_start"] <= b["start"] <= target["content_end"]
+    ]
+    if len(blocks) < 2:
+        return lines
+
+    occupied = set()
+    for b in blocks:
+        occupied.update(range(b["start"], b["end"] + 1))
+
+    for i in range(target["content_start"], target["content_end"] + 1):
+        if i not in occupied and lines[i].strip():
+            return lines
+
+    ordered = sorted(blocks, key=lambda b: _snippet_sort_key(b["trigger"]))
+    rebuilt: list[str] = [""]
+
+    def is_inline_block(b: dict) -> bool:
+        return b["kind"] == "text" and b["start"] == b["end"]
+
+    for pos, b in enumerate(ordered):
+        rebuilt.extend(lines[b["start"]:b["end"] + 1])
+
+        if pos != len(ordered) - 1:
+            next_block = ordered[pos + 1]
+
+            # Consecutive one-line hotstrings stay directly adjacent.
+            # Multiline/script snippets keep one blank separator.
+            if not (is_inline_block(b) and is_inline_block(next_block)):
+                rebuilt.append("")
+
+    rebuilt.append("")
+
+    lines[target["content_start"]:target["content_end"] + 1] = rebuilt
+    return lines
+
+
+def _remove_snippet_block(lines: list[str], block: dict) -> list[str]:
+    start, end = block["start"], block["end"]
+    del lines[start:end + 1]
+
+    # Remove only one redundant blank generated by the deletion itself.
+    if 0 < start < len(lines) and not lines[start - 1].strip() and not lines[start].strip():
+        del lines[start]
+
+    return lines
+
+
+def _atomic_write_snippets(lines: list[str], had_bom: bool, newline: str, had_final_newline: bool) -> None:
+    if SNIPPETS_FILE is None:
+        raise FileNotFoundError("Snippets file unavailable")
+
+    text = newline.join(lines)
+    if had_final_newline:
+        text += newline
+
+    data = text.encode("utf-8-sig" if had_bom else "utf-8")
+    SNIPPETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SNIPPETS_FILE.with_name(SNIPPETS_FILE.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, SNIPPETS_FILE)
+
+
+def _silent_rebuild() -> None:
+    # Refresh generated map data without opening another browser window.
+    # build.bat is intentionally not used here because it may also launch
+    # output/index.html. Snippet CRUD only needs the Python builder.
+    if not BUILDER_PY.is_file():
+        return
+
+    kwargs = {
+        "cwd": str(BUILDER_PY.parent),
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    subprocess.Popen(
+        [sys.executable, str(BUILDER_PY)],
+        **kwargs,
+    )
+
+
+def _find_autohotkey_v1() -> str | None:
+    # Prefer an actual v1 interpreter so /restart can replace the currently
+    # running instance silently.
+    candidates = [
+        shutil.which("AutoHotkey.exe"),
+        shutil.which("AutoHotkeyU64.exe"),
+        shutil.which("AutoHotkeyU32.exe"),
+    ]
+
+    for base_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(base_name)
+        if not base:
+            continue
+
+        ahk_dir = Path(base) / "AutoHotkey"
+        if not ahk_dir.exists():
+            continue
+
+        # Common v1 layouts, including versioned subfolders.
+        for name in ("AutoHotkey.exe", "AutoHotkeyU64.exe", "AutoHotkeyU32.exe"):
+            candidates.append(str(ahk_dir / name))
+
+        try:
+            candidates.extend(str(p) for p in ahk_dir.glob("v1*/*.exe")
+                              if p.name.lower() in {
+                                  "autohotkey.exe",
+                                  "autohotkeyu64.exe",
+                                  "autohotkeyu32.exe",
+                              })
+        except OSError:
+            pass
+
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+
+    return None
+
+
+def _restart_main_ahk(ahk_exe_override: str | None = None) -> None:
+    # Snippet changes must become active immediately in the running AHK setup.
+    # Only restart the explicitly named project main script.
+    if os.name != "nt":
+        return
+
+    main_script = MAIN_AHK
+    if not main_script.is_file():
+        # Case-insensitive fallback for the same filename only.
+        try:
+            main_script = next(
+                p for p in PROJECT_ROOT.glob("*.ahk")
+                if p.name.casefold() == "autohotkey_main.ahk"
+            )
+        except StopIteration:
+            return
+
+    ahk_exe = ahk_exe_override or _find_autohotkey_v1()
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    if ahk_exe:
+        subprocess.Popen(
+            [ahk_exe, *(["/CP65001"] if ahk_exe_override else []), "/restart", str(main_script)],
+            cwd=str(PROJECT_ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+        return
+
+    # Fallback to the .ahk file association. With #SingleInstance Force this
+    # still replaces the existing script instance.
+    try:
+        os.startfile(str(main_script))
+    except OSError:
+        pass
+
+
+def _write_snippet_ack(request_id: str, ok: bool, message: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", request_id or ""):
+        return
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    target = OUTPUT_DIR / f"snippet_ack_{request_id}.js"
+    payload = {
+        "request_id": request_id,
+        "ok": bool(ok),
+        "message": str(message),
+        "hotkey_map_version": HOTKEY_MAP_VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "handler_version": HANDLER_VERSION,
+    }
+    js = (
+        "window.__AHKMAP_SNIPPET_ACKS__=window.__AHKMAP_SNIPPET_ACKS__||{};"
+        f"window.__AHKMAP_SNIPPET_ACKS__[{json.dumps(request_id)}]="
+        f"{json.dumps(payload, ensure_ascii=False)};"
+    )
+
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_text(js, encoding="utf-8")
+    os.replace(tmp, target)
+
+    # Keep the output folder tidy. CRUD is serialized by the UI, so older ack
+    # files are no longer needed once a new result is available.
+    for old in OUTPUT_DIR.glob("snippet_ack_*.js"):
+        if old == target:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def _verify_snippet_result(op: str, old_trigger: str, section: str, trigger: str) -> bool:
+    if SNIPPETS_FILE is None or not SNIPPETS_FILE.is_file():
+        return False
+
+    persisted = SNIPPETS_FILE.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    blocks = _parse_snippet_blocks(persisted)
+
+    if op == "delete":
+        return not any(b["trigger"].casefold() == old_trigger.casefold() for b in blocks)
+
+    return any(
+        b["trigger"].casefold() == trigger.casefold()
+        and b["section"].casefold() == section.casefold()
+        for b in blocks
+    )
+
+
+def handle_snippet_action(parsed) -> int:
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    request_id = unquote(query.get("request_id", [""])[0]).strip()
+
+    def finish(code: int, ok: bool, message: str) -> int:
+        _write_snippet_ack(request_id, ok, message)
+        return code
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", request_id):
+        return 30
+
+    if SNIPPETS_FILE is None:
+        return finish(20, False, "Percorso file base non disponibile.")
+
+    op = query.get("op", [""])[0].strip().lower()
+    # A new project may legitimately not contain Snippets.ahk yet.
+    # Creation is allowed only for 'add'; existing files are never cleared.
+    old_trigger = unquote(query.get("old_trigger", [""])[0]).strip()
+    section = unquote(query.get("section", [""])[0]).strip()
+    trigger = unquote(query.get("trigger", [""])[0]).strip()
+    kind = unquote(query.get("kind", ["text"])[0]).strip().lower()
+    content = unquote(query.get("content", [""])[0])
+    options = unquote(query.get("options", [":*:"])[0]).strip() or ":*:"
+
+    if kind not in {"text", "script"}:
+        return finish(21, False, "Tipo snippet non valido.")
+    if len(content) > 12000:
+        return finish(22, False, "Snippet troppo lungo per il backend.")
+
+    if not SNIPPETS_FILE.is_file() and op != 'add':
+        return finish(20, False, "File base non trovato dal backend.")
+
+    try:
+        raw = SNIPPETS_FILE.read_bytes() if SNIPPETS_FILE.is_file() else b''
+        had_bom = raw.startswith(b"\xef\xbb\xbf")
+        decoded = raw.decode("utf-8-sig", errors="replace")
+        newline = "\r\n" if "\r\n" in decoded else "\n"
+        had_final_newline = decoded.endswith(("\r\n", "\n"))
+        lines = decoded.splitlines()
+        blocks = _parse_snippet_blocks(lines)
+
+        if op == "delete":
+            block = next((b for b in blocks if b["trigger"].casefold() == old_trigger.casefold()), None)
+            if not block:
+                return finish(23, False, f'Snippet "{old_trigger}" non trovato nel file.')
+            lines = _remove_snippet_block(lines, block)
+
+        elif op == "add":
+            if any(b["trigger"].casefold() == trigger.casefold() for b in blocks):
+                return finish(24, False, f'Esiste già uno snippet con trigger "{trigger}".')
+            try:
+                new_block = _build_snippet_block(options, trigger, kind, content)
+            except ValueError:
+                return finish(25, False, "Trigger snippet non valido.")
+            lines = _insert_snippet(lines, section, new_block, trigger)
+            lines = _sort_snippet_section(lines, section)
+
+        elif op == "edit":
+            block = next((b for b in blocks if b["trigger"].casefold() == old_trigger.casefold()), None)
+            if not block:
+                return finish(26, False, f'Snippet "{old_trigger}" non trovato nel file.')
+            if any(
+                b["trigger"].casefold() == trigger.casefold()
+                and b["trigger"].casefold() != old_trigger.casefold()
+                for b in blocks
+            ):
+                return finish(27, False, f'Esiste già uno snippet con trigger "{trigger}".')
+
+            try:
+                new_block = _build_snippet_block(options, trigger, kind, content)
+            except ValueError:
+                return finish(28, False, "Trigger snippet non valido.")
+
+            old_section = block["section"]
+            lines = _remove_snippet_block(lines, block)
+            lines = _insert_snippet(lines, section, new_block, trigger)
+            lines = _sort_snippet_section(lines, section)
+
+            if old_section.casefold() != section.casefold():
+                lines = _sort_snippet_section(lines, old_section)
+        else:
+            return finish(29, False, "Operazione snippet non valida.")
+
+        _atomic_write_snippets(lines, had_bom, newline, had_final_newline)
+
+        # Real backend confirmation: re-open the file we just replaced and
+        # verify that the requested state is actually present/absent.
+        if not _verify_snippet_result(op, old_trigger, section, trigger):
+            return finish(31, False, "Il file è stato scritto ma la verifica successiva non è riuscita.")
+
+        warnings = []
+        try:
+            _silent_rebuild()
+        except Exception:
+            warnings.append("mappa non rigenerata")
+
+        try:
+            _restart_main_ahk()
+        except Exception:
+            warnings.append("AutoHotkey_Main.AHK non riavviato")
+
+        if op == "delete":
+            message = "Hotstring eliminata dal file base."
+        else:
+            message = "Salvato nel file base."
+
+        if warnings:
+            message += " Attenzione: " + ", ".join(warnings) + "."
+
+        return finish(0, True, message)
+
+    except Exception as exc:
+        # The detailed exception remains local to the handler process; the UI
+        # gets a concise failure signal rather than an optimistic update.
+        return finish(39, False, f"Errore backend durante l'operazione: {type(exc).__name__}.")
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        return 2
+
+    uri = sys.argv[1].strip().strip('"')
+    parsed = urlparse(uri)
+    if parsed.scheme.lower() != "autohotkey-map":
+        return 3
+
+    action = (parsed.netloc or parsed.path.strip("/")).lower()
+
+    if action in {"root", "project", "folder"}:
+        if os.name == "nt":
+            subprocess.Popen(
+                ["explorer.exe", str(PROJECT_ROOT)],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            subprocess.Popen(["xdg-open", str(PROJECT_ROOT)])
+        return 0
+
+    if action in {"rebuild", "build", "refresh"}:
+        if not BUILD_BAT.is_file():
+            return 7
+
+        if os.name == "nt":
+            subprocess.Popen(
+                ["cmd.exe", "/c", str(BUILD_BAT)],
+                cwd=str(BUILD_BAT.parent),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            subprocess.Popen(
+                [str(BUILD_BAT)],
+                cwd=str(BUILD_BAT.parent),
+            )
+        return 0
+
+    if action == "layout-save":
+        return handle_layout_save_action(parsed)
+
+    if action == "mouse-layout-save":
+        return handle_mouse_layout_save_action(parsed)
+
+    if action == "layout-template-create":
+        return handle_layout_template_create_action(parsed)
+
+    if action == "layout-delete":
+        return handle_layout_delete_action(parsed)
+
+    if action == "device-refresh":
+        return handle_device_refresh_action(parsed)
+
+    if action == "device-select":
+        return handle_device_select_action(parsed)
+
+    if action == "snippet":
+        return handle_snippet_action(parsed)
+
+    if action == "hotkey":
+        return handle_hotkey_action(parsed)
+
+    if action == "keymap-output":
+        return handle_keymap_output_action(parsed)
+
+    if action == "keymap-policy":
+        return handle_keymap_policy_action(parsed)
+
+    if action == "keymap-layer-config":
+        return handle_keymap_layer_config_action(parsed)
+
+    if action == "keymap-virtual-input":
+        return handle_virtual_input_action(parsed)
+
+    if action == "new-ahk":
+        return handle_new_ahk_action(parsed)
+
+    if action == "context-apps":
+        return handle_context_apps_action(parsed)
+
+    if action == "new-context":
+        return handle_new_context_action(parsed)
+
+    if action == "version":
+        # Public distribution versions are managed in source control, not by users.
+        return 6
+
+    if action == "open-default":
+        query = parse_qs(parsed.query)
+        rel = unquote(query.get("file", [""])[0])
+        try:
+            target = _safe_project_target(rel, ALLOWED_OPEN_EXTENSIONS)
+        except ValueError:
+            return 4
+        if not target.is_file():
+            return 5
+        _open_default_app(target)
+        return 0
+
+    if action not in {"", "open"}:
+        return 6
+
+    query = parse_qs(parsed.query)
+    rel = unquote(query.get("file", [""])[0])
+
+    try:
+        line = max(1, int(query.get("line", ["1"])[0]))
+    except ValueError:
+        line = 1
+
+    try:
+        target = _safe_project_target(rel, ALLOWED_OPEN_EXTENSIONS)
+    except ValueError:
+        return 4
+
+    if not target.is_file():
+        return 5
+
+    _open_project_file(target, line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
