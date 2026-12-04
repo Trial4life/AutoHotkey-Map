@@ -1629,7 +1629,9 @@ def relpath(path: Path) -> str:
 
 
 def iter_ahk_files() -> Iterable[Path]:
-    for p in sorted(PROJECT_ROOT.rglob("*.ahk")):
+    # Match Windows AHK extension and path ordering on every host.
+    candidates = (p for p in PROJECT_ROOT.rglob("*") if p.name.lower().endswith(".ahk"))
+    for p in sorted(candidates, key=lambda p: (tuple(part.lower() for part in p.parts), p.parts)):
         try:
             rel_parts = p.relative_to(PROJECT_ROOT).parts
         except ValueError:
@@ -1716,7 +1718,7 @@ def find_snippets_file(files: list[Path] | None = None) -> Path | None:
     if len(exact)>1: return None
     fallback = [
         p for p in candidates
-        if p.suffix.lower() == ".ahk" and (p.stem.lower().startswith("snippets") or p.name.casefold()=="hotstrings.ahk") and p.parent.name.casefold() not in ("customsnippets", "customhotstrings")
+        if p.name.lower().endswith(".ahk") and (p.stem.lower().startswith("snippets") or p.name.casefold()=="hotstrings.ahk") and p.parent.name.casefold() not in ("customsnippets", "customhotstrings")
     ]
     pool = exact or fallback
     if not pool:

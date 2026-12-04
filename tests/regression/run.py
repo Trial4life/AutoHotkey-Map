@@ -55,8 +55,8 @@ def extract_built(archive, destination):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('--repo', type=Path, default=ROOT, help='Candidate repository root')
-    parser.add_argument('--portable', type=Path, help='Trusted portable ZIP containing the pinned runtime; never executed')
+    parser.add_argument('--repo', type=Path, default=ROOT, help='Candidate source repository root (default: checkout containing this runner)')
+    parser.add_argument('--portable', type=Path, help='Trusted portable ZIP supplying pinned Python runtime only, not candidate app sources; never executed')
     parser.add_argument('--browser', action='store_true', help='Require Chromium tests (Playwright installed)')
     parser.add_argument('--chromium', type=Path, help='Optional installed Chromium executable')
     parser.add_argument('--log-dir', type=Path, required=True, help='New directory for logs and results')
@@ -65,8 +65,8 @@ def main():
         parser.error('Do not disable assertions')
     if args.chromium and not args.browser:
         parser.error('--chromium requires --browser')
-    if not args.repo.is_dir():
-        parser.error('Repository must exist')
+    if not (args.repo / 'app/map_engine/build_hotkey_map.py').is_file() or not (args.repo / 'build/build_release.py').is_file():
+        parser.error('--repo must identify a source repository, not a Portable installation')
     log_dir = args.log_dir.resolve()
     log_dir.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
@@ -90,6 +90,8 @@ def main():
                     raise ValueError(f'Linked root file: {source}')
                 shutil.copyfile(source, root / name)
         copy_tree(Path(__file__).resolve().parent, root / 'tests/regression')
+        results['candidate_builder_sha256'] = sha256((root / 'app/map_engine/build_hotkey_map.py').read_bytes()).hexdigest()
+        print('Candidate builder SHA-256:', results['candidate_builder_sha256'], flush=True)
 
         def run(name, *argv, timeout=240):
             log = log_dir / (name + '.log')

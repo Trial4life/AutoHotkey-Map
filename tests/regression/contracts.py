@@ -140,6 +140,74 @@ def generated_scripts():
             sys.modules.pop(spec.name, None)
 
 
+def json_member_span(text, path):
+    """Find one member's raw JSON value without reserializing other members."""
+    decoder = json.JSONDecoder()
+    def whitespace(i):
+        while i < len(text) and text[i].isspace():
+            i += 1
+        return i
+    i = whitespace(0)
+    for component in path:
+        assert text[i] == '{', path
+        i = whitespace(i + 1)
+        while text[i] != '}':
+            key, end = decoder.raw_decode(text, i)
+            i = whitespace(end)
+            assert text[i] == ':', path
+            start = whitespace(i + 1)
+            _, end = decoder.raw_decode(text, start)
+            if key == component:
+                i = start
+                break
+            i = whitespace(end)
+            if text[i] == '}':
+                raise AssertionError(f'Missing JSON member: {path}')
+            assert text[i] == ',', path
+            i = whitespace(i + 1)
+        else:
+            raise AssertionError(f'Missing JSON member: {path}')
+    return i, decoder.raw_decode(text, i)[1]
+
+
+def golden_fingerprints(html, data, prefix, suffix, summary):
+    """Normalize only the timestamp and two set-derived lookup maps.
+
+    Preserve the HTML outside DATA, JSON formatting, escaping, all other
+    object order, all array order and every value. No candidate-dependent
+    baseline rewriting.
+    """
+    data = deepcopy(data)
+    marker = '"generated_at": ' + json.dumps(data['generated_at'])
+    assert html.count(marker) == 1, 'Expected one render timestamp'
+    normalized_html = html.replace(marker, '"generated_at": "<render timestamp>"', 1)
+    data['generated_at'] = '<render timestamp>'
+    # Scope the substitutions to the parsed DATA payload, not the JS/CSS.
+    head = prefix + 'const DATA = '
+    assert normalized_html.startswith(head) and normalized_html.endswith(suffix)
+    embedded = normalized_html[len(head):len(normalized_html)-len(suffix)]
+    for mapping, key, path in ((data.get('keymap_editor', {}), 'outputs', ('keymap_editor', 'outputs')),
+                               (data, 'ahkmap_context_labels', ('ahkmap_context_labels',))):
+        value = mapping.get(key)
+        if not isinstance(value, dict):
+            continue
+        ordered = dict(sorted(value.items()))
+        if list(value) != list(ordered):
+            def fragment(obj):
+                return json.dumps(obj, ensure_ascii=False).replace('</', '<\\/')
+            start, end = json_member_span(embedded, path)
+            assert embedded[start:end] == fragment(value), f'Unexpected golden lookup serialization: {path}'
+            embedded = embedded[:start] + fragment(ordered) + embedded[end:]
+        mapping[key] = ordered
+    assert json.loads(embedded) == data, 'Golden normalization changed data'
+    normalized_html = head + embedded + suffix
+    return {
+        'strict_html_sha256': digest(normalized_html.replace('\r\n', '\n').encode()),
+        'data_sha256': digest(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()),
+        'html_envelope_sha256': digest((prefix + '<DATA>' + suffix).replace('\r\n', '\n').encode()),
+        'summary_sha256': digest(json.dumps(summary, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())}
+
+
 def capture():
     result = {'previews': {}, 'generated_scripts': generated_scripts()}
     for family in ('v1', 'v2'):
@@ -159,20 +227,18 @@ def capture():
                     assert {s['trigger']: s['options'] for s in data['snippets']} == {'hello': '::', 'bye': ':*:', 'markup': '::'}
                     assert data['hotstrings_base'].endswith('Snippets.ahk' if mode == 'legacy' else 'Hotstrings.ahk')
                     assert any(e.get('key') == 'j' for e in data['entries'])
-                # Preserve all other key order; arrays always retain order.
-                timestamp = data['generated_at']
-                marker = '"generated_at": ' + json.dumps(timestamp)
-                assert html.count(marker) == 1, 'Expected one render timestamp'
-                normalized_html = html.replace(marker, '"generated_at": "<render timestamp>"', 1)
-                data['generated_at'] = '<render timestamp>'
-                outputs = data.get('keymap_editor', {}).get('outputs')
-                if isinstance(outputs, dict):
-                    data['keymap_editor']['outputs'] = dict(sorted(outputs.items()))
-                result['previews'][family + '-' + mode] = {
-                    'strict_html_sha256': digest(normalized_html.replace('\r\n', '\n').encode()),
-                    'data_sha256': digest(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()),
-                    'html_envelope_sha256': digest((prefix + '<DATA>' + suffix).replace('\r\n', '\n').encode()),
-                    'summary_sha256': digest(json.dumps(summary, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())}
+                # The staged legacy Main uses uppercase .AHK. It must not be
+                # silently omitted by a case-sensitive host (including v2's
+                # harmless v1 projection, not the actual v2 Main).
+                assert 'AutoHotkey_Main.AHK' in data['source_file_hashes']
+                if family == 'v1':
+                    assert 'AutoHotkey_Main.AHK' in data['files']
+                    if mode != 'blank':
+                        main_hotkeys = {e['raw'] for e in data['entries']
+                                        if e.get('source') == 'AutoHotkey_Main.AHK'}
+                        assert {'F14 & k', 'XButton1'} <= main_hotkeys, main_hotkeys
+                result['previews'][family + '-' + mode] = golden_fingerprints(
+                    html, data, prefix, suffix, summary)
     return result
 
 
@@ -194,7 +260,53 @@ def remap_request(data, target, scoped=True):
 
 class Contracts(unittest.TestCase):
     def test_golden_rendering_and_generated_scripts(self):
-        self.assertEqual(capture(), json.loads(EXPECTED.read_text('utf-8')))
+        actual = capture()
+        expected = json.loads(EXPECTED.read_text('utf-8'))
+        self.assertEqual(set(actual), set(expected))
+        for group in ('previews', 'generated_scripts'):
+            self.assertEqual(set(actual[group]), set(expected[group]), group)
+            for name, reference in expected[group].items():
+                with self.subTest(group=group, name=name):
+                    if isinstance(reference, dict):
+                        self.assertEqual(set(actual[group][name]), set(reference))
+                        for field, checksum in reference.items():
+                            with self.subTest(field=field):
+                                self.assertEqual(actual[group][name][field], checksum)
+                    else:
+                        self.assertEqual(actual[group][name], reference)
+
+    def test_golden_normalization_scope(self):
+        # Reordering the two lookup maps is allowed; changing a value, a
+        # different object's key order, an array order, or HTML is not.
+        original = {'generated_at': 'now', 'keymap_editor': {'outputs': {'B': {}, 'A': {}}},
+                    'ahkmap_context_labels': {'Z': 'z', 'A': 'a'},
+                    'ordered': {'b': 1, 'a': 2}, 'entries': ['x', 'y'],
+                    'unrelated': {'outputs': {'B': {}, 'A': {}}}}
+        def hashes(data, prefix=''):
+            suffix = ';'
+            return golden_fingerprints(prefix + 'const DATA = ' + json.dumps(data) + suffix, data, prefix, suffix, {})
+        reference = hashes(original)
+        changed = deepcopy(original)
+        changed['generated_at'] = 'later'
+        changed['keymap_editor']['outputs'] = {'A': {}, 'B': {}}
+        changed['ahkmap_context_labels'] = {'A': 'a', 'Z': 'z'}
+        self.assertEqual(hashes(changed), reference)
+        for key in ('entries', 'ordered', 'ahkmap_context_labels', 'keymap_editor', 'unrelated'):
+            changed = deepcopy(original)
+            if key == 'entries':
+                changed[key].reverse()
+            elif key == 'ordered':
+                changed[key] = dict(reversed(list(changed[key].items())))
+            elif key == 'ahkmap_context_labels':
+                changed[key]['A'] = 'different'
+            elif key == 'keymap_editor':
+                changed[key]['outputs']['A'] = {'x': 'different'}
+            else:
+                changed[key]['outputs'] = {'A': {}, 'B': {}}
+            self.assertNotEqual(hashes(changed)['strict_html_sha256'], reference['strict_html_sha256'])
+            self.assertNotEqual(hashes(changed)['data_sha256'], reference['data_sha256'])
+        self.assertNotEqual(hashes(original, prefix='<!-- change -->')['html_envelope_sha256'],
+                            reference['html_envelope_sha256'])
 
     def test_remap_canonical_and_conflicts(self):
         for family in ('v1', 'v2'):

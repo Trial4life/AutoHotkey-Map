@@ -9,8 +9,10 @@ Native Windows qualification is a separate release gate.
 
 Verified reference environment: Linux, CPython 3.13.5, `PYTHONHASHSEED=0`, UTC;
 optional browser: Playwright 1.57.0 with Chromium 144.0.7559.96. The runner sets
-hash seed, UTF-8 and UTC for subprocesses. Exact golden hashes were verified
-in this environment; Windows/other Python versions are not yet qualified.
+hash seed, UTF-8 and UTC for subprocesses. The corrected golden reference is derived from unmodified RC3 on Windows,
+CPython 3.10.11, and independently matched on Linux, CPython 3.13.5, after
+fixing legacy AHK discovery. The patched runner still requires a native
+Windows rerun; other Python versions are not yet qualified.
 Run from a source checkout, not a Portable installation. Use a fresh log path.
 
 ```sh
@@ -35,7 +37,10 @@ check still runs, but the runtime-dependent packaging test is skipped. Read
 `results.json` and the individual logs; an exit code of zero is not a full release
 qualification when groups were omitted. Native Windows testing is never implied.
 `--repo /path/to/candidate` optionally tests a different trusted source checkout
-with this copy of the test suite. No network downloads are made by the runner.
+with this copy of the test suite. If omitted, the checkout containing `run.py`
+is tested. Changing only `--portable` does not change the app under test. The
+runner records `candidate_builder_sha256` so the tested builder can be identified.
+No network downloads are made by the runner.
 Do not use the runner against untrusted code: it executes the candidate Python.
 
 ## Contracts
@@ -60,15 +65,29 @@ translation quality. These are targeted regressions, not a full security audit.
 
 ## Golden hashes
 
-`expected_rc3.json` was recorded on the final RC3 source ZIP (SHA-256
+`expected_rc3.json` refers to the final RC3 source ZIP (SHA-256
 `46690f71f5169e8612450e9d6e1db114f264b1c3f5d314c0d6c3d8ba8c3e299a`).
-The normal run never rewrites it. The strict HTML hash replaces only the
-`generated_at` timestamp and CRLF with LF. The DATA hash additionally parses
-JSON and sorts only `keymap_editor.outputs` (a known set-derived dictionary).
-Other key order and all list order are preserved. The envelope hash excludes
-DATA but retains surrounding HTML/CSS/JS. The analysis summary hash uses sorted
-JSON object keys. Generated Python files use universal newlines. Tests verify
-that a literal `</script>` cannot terminate the embedded DATA script element.
+The initial Linux-only reference omitted the staged `AutoHotkey_Main.AHK`:
+`Path.rglob("*.ahk")` is case-sensitive on Linux but not on Windows. The
+Windows RC3 diagnostic captured the correct Main entries and file ordering.
+The corrected builder explicitly matches the extension and sorts paths
+case-insensitively, with a deterministic spelling tie-breaker. The new
+reference is derived from the original Windows evidence, not from S03 or
+from an altered candidate. The same 27 normalized fingerprints were then
+independently reproduced on Linux. AHK/Windows runtime execution is not implied.
+
+The normal run never rewrites the reference. The strict HTML hash replaces
+only the timestamp and CRLF, and sorts the outer keys of two set-derived
+lookup maps inside DATA: `keymap_editor.outputs` and `ahkmap_context_labels`.
+Their consumers use key lookups, not outer insertion order. The DATA hash
+uses the same two maps and timestamp normalization. All other object order,
+all array order, every value, and the HTML/CSS/JS envelope remain sensitive.
+The summary hash uses sorted JSON object keys. Generated Python files use
+universal newlines. Tests verify that a literal `</script>` cannot terminate
+the embedded DATA script element, the staged Main is included, the two Main
+hotkeys in configured v1 fixtures are present, and normalization detects
+changes to values, other object order, arrays and HTML. Individual golden
+failures identify scenario and field instead of truncating a large dict diff.
 These are scoped equivalence checks, not a proof of all behavior. If a candidate
 changes a hash, inspect the actual diff; never blindly update the baseline.
 
