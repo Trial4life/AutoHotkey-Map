@@ -170,6 +170,7 @@
   "app/map_engine/helpers/open_ahk_source.py.in",
   "app/map_engine/helpers/open_hotkey_map.pyw.in",
   "app/map_engine/helpers/register_ahkmap_protocol.py.in",
+  "app/map_engine/hotstring_source.py",
   "app/runtime/ahk/v1/Keymaps.ahk",
   "app/templates/projects/v1/Hotstrings.ahk.template",
   "app/templates/projects/v1/KeymapsData.ahk.template",

@@ -1,23 +1,20 @@
 """Project-bound snippet CRUD using unmodified legacy snippet parsing/building rules.
 
-Step 03 limits this path to an existing AHK/Features/Snippets.ahk from a
-registered v1 project. Browser owns neither the project identity nor the file
+This path is limited to the existing hotstring Base (Hotstrings.ahk or
+legacy Snippets.ahk) of a registered v1 project. Browser owns neither the project identity nor the file
 path. A stale rendered Map cannot overwrite a newer file. All writes use the
 AHK v1 staging validator and crash-recoverable transactions; no process reload.
 """
 from __future__ import annotations
 
 from hashlib import sha256
-import ast
-from functools import lru_cache
-from types import SimpleNamespace
 from pathlib import Path
 import re
 
 from core.project_transactions import TransactionError, _path
 from core.project_write_adapter import commit_v1_changes
 from core.v1_hotkey_operations import _project_root, _read_source
-from core.project_write_adapter import LEGACY_BUILDER
+from map_engine import hotstring_source
 
 from core.project_transactions import hotstring_base, HOTSTRING_BASE
 SNIPPETS_PATH = HOTSTRING_BASE
@@ -26,31 +23,6 @@ MAX_CONTENT = 10_000
 
 class SnippetOperationError(TransactionError):
     pass
-
-
-@lru_cache(maxsize=1)
-def _legacy_snippet_contract():
-    """Compile only snippet helpers from the trusted legacy handler source.
-
-    No helper top-level code is executed. A missing/changed contract blocks
-    writes instead of guessing. Removing AST extraction is a later refactor.
-    """
-    helper = LEGACY_BUILDER.parent / 'helpers/open_ahk_source.py.in'
-    tree = ast.parse(helper.read_text(encoding='utf-8'), filename=str(helper))
-    names={'_section_title_at','_parse_snippet_blocks','_build_snippet_block',
-           '_section_ranges','_snippet_sort_key','_insert_snippet',
-           '_sort_snippet_section','_remove_snippet_block'}
-    constants={'HOTSTRING_RE','SECTION_SEP_RE'}
-    nodes=[n for n in tree.body if (
-        isinstance(n,ast.FunctionDef) and n.name in names or
-        isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in constants for t in n.targets))]
-    functions=[n.name for n in nodes if isinstance(n,ast.FunctionDef)]
-    if set(functions)!=names or len(nodes)!=len(names)+len(constants):
-        raise SnippetOperationError('Legacy snippet editor contract has changed')
-    namespace={'re':re,'__name__':'_ahkmap_snippets_contract'}
-    exec(compile(ast.fix_missing_locations(ast.Module(body=nodes,type_ignores=[])),
-                 str(helper),'exec'), namespace)
-    return SimpleNamespace(**{n:namespace[n] for n in names})
 
 
 def _short(value, label: str, *, size: int, required=False) -> str:
@@ -103,8 +75,7 @@ def update_snippet(project_id: str, *, op: str, source_file_hash: str,
     actual_hash=sha256(raw).hexdigest()
     if actual_hash!=source_file_hash.casefold():
         raise SnippetOperationError('Hotstring Base changed since the Map was opened; reopen the Map')
-    builder=_legacy_snippet_contract()
-    blocks=builder._parse_snippet_blocks(lines)
+    blocks=hotstring_source._parse_snippet_blocks(lines)
     # A malformed/duplicated trigger must never cause an ambiguous delete.
     names=[str(b['trigger']).casefold() for b in blocks]
     if len(names)!=len(set(names)):
@@ -115,24 +86,24 @@ def update_snippet(project_id: str, *, op: str, source_file_hash: str,
     if op=='add':
         if trigger.casefold() in names:
             raise SnippetOperationError('Snippet trigger already exists')
-        new_block=builder._build_snippet_block(options,trigger,kind,content)
-        lines=builder._insert_snippet(lines,section,new_block,trigger)
-        lines=builder._sort_snippet_section(lines,section)
+        new_block=hotstring_source._build_snippet_block(options,trigger,kind,content)
+        lines=hotstring_source._insert_snippet(lines,section,new_block,trigger)
+        lines=hotstring_source._sort_snippet_section(lines,section)
     elif op=='edit':
         if trigger.casefold()!=old_trigger.casefold() and trigger.casefold() in names:
             raise SnippetOperationError('Snippet trigger already exists')
-        new_block=builder._build_snippet_block(options,trigger,kind,content)
+        new_block=hotstring_source._build_snippet_block(options,trigger,kind,content)
         old_section=matches[0]['section']
-        lines=builder._remove_snippet_block(lines,matches[0])
-        lines=builder._insert_snippet(lines,section,new_block,trigger)
-        lines=builder._sort_snippet_section(lines,section)
+        lines=hotstring_source._remove_snippet_block(lines,matches[0])
+        lines=hotstring_source._insert_snippet(lines,section,new_block,trigger)
+        lines=hotstring_source._sort_snippet_section(lines,section)
         if old_section.casefold()!=section.casefold():
-            lines=builder._sort_snippet_section(lines,old_section)
+            lines=hotstring_source._sort_snippet_section(lines,old_section)
     else:
-        lines=builder._remove_snippet_block(lines,matches[0])
+        lines=hotstring_source._remove_snippet_block(lines,matches[0])
     # Verify the exact requested state in the new candidate, and reject
     # any transformation that unexpectedly drops other snippet triggers.
-    after=builder._parse_snippet_blocks(lines)
+    after=hotstring_source._parse_snippet_blocks(lines)
     if op=='delete':
         expected_names=set(names)-{old_trigger.casefold()}
     else:

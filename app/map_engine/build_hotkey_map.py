@@ -3259,6 +3259,18 @@ def _load_html_template() -> str:
 HTML_TEMPLATE = _load_html_template()
 
 
+def _load_source_helper_template() -> str:
+    """Inline the shared hotstring functions into the relocatable helper."""
+    template = (PARSER_DIR / "helpers/open_ahk_source.py.in").read_text(encoding="utf-8")
+    source = (PARSER_DIR / "hotstring_source.py").read_text(encoding="utf-8")
+    marker = "# AHKMAP_INLINE_HOTSTRING_SOURCE\n"
+    boundary = "# BEGIN SHARED HOTSTRING SOURCE\n"
+    if template.count(marker) != 1 or source.count(boundary) != 1:
+        raise RuntimeError("Invalid shared hotstring source slot")
+    block = source.split(boundary, 1)[1]
+    return template.replace(marker, block.rstrip("\n") + "\n\n\n", 1)
+
+
 def write_source_launcher() -> None:
     """Generate relocatable launchers and the per-user autohotkey-map:// handler.
 
@@ -3271,7 +3283,7 @@ def write_source_launcher() -> None:
     register_py = OUTPUT_DIR / "register_ahkmap_protocol.py"
     register_cmd = OUTPUT_DIR / "register_ahkmap_protocol.cmd"
 
-    helper_template = (PARSER_DIR / "helpers/open_ahk_source.py.in").read_text(encoding="utf-8")
+    helper_template = _load_source_helper_template()
     snippets_file = find_snippets_file() or PROJECT_ROOT / 'AHK' / 'Features' / SNIPPETS_FILENAME
     helper_code = (
         helper_template

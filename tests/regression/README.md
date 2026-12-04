@@ -47,11 +47,11 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 
 | Test | Contract |
 | --- | --- |
-| `contracts.py` | Six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
+| `contracts.py` | Shared v1 hotstring source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
 | `v2_writes.py` | Contextual native hotkey CRUD, authorization by existing linked context, v2 hotstring CRUD, stale hashes, mocked validation rejection |
 | `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales |
 | `legacy_hotkey.py` | Real v1 writer and staging, source preservation, traversal and family rejection |
-| `legacy_hotstring.py` | v1 Base writer, original helper AST contract, stale/duplicate edits, rollback and isolation |
+| `legacy_hotstring.py` | v1 Base writer, shared hotstring source transformations, stale/duplicate edits, rollback and isolation |
 | `legacy_keymap.py` | v1 output writer, original AST contract, BOM/CRLF and unchanged Chr/comment assignments, named layers |
 | `legacy_transactions.py` | Hash guards, missing validator, rejected commit, crash recovery, path isolation |
 | `build/test_packaging.py`, `build/smoke_test.py` | Existing packaging tests and clean candidate portable smoke |

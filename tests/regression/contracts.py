@@ -259,6 +259,27 @@ def remap_request(data, target, scoped=True):
 
 
 class Contracts(unittest.TestCase):
+    def test_shared_v1_hotstring_source(self):
+        from map_engine import hotstring_source as source
+        from core import v1_snippet_operations as writer
+
+        self.assertIs(writer.hotstring_source, source)
+        lines = [';====', '; GENERAL', ';====', '', '::z::Last', '']
+        block = source._build_snippet_block(':*:', 'a', 'text', 'First')
+        lines = source._insert_snippet(lines, 'General', block, 'a')
+        lines = source._sort_snippet_section(lines, 'General')
+        parsed = source._parse_snippet_blocks(lines)
+        self.assertEqual([(b['trigger'], b['options']) for b in parsed],
+                         [('a', ':*:'), ('z', '::')])
+        lines = source._remove_snippet_block(lines, parsed[0])
+        self.assertEqual([b['trigger'] for b in source._parse_snippet_blocks(lines)], ['z'])
+        self.assertEqual(source._build_snippet_block('::', 'multi', 'text', 'one\r\ntwo'),
+                         ['::multi::', '(', 'one', 'two', ')'])
+        self.assertEqual(source._build_snippet_block('::', 'script', 'script', '\nMsgBox, Test\n'),
+                         ['::script::', 'MsgBox, Test', 'return'])
+        with self.assertRaises(ValueError):
+            source._build_snippet_block('::', 'invalid::trigger', 'text', 'bad')
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

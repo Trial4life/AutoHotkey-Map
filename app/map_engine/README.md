@@ -9,10 +9,13 @@ directly against a user project.
   assembled into the same inline HTML before the existing worker patches it.
 - `helpers/*.in`: source templates for the legacy generated launchers and
   Windows protocol helper. They are data, not directly imported or executed.
+- `hotstring_source.py`: shared v1 hotstring parsing and source transformations.
+  Imported by the managed writer; the same function block is assembled into
+  the standalone legacy helper at build time.
 - `app/core/map_engine_stage.py`: fixed source inventory for disposable staging.
 
 The generated document remains self-contained; no new browser resource loads
-or changes to the sandbox/CSP are needed. The worker's text patches and the v1
-writers' selective AST compilation are intentionally retained in this step.
+or changes to the sandbox/CSP are needed. The worker's text patches and the v1 Keymaps
+writer's selective AST compilation remain to be refactored.
 See `app/core/project_analysis.py`, `project_write_adapter.py` and
 `legacy_scan_worker.py` for the adapters.
