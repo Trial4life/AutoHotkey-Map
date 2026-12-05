@@ -325,6 +325,52 @@ class Contracts(unittest.TestCase):
                     with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                         reserved(parser, invalid, 'Keys')
 
+    def test_explicit_v1_output_grammar(self):
+        from core.v1_output_literals import configure_managed_output_literals, encode_v1_output
+        from core.v1_hotkey_operations import _builder_contract
+        from core.visual_custom_outputs import render, parse
+        from core import v1_keymap_outputs as writer
+
+        with disposable():
+            _, root = project('v1')
+            lines = (root / writer.REL).read_text('utf-8-sig').splitlines()
+            samples = ['a"b', '`n', 'x ; y', 'é', '\\', 'literal `"']
+            with _builder_contract() as managed:
+                before = managed._output_source_map
+                entries = managed.parse_map_assignments
+                configure_managed_output_literals(managed)
+                self.assertIs(managed._output_source_map, before)
+                self.assertIs(managed.parse_map_assignments, entries)
+                # Use both the editor's strict parser and the rendered entries.
+                for value in samples:
+                    with self.subTest(value=value):
+                        assignment = 'BaseMap["g"] := ' + encode_v1_output(value)
+                        self.assertEqual(managed._output_source_map(lines + [assignment])['BaseMap']['g'], value)
+                        output = managed.parse_map_assignments(managed.PROJECT_ROOT / 'test.ahk',
+                                                                [assignment], {'BaseMap': [('Base', '$')]})
+                        self.assertEqual([entry.output for entry in output], [value])
+                for assignment in ('BaseMap["g"] := Func()', 'BaseMap["g"] := "x" garbage'):
+                    with self.assertRaises(RuntimeError):
+                        managed._output_source_map(lines + [assignment])
+                with self.assertRaises(RuntimeError):
+                    managed._output_source_map(lines + ['BaseMap["g"] := "x"'] * 2)
+                self.assertEqual(managed._output_source_map(lines + ['BaseMap["g"] := Chr(233)'])['BaseMap']['g'], 'é')
+                # A separately loaded standalone instance retains the original grammar.
+                spec = spec_from_file_location('regression_standalone_literals', managed.__file__)
+                standalone = module_from_spec(spec)
+                sys.modules[spec.name] = standalone
+                try:
+                    spec.loader.exec_module(standalone)
+                    assignment = 'BaseMap["g"] := "a""b"'
+                    with self.assertRaises(RuntimeError):
+                        standalone._output_source_map(lines + [assignment])
+                    self.assertEqual(managed._output_source_map(lines + [assignment])['BaseMap']['g'], 'a"b')
+                    self.assertEqual(standalone._output_source_map(lines + ['BaseMap["g"] := "abc"'])['BaseMap']['g'], 'abc')
+                finally:
+                    sys.modules.pop(spec.name, None)
+            rows = {('f14', 'g'): 'quote " and ; ` literal'}
+            self.assertEqual(parse(render(rows, 'v1'), 'v1')[0], rows)
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

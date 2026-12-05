@@ -1469,22 +1469,45 @@ KEYMAP_OUTPUT_LAYERS = {
 KEYMAP_OUTPUT_DECL_RE = re.compile(
     r'^\s*(BaseMap|ShiftMap|AltGrMap|ShiftAltGrMap)\s*:=\s*\{\s*\}\s*(?:;.*)?$'
 )
-KEYMAP_OUTPUT_ASSIGN_RE = re.compile(
-    r'^(?P<indent>\s*)(?P<map>BaseMap|ShiftMap|AltGrMap|ShiftAltGrMap)'
-    r'\["(?P<key>(?:``|`[nrt"`;]|[^"])*)"\]'
-    r'(?P<separator>\s*:=\s*)'
-    r'(?P<value>"(?:``|`[nrt"`;]|[^"])*"|Chr\(\d+\))'
-    r'(?P<tail>\s*(?:;[^\r\n]*)?)$'
+# The standalone engine retains its historical literal grammar. Managed
+# analysis/writes select the corrected v1 grammar explicitly on each isolated
+# parser instance, rather than rewriting the functions' source at runtime.
+_LEGACY_OUTPUT_BODY = r'(?:``|`[nrt"`;]|[^"])*'
+
+
+def _output_patterns(body: str):
+    standard = re.compile(
+        r'^(?P<indent>\s*)(?P<map>BaseMap|ShiftMap|AltGrMap|ShiftAltGrMap)'
+        r'\["(?P<key>' + body + r')"\]'
+        r'(?P<separator>\s*:=\s*)'
+        r'(?P<value>"' + body + r'"|Chr\(\d+\))'
+        r'(?P<tail>\s*(?:;[^\r\n]*)?)$'
+    )
+    named = re.compile(
+        r'^(?P<indent>\s*)(?P<map>Keymaps_Custom_[A-Za-z][A-Za-z0-9_]{0,30})'
+        r'\["(?P<key>' + body + r')"\]'
+        r'(?P<separator>\s*:=\s*)'
+        r'(?P<value>"' + body + r'"|Chr\(\d+\))'
+        r'(?P<tail>\s*(?:;[^\r\n]*)?)$'
+    )
+    entries = re.compile(
+        r'^\s*([A-Za-z_]\w*)\["(' + body + r')"\]\s*:=\s*(?:"(' + body + r')"|Chr\((\d+)\))'
+    )
+    return standard, named, entries
+
+
+KEYMAP_OUTPUT_ASSIGN_RE, KEYMAP_NAMED_OUTPUT_ASSIGN_RE, _MAP_ASSIGNMENT_RE = (
+    _output_patterns(_LEGACY_OUTPUT_BODY)
 )
 
 
-KEYMAP_NAMED_OUTPUT_ASSIGN_RE = re.compile(
-    r'^(?P<indent>\s*)(?P<map>Keymaps_Custom_[A-Za-z][A-Za-z0-9_]{0,30})'
-    r'\["(?P<key>(?:``|`[nrt"`;]|[^"])*)"\]'
-    r'(?P<separator>\s*:=\s*)'
-    r'(?P<value>"(?:``|`[nrt"`;]|[^"])*"|Chr\(\d+\))'
-    r'(?P<tail>\s*(?:;[^\r\n]*)?)$'
-)
+def configure_output_literals(body: str, decoder) -> None:
+    """Select a trusted literal grammar for this isolated engine instance."""
+    global KEYMAP_OUTPUT_ASSIGN_RE, KEYMAP_NAMED_OUTPUT_ASSIGN_RE
+    global _MAP_ASSIGNMENT_RE, _decode_output_literal
+    patterns = _output_patterns(body)
+    KEYMAP_OUTPUT_ASSIGN_RE, KEYMAP_NAMED_OUTPUT_ASSIGN_RE, _MAP_ASSIGNMENT_RE = patterns
+    _decode_output_literal = decoder
 
 
 def _output_source_map(lines: list[str]) -> dict[str, dict[str, str]]:
@@ -1516,9 +1539,9 @@ def _output_source_map(lines: list[str]) -> dict[str, dict[str, str]]:
             name = m.group('map')
             if name not in names:
                 raise RuntimeError(f'KeymapsData: output per mappa non gestita {name} alla riga {lineno}.')
-            key = decode_ahk_string(m.group('key'))
+            key = _decode_output_literal(m.group('key'))
             expression = m.group('value')
-            value = chr(int(expression[4:-1])) if expression.startswith('Chr(') else decode_ahk_string(expression[1:-1])
+            value = chr(int(expression[4:-1])) if expression.startswith('Chr(') else _decode_output_literal(expression[1:-1])
             if key in output[name]:
                 raise RuntimeError(f'KeymapsData: assegnazione duplicata {name}[{key!r}].')
             output[name][key] = value
@@ -1864,6 +1887,10 @@ def decode_ahk_string(value: str) -> str:
     for old, new in replacements.items():
         value = value.replace(old, new)
     return value
+
+
+# Default decoder for direct use of the historical standalone engine.
+_decode_output_literal = decode_ahk_string
 
 
 def strip_inline_comment(line: str) -> str:
@@ -2615,19 +2642,16 @@ def parse_map_assignments(
     # Therefore a key such as ["\\"] must be treated as a literal backslash.
     # The previous regex incorrectly treated \\ as a generic escape and could skip
     # assignments such as ShiftAltGrMap["\\"] := "†".
-    pattern = re.compile(
-        r'^\s*([A-Za-z_]\w*)\["((?:``|`[nrt"`;]|[^"])*)"\]\s*:=\s*(?:"((?:``|`[nrt"`;]|[^"])*)"|Chr\((\d+)\))'
-    )
     for idx, original in enumerate(lines, 1):
         code = strip_inline_comment(original)
-        m = pattern.match(code)
+        m = _MAP_ASSIGNMENT_RE.match(code)
         if not m:
             continue
         map_name, key_raw, str_value, chr_value = m.groups()
         if map_name not in bindings:
             continue
-        key_raw = decode_ahk_string(key_raw)
-        output = chr(int(chr_value)) if chr_value else decode_ahk_string(str_value or "")
+        key_raw = _decode_output_literal(key_raw)
+        output = chr(int(chr_value)) if chr_value else _decode_output_literal(str_value or "")
         # Hardware-specific VK codes are rendered with the active input profile,
         # not a hardcoded Italian character. The source keeps the physical code.
         display_key = (physical_key_aliases or {}).get(key_raw, KEY_ALIASES.get(key_raw, key_raw))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json,re
 from project_store import ProjectError
 from core.project_transactions import TransactionError, _root_for_id, _path, sha256, commit_validated
-from core.v1_output_literals import encode_v1_output, decode_v1_output, NEW_BODY
+from core.v1_output_literals import encode_v1_output, decode_v1_output, OUTPUT_BODY
 from core.v2_output_literal import encode, decode, BODY
 from core.visual_layers import read_visual_layers, EXCLUDED
 
@@ -38,7 +38,7 @@ def parse(blob,family):
     text=blob.decode('utf-8-sig');prefix=HEADER+('#If\n' if family=='v1' else '#HotIf\n')
     if not text.startswith(prefix):raise TransactionError('CustomOutputs already exists and is not Map-owned')
     body=text[len(prefix):];rows={};line=3;records=[]
-    pattern=(r'([A-Za-z0-9_]+) & ('+KEY_EXPR+r')::\n    SendInput, % "\{Text\}" \. "('+NEW_BODY+r')"\nreturn\n' if family=='v1' else r'([A-Za-z0-9_]+) & ('+KEY_EXPR+r')::SendText\("('+BODY+r')"\)\n')
+    pattern=(r'([A-Za-z0-9_]+) & ('+KEY_EXPR+r')::\n    SendInput, % "\{Text\}" \. "('+OUTPUT_BODY+r')"\nreturn\n' if family=='v1' else r'([A-Za-z0-9_]+) & ('+KEY_EXPR+r')::SendText\("('+BODY+r')"\)\n')
     while body:
         match=re.match(pattern,body)
         if not match:raise TransactionError('CustomOutputs contains manual or unsupported code')

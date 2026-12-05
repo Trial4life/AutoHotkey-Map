@@ -53,8 +53,8 @@ def _builder_contract():
         sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
-            from core.v1_output_literals import extend_v1_output_literals
-            extend_v1_output_literals(module)
+            from core.v1_output_literals import configure_managed_output_literals
+            configure_managed_output_literals(module)
             from core.character_output_keys import extend_character_parser
             extend_character_parser(module)
             from core.v1_structured_hotkeys import extend_structured_hotkeys

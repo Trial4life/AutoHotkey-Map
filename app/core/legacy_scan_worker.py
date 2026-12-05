@@ -1,4 +1,4 @@
-"""Run the unchanged v1 parser on an isolated, disposable legacy-shaped tree.
+"""Run the staged v1 parser on an isolated, disposable legacy-shaped tree.
 
 Reads source into a disposable workspace and builds summary / original HTML.
 Never calls main(), write_outputs(), write_source_launcher(), or registrar.
@@ -114,20 +114,19 @@ def main(argv: list[str]) -> int:
     try:
         spec = importlib.util.spec_from_file_location('ahkmap_staged_v1_builder', builder)
         if not spec or not spec.loader:
-            raise RuntimeError('Cannot load the unchanged legacy parser')
+            raise RuntimeError('Cannot load the staged legacy parser')
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
         spec.loader.exec_module(mod)
-        # C53: extend only the *staged parser instance*. The original
-        # builder stays byte-identical; no project file is modified.
+        # Configure only the staged parser instance; no project file is modified.
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
         from core.v1_virtual_source_c53 import preview_extend_sources
         preview_extend_sources(mod)
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bootstrap"))
         from core.v1_virtual_source_c53 import extend_shared_alias_parser
         extend_shared_alias_parser(mod)
-        from core.v1_output_literals import extend_v1_output_literals
-        extend_v1_output_literals(mod)
+        from core.v1_output_literals import configure_managed_output_literals
+        configure_managed_output_literals(mod)
         from core.character_output_keys import extend_character_parser
         extend_character_parser(mod)
         from core.v1_structured_hotkeys import extend_structured_hotkeys

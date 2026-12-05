@@ -18,7 +18,8 @@ directly against a user project.
 - `app/core/map_engine_stage.py`: fixed source inventory for disposable staging.
 
 The generated document remains self-contained; no new browser resource loads
-or changes to the sandbox/CSP are needed. The worker's text patches, protected parser loading and output-literal
-adaptation remain to be refactored.
+or changes to the sandbox/CSP are needed. Managed output literal parsing selects the grammar and decoder explicitly
+through `configure_output_literals`; the standalone default is unchanged.
+The worker's text patches and other parser adapters remain to be refactored.
 See `app/core/project_analysis.py`, `project_write_adapter.py` and
 `legacy_scan_worker.py` for the adapters.

@@ -47,7 +47,7 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 
 | Test | Contract |
 | --- | --- |
-| `contracts.py` | Shared v1 hotstring and Keymaps source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
+| `contracts.py` | Explicit v1 output grammar (managed and standalone isolation); shared v1 hotstring and Keymaps source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
 | `v2_writes.py` | Contextual native hotkey CRUD, authorization by existing linked context, v2 hotstring CRUD, stale hashes, mocked validation rejection |
 | `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales |
 | `legacy_hotkey.py` | Real v1 writer and staging, source preservation, traversal and family rejection |
