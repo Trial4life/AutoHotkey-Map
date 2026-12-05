@@ -280,6 +280,51 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             source._build_snippet_block('::', 'invalid::trigger', 'text', 'bad')
 
+    def test_shared_v1_keymap_source(self):
+        from map_engine import keymap_source as source
+        from core import v1_keymap_outputs as writer
+        from core.v1_output_literals import encode_v1_output
+        from core.v1_hotkey_operations import _builder_contract
+
+        from core import v1_legacy_projection as projection
+
+        self.assertIs(writer.keymap_source, source)
+        self.assertIs(projection.keymap_source, source)
+        self.assertIs(source._keymap_encode_string, encode_v1_output)
+        with disposable():
+            _, root = project('v1')
+            lines = (root / writer.REL).read_text('utf-8-sig').splitlines()
+            with _builder_contract() as parser:
+                before = parser._output_source_map(lines)
+                requested = {name: values.get('g', '') for name, values in before.items()}
+                requested['BaseMap'] = 'quote " and ; ` literal'
+                edited = writer._edit_only_changed_outputs(parser, lines, 'g', requested)
+                expected = deepcopy(before)
+                expected['BaseMap']['g'] = requested['BaseMap']
+                self.assertEqual(parser._output_source_map(edited), expected)
+                self.assertIn('BaseMap["g"] := ' + encode_v1_output(requested['BaseMap']),
+                              [line.strip() for line in edited])
+                self.assertEqual(writer._edit_only_changed_outputs(parser, edited, 'g', requested), edited)
+                requested['BaseMap'] = ''
+                self.assertEqual(writer._edit_only_changed_outputs(parser, edited, 'g', requested), lines)
+                reserved = source._keymap_literal_reserved_keys
+                self.assertEqual(reserved(parser, ['Keys := " A |b"', 'Keys .= "| F14 "'], 'Keys'),
+                                 {'a', 'b', 'f14'})
+                projection_lines = [
+                    'Keys := "a|b"',
+                    'Keymaps_LayerBindings.Push({name: "ShiftMap", map: ShiftMap, prefix: "F24 & ", layer: "F24"})',
+                    'Keymaps_BlockPolicies.Push({prefix: "F24 & ", reserved: Keys})',
+                ]
+                projected = projection.inspect_projections(projection_lines, parser)
+                self.assertEqual(projected['F24']['reserved'], {'a', 'b'})
+                self.assertTrue(projected['F24']['enabled'])
+                projection_lines[0] = 'Keys := Func()'
+                self.assertEqual(projection.inspect_projections(projection_lines, parser), {})
+                for invalid in ([], ['Keys .= "a"'], ['Keys := Func()'],
+                                ['Keys := "a"', 'Keys := "b"']):
+                    with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                        reserved(parser, invalid, 'Keys')
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

@@ -3260,7 +3260,7 @@ HTML_TEMPLATE = _load_html_template()
 
 
 def _load_source_helper_template() -> str:
-    """Inline the shared hotstring functions into the relocatable helper."""
+    """Inline shared source transformations into the relocatable helper."""
     template = (PARSER_DIR / "helpers/open_ahk_source.py.in").read_text(encoding="utf-8")
     source = (PARSER_DIR / "hotstring_source.py").read_text(encoding="utf-8")
     marker = "# AHKMAP_INLINE_HOTSTRING_SOURCE\n"
@@ -3268,7 +3268,20 @@ def _load_source_helper_template() -> str:
     if template.count(marker) != 1 or source.count(boundary) != 1:
         raise RuntimeError("Invalid shared hotstring source slot")
     block = source.split(boundary, 1)[1]
-    return template.replace(marker, block.rstrip("\n") + "\n\n\n", 1)
+    template = template.replace(marker, block.rstrip("\n") + "\n\n\n", 1)
+    source = (PARSER_DIR / "keymap_source.py").read_text(encoding="utf-8")
+    edits = "# BEGIN SHARED KEYMAP EDITS\n"
+    reserved = "# BEGIN SHARED KEYMAP RESERVED KEYS\n"
+    if source.count(edits) != 1 or source.count(reserved) != 1:
+        raise RuntimeError("Invalid shared Keymaps source boundaries")
+    _, shared = source.split(edits, 1)
+    edit_block, reserved_block = shared.split(reserved, 1)
+    for marker, block in (("# AHKMAP_INLINE_KEYMAP_EDITS\n", edit_block),
+                          ("# AHKMAP_INLINE_KEYMAP_RESERVED_KEYS\n", reserved_block.rstrip("\n") + "\n\n\n")):
+        if template.count(marker) != 1:
+            raise RuntimeError(f"Invalid shared Keymaps source slot: {marker}")
+        template = template.replace(marker, block, 1)
+    return template
 
 
 def write_source_launcher() -> None:

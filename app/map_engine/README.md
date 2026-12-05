@@ -12,10 +12,13 @@ directly against a user project.
 - `hotstring_source.py`: shared v1 hotstring parsing and source transformations.
   Imported by the managed writer; the same function block is assembled into
   the standalone legacy helper at build time.
+- `keymap_source.py`: shared v1 Keymaps output edits and literal reservations.
+  The managed writer uses the corrected v1 encoder; the generated standalone
+  helper retains its historical encoder. Both share identical edit functions.
 - `app/core/map_engine_stage.py`: fixed source inventory for disposable staging.
 
 The generated document remains self-contained; no new browser resource loads
-or changes to the sandbox/CSP are needed. The worker's text patches and the v1 Keymaps
-writer's selective AST compilation remain to be refactored.
+or changes to the sandbox/CSP are needed. The worker's text patches, protected parser loading and output-literal
+adaptation remain to be refactored.
 See `app/core/project_analysis.py`, `project_write_adapter.py` and
 `legacy_scan_worker.py` for the adapters.

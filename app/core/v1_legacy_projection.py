@@ -6,7 +6,8 @@ from hashlib import sha256
 import re
 from core.project_transactions import TransactionError, _path
 from core.v1_hotkey_operations import _builder_contract, _project_root, _read_source
-from core.v1_keymap_outputs import REL, _active_keyboard, _legacy_edit_contract
+from core.v1_keymap_outputs import REL, _active_keyboard
+from map_engine import keymap_source
 from core.project_write_adapter import commit_v1_changes
 from core.fkey_trigger_identity import resolve_held_fkey
 
@@ -40,7 +41,7 @@ def inspect_projections(lines, parser):
         reserved=set();enabled=False
         if matches:
             _,p=matches[0]
-            try:reserved=_legacy_edit_contract()._keymap_literal_reserved_keys(parser,lines,p.group('reserved'))
+            try:reserved=keymap_source._keymap_literal_reserved_keys(parser,lines,p.group('reserved'))
             except (ValueError,RuntimeError):continue
             enabled=p.group('enabled') is None or p.group('enabled').lower()=='true'
         result[trigger]={'map':name,'index':i,'binding':m,'policy':matches[0] if matches else None,'reserved':reserved,'enabled':enabled}

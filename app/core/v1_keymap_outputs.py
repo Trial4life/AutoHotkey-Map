@@ -1,27 +1,25 @@
 """Project-scoped AHK v1.1 KeymapsData output writer.
 
-Reuses original editor mutations through a verified legacy contract. Resolves
+Reuses shared source transformations through the protected parser contract. Resolves
 physical keys against the selected project keyboard, checks stale layout/source
 inputs, and validates staged sources before an atomic journaled commit. Other
 legacy Keymaps actions remain disabled.
 """
 from __future__ import annotations
 
-import ast
-from functools import lru_cache
 from hashlib import sha256
 import base64
 import json
 import zlib
 from pathlib import Path
 import re
-from types import SimpleNamespace
 
 from core.project_transactions import TransactionError, _path
-from core.project_write_adapter import LEGACY_BUILDER, commit_v1_changes
+from core.project_write_adapter import commit_v1_changes
 from core.v1_hotkey_operations import _builder_contract, _project_root, _read_source
 from core.v1_output_key_identity import resolved_output_keys
-from core.v1_output_literals import encode_v1_output, decode_v1_output
+from core.v1_output_literals import decode_v1_output
+from map_engine import keymap_source
 
 REL = 'AHK/Features/KeymapsData.ahk'
 HASH_RE = re.compile(r'[0-9a-fA-F]{64}\Z')
@@ -29,24 +27,6 @@ KEY_RE = re.compile(r'[a-zA-Z0-9]\Z')  # First slice: one unambiguous native out
 
 class KeymapOutputError(TransactionError):
     pass
-
-@lru_cache(maxsize=1)
-def _legacy_edit_contract():
-    helper = LEGACY_BUILDER.parent / 'helpers/open_ahk_source.py.in'
-    tree = ast.parse(helper.read_text(encoding='utf-8'), filename=str(helper))
-    original_functions={'_keymap_encode_string','_keymap_edit_output_lines',
-                        '_keymap_edit_named_output_lines','_keymap_literal_reserved_keys'}
-    nodes=[n for n in tree.body
-           if isinstance(n,ast.FunctionDef) and n.name in original_functions]
-    if {n.name for n in nodes}!=original_functions:
-        raise KeymapOutputError('Original Keymaps writer contract changed')
-    namespace={'re':re}
-    exec(compile(ast.fix_missing_locations(ast.Module(body=nodes,type_ignores=[])),
-                 str(helper),'exec'),namespace)
-    # Override only the encoder used by the extracted, original output edits.
-    namespace['_keymap_encode_string'] = encode_v1_output
-    return SimpleNamespace(**{key:namespace[key] for key in original_functions})
-
 
 class _ScopedLegacyOutputParser:
     """Let the unchanged original writer touch only requested map sections.
@@ -89,15 +69,14 @@ def _edit_only_changed_outputs(parser, lines: list[str], key: str,
              and requested[name] != source_map[name].get(key, '')}
     if not standards and not named:
         return list(lines)
-    edit = _legacy_edit_contract()
     result = list(lines)
     if standards:
         scope = _ScopedLegacyOutputParser(parser, standards, set())
-        result = edit._keymap_edit_output_lines(scope, result, key,
+        result = keymap_source._keymap_edit_output_lines(scope, result, key,
                         {layer: requested[name] for layer, name in standards.items()})
     if named:
         scope = _ScopedLegacyOutputParser(parser, {}, named)
-        result = edit._keymap_edit_named_output_lines(scope, result, key,
+        result = keymap_source._keymap_edit_named_output_lines(scope, result, key,
                                                       {name: requested[name] for name in named})
     return result
 
@@ -343,7 +322,7 @@ def update_keymap_outputs(project_id: str, *, physical_id: str, keyboard_id: str
                     raise KeymapOutputError('This custom trigger requires manual editing')
                 for policy in policies:
                     if policy['prefix']==prefix:
-                        reserved=_legacy_edit_contract()._keymap_literal_reserved_keys(parser,lines,policy['reserved'])
+                        reserved=keymap_source._keymap_literal_reserved_keys(parser,lines,policy['reserved'])
                         if key.casefold() in reserved:
                             raise KeymapOutputError('This output key is reserved by the layer blocker')
                 for other,assignments in original.items():
