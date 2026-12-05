@@ -47,9 +47,9 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 
 | Test | Contract |
 | --- | --- |
-| `contracts.py` | Explicit v1 output grammar (managed and standalone isolation); shared v1 hotstring and Keymaps source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
+| `contracts.py` | Explicit v1 output grammar (managed and standalone isolation); shared v1 hotstring and Keymaps source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; real loopback native remap write and stale rejection; malformed layout; localization key parity |
 | `v2_writes.py` | Contextual native hotkey CRUD, authorization by existing linked context, v2 hotstring CRUD, stale hashes, mocked validation rejection |
-| `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales; context dialog scroll lock, repeated open/close, close/cancel/Escape and restoration of previous overflow in both families (process-list request stubbed) |
+| `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales; context dialog scroll lock, repeated open/close, close/cancel/Escape and restoration of previous overflow in both families (process-list request stubbed); live local shell/iframe native remap write, reload and refused messages in both families |
 | `legacy_hotkey.py` | Real v1 writer and staging, source preservation, traversal and family rejection |
 | `legacy_hotstring.py` | v1 Base writer, shared hotstring source transformations, stale/duplicate edits, rollback and isolation |
 | `legacy_keymap.py` | v1 output writer, shared output edit contract, BOM/CRLF and unchanged Chr/comment assignments, named layers |
@@ -57,10 +57,14 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 | `build/test_packaging.py`, `build/smoke_test.py` | Existing packaging tests and clean candidate portable smoke |
 
 Interpreter checks in writer tests are simulated explicitly. They do not prove
-AHK syntax validity or runtime behavior. The browser test loads generated HTML
-as a standalone document, not the live parent-shell bridge. HTTP header/auth
-checks are real local Python HTTP requests. Additional browser bridge and native
-Windows qualification remain separate. Localization parity checks keys, not
+AHK syntax validity or runtime behavior. Two browser tests load generated HTML as a standalone document. A third test
+opens the real local shell and sandboxed preview, exercises the native keyboard
+remap bridge and observes actual HTTP requests and source changes. The test
+requires Chromium navigation to loopback; a browser policy blocking localhost
+is a failed prerequisite, not a passing or skipped test. HTTP auth and write
+checks also run independently using real local Python HTTP requests. Coverage
+is limited to this bridge; native Windows AHK execution and other writer
+bridges remain separate gates. Localization parity checks keys, not
 translation quality. These are targeted regressions, not a full security audit.
 
 ## Golden hashes
@@ -116,3 +120,16 @@ mutable grammar or adapter state. The original golden reference is unchanged.
 S04-D1: `test_explicit_frontend_variants` covers source-level managed and
 standalone alternatives, settings and base-key guard selection, and malformed
 variant rejection. The corrected RC3 golden preview fingerprints remain unchanged.
+
+S04-D3 adds `test_http_native_remap_write` and `test_live_native_remap_bridge`.
+The shared fixture uses two synthetic projects, temporary preferences and the
+real LocalServer. It simulates interpreter validation and OS process discovery,
+forbids native launch and closes request handlers before restoring test state.
+The HTTP test checks four authorization failures on a valid write payload, then
+a successful write and stale replay with no subsequent changes. The browser test
+uses the actual editor save button, observes the write and reload, checks opaque
+origin and blocked direct access, rejects wrong-source/app/request-ID and inert
+frame messages, and verifies a stale failure reply and parent-selected project
+identity. The inert guard is tested directly, not the entire quiet-reload race.
+No requests are intercepted or fulfilled by the browser test. The tests do not
+cover every writer, process restart, or the full security boundary.

@@ -259,6 +259,60 @@ def remap_request(data, target, scoped=True):
                 keyboard_layout_hash=data['keymap_editor']['keyboard_layout_hash'])
 
 
+@contextmanager
+def live_shell(family):
+    """Real loopback service with disposable projects and preferences.
+
+    No native interpreter discovery, validation or execution. The HTTP handler,
+    parser, transaction writer and browser-facing assets are not mocked.
+    """
+    import secrets
+    import app_preferences as prefs
+    import project_process_manager as processes
+    import shell_core
+
+    with disposable(), simulated_ahk(), ExitStack() as stack:
+        stack.enter_context(patch.multiple(prefs, DATA=store.DATA, SETTINGS=store.DATA / 'settings.json'))
+        stack.enter_context(patch.object(shell_core, 'resolve_v1_executable', return_value=Path('mock')))
+        stack.enter_context(patch.object(processes, '_possible_unmanaged', return_value=False))
+        stack.enter_context(patch.object(processes.ManagedProjects, '_spawn', side_effect=AssertionError('Native launch forbidden')))
+        pid, root = project(family)
+        other = store.create_project('Other ' + family, family)
+        other_id, other_root = other['id'], store.PROJECTS / other['folder']
+        add_layouts(root)
+        add_layouts(other_root)
+        store.select_project(pid)
+        prefs.update_preferences('en-US', 'consolas')
+        server = LocalServer(secrets.token_hex(24))
+        # Join request handlers before restoring patched globals or removing files.
+        server.daemon_threads = False
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = f'http://127.0.0.1:{server.server_port}'
+        url = f'{origin}/app/{server.instance_token}/'
+        try:
+            yield pid, root, other_id, other_root, origin, url
+        except Exception as error:
+            # Browser exceptions may print the per-instance URL. Never leak its token.
+            if server.instance_token in str(error):
+                raise AssertionError(str(error).replace(server.instance_token, '<session-token>')) from None
+            raise
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
+
+
+def assert_remap_commit(test, root, family, before):
+    """The exact intended native source and only two changed AHK paths."""
+    test.assertEqual((root / rem.SOURCE).read_bytes(), rem.render([row('End', 'F14', 'Laptop')], family))
+    after = files(root)
+    ahk_delta = {name for name in before.keys() | after.keys()
+                 if name.startswith('AHK/') and before.get(name) != after.get(name)}
+    test.assertEqual(ahk_delta, {rem.SOURCE, rem.MAIN})
+    return after
+
+
 class Contracts(unittest.TestCase):
     def test_shared_v1_hotstring_source(self):
         from map_engine import hotstring_source as source
@@ -576,6 +630,45 @@ class Contracts(unittest.TestCase):
             for name in names:
                 with self.subTest(locale=name.name, folder=folder.name):
                     self.assertEqual(set(json.loads(name.read_text('utf-8'))), set(reference))
+
+    def test_http_native_remap_write(self):
+        """Real authenticated write endpoint and stale rejection in both families."""
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), live_shell(family) as fixture:
+                pid, root, _, other_root, origin, url = fixture
+                other_before = files(other_root)
+                with urlopen(url + 'project-preview/' + pid, timeout=90) as response:
+                    data = json.JSONDecoder().raw_decode(response.read().decode('utf-8').split('const DATA = ', 1)[1])[0]
+                before = files(root)
+                payload = dict(remap_request(data, 'F14'), id=pid)
+                body = json.dumps(payload).encode()
+                headers = {'Origin': origin, 'X-AHKMap-Control': 'close', 'Content-Type': 'application/json'}
+                endpoint = 'projects/native-remap-write'
+                for address, supplied in (
+                    (origin + '/app/invalid/' + endpoint, headers),
+                    (url + endpoint, headers | {'Origin': 'https://example.invalid'}),
+                    (url + endpoint, headers | {'Host': 'example.invalid'}),
+                    (url + endpoint, {'Origin': origin, 'Content-Type': 'application/json'}),
+                ):
+                    with self.assertRaises(HTTPError) as rejected:
+                        urlopen(Request(address, data=body, headers=supplied), timeout=10)
+                    with rejected.exception as response:
+                        self.assertEqual(response.code, 403)
+                self.assertEqual(files(root), before)
+                self.assertEqual(files(other_root), other_before)
+                with urlopen(Request(url + endpoint, data=body, headers=headers), timeout=90) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertTrue(json.load(response)['ok'])
+                after = assert_remap_commit(self, root, family, before)
+                self.assertEqual(files(other_root), other_before)
+                with self.assertRaises(HTTPError) as stale:
+                    urlopen(Request(url + endpoint, data=body, headers=headers), timeout=90)
+                with stale.exception as response:
+                    self.assertEqual(response.code, 400)
+                    self.assertIn('source changed', json.load(response)['error'].lower())
+                self.assertEqual(files(root), after)
+                self.assertEqual(files(other_root), other_before)
+                print(f'HTTP native remap {family}: four authorization rejections, commit and stale rejection PASS', flush=True)
 
     def test_http_preview_isolation_and_auth(self):
         with disposable():
