@@ -16,8 +16,10 @@ user project.
   delimit explicit source alternatives, selected before DATA insertion.
   The managed code remains normal HTML/JS; the standalone alternative is
   held inside a comment (no nested variants or comment terminators).
-  Settings markup, language bootstrap and base-key editor guards now use
-  these alternatives instead of post-render text substitutions.
+  Settings markup, language bootstrap, base-key editor guards and the
+  context dialog scroll-lock lifecycle use these alternatives instead of
+  post-render text substitutions. The scroll-lock script retains its original
+  position after the main script; standalone behavior remains unchanged.
 - `helpers/*.in`: source templates for the legacy generated launchers and
   Windows protocol helper. They are data, not directly imported or executed.
 - `hotstring_source.py`: shared v1 hotstring parsing and source transformations.

@@ -923,4 +923,19 @@
   </div>
 </div>
 <script><!-- MAP_INLINE_JS --></script>
-</body></html>
+<!-- MAP_VARIANT_MANAGED --><script>
+(function(){
+ let saved=null;
+ window.__AHKMAP_CONTEXT_SCROLL_LOCK__=function(locked){
+  if(locked){
+    if(saved)return;
+    saved={html:document.documentElement.style.overflow,body:document.body.style.overflow};
+    document.documentElement.style.overflow='hidden';document.body.style.overflow='hidden';
+  }else if(saved){
+    document.documentElement.style.overflow=saved.html;document.body.style.overflow=saved.body;
+    saved=null;
+  }
+ };
+})();
+</script>
+<!-- MAP_VARIANT_STANDALONE  MAP_VARIANT_END --></body></html>

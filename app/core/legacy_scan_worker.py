@@ -835,33 +835,6 @@ def main(argv: list[str]) -> int:
             html = html.replace(
                 'Il file non esiste ancora: scegli esplicitamente Global oppure un contesto applicativo già riconosciuto.',
                 'Per nuovi file scegli Global oppure un contesto applicativo già verificato.', 1)
-            # E3: body scrolling must be frozen while the original
-            # "Aggiungi contesto" dialog is open, but its own process list
-            # remains independently scrollable on desktop and small screens.
-            close_anchor="function closeContextModal(){\n  const modal=document.getElementById('contextModal');"
-            open_anchor="function openContextModal(){\n  document.getElementById('contextAppSearch').value='';"
-            if html.count(close_anchor)!=1 or html.count(open_anchor)!=1:
-                raise RuntimeError('Original context modal lifecycle changed')
-            html=html.replace(close_anchor,
-                "function closeContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(false);\n  const modal=document.getElementById('contextModal');",1)
-            html=html.replace(open_anchor,
-                "function openContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(true);\n  document.getElementById('contextAppSearch').value='';",1)
-            scroll_js='''<script>
-(function(){
- let saved=null;
- window.__AHKMAP_CONTEXT_SCROLL_LOCK__=function(locked){
-  if(locked){
-    if(saved)return;
-    saved={html:document.documentElement.style.overflow,body:document.body.style.overflow};
-    document.documentElement.style.overflow='hidden';document.body.style.overflow='hidden';
-  }else if(saved){
-    document.documentElement.style.overflow=saved.html;document.body.style.overflow=saved.body;
-    saved=null;
-  }
- };
-})();
-</script>'''
-            html=html.replace('</body>',scroll_js+'\n</body>',1)
             # Features/Lib may accept a new file, but their include order is
             # not safely inferred from the original project Main template.
             old_include_default = "document.getElementById('addHotkeyNewInclude').checked=folderSel.value!=='AHK/Lib';"

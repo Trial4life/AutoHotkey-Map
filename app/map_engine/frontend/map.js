@@ -2945,7 +2945,8 @@ function initKeyboardConfigurator(){
 }
 
 function closeContextModal(){
-  const modal=document.getElementById('contextModal');
+/* MAP_VARIANT_MANAGED */  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(false);
+/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */  const modal=document.getElementById('contextModal');
   modal.classList.remove('on');modal.setAttribute('aria-hidden','true');
   selectedContextApp=null;
   if(hotkeyContextPicking){
@@ -3094,7 +3095,8 @@ function loadContextApps(){
 }
 
 function openContextModal(){
-  document.getElementById('contextAppSearch').value='';
+/* MAP_VARIANT_MANAGED */  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(true);
+/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */  document.getElementById('contextAppSearch').value='';
   setBackendMessage('contextAppsStatus','');
   setBackendMessage('newContextStatus','');
   const modal=document.getElementById('contextModal');

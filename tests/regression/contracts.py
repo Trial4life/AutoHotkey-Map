@@ -424,6 +424,12 @@ class Contracts(unittest.TestCase):
         self.assertIn('if(allLayersToggle.checked)return [];', standalone)
         self.assertIn("const mapLang=new URLSearchParams", managed)
         self.assertNotIn("const mapLang=new URLSearchParams", standalone)
+        # Scroll locking is a managed-only context dialog lifecycle behavior.
+        self.assertNotIn('__AHKMAP_CONTEXT_SCROLL_LOCK__', standalone)
+        self.assertEqual(managed.count('__AHKMAP_CONTEXT_SCROLL_LOCK__'), 3)
+        self.assertIn('function openContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(true);', managed)
+        self.assertIn('function closeContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(false);', managed)
+        self.assertIn('window.__AHKMAP_CONTEXT_SCROLL_LOCK__=function(locked)', managed)
         for kind, start, middle, end in (
                 ('html', '<!-- MAP_VARIANT_MANAGED -->', '<!-- MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END -->'),
                 ('js', '/* MAP_VARIANT_MANAGED */', '/* MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END */')):

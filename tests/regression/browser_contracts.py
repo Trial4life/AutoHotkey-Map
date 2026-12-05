@@ -14,6 +14,52 @@ from contracts import (ROOT, disposable, project, add_layouts, preview,
 
 
 class BrowserContracts(unittest.TestCase):
+    def test_context_modal_scroll_lifecycle(self):
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        html, _, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width': 900, 'height': 650})
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        page.set_content(html, wait_until='load')
+                        # Isolate the read-only process-list request; this test
+                        # does not exercise the shell transport or any writer.
+                        page.evaluate("""loadContextApps=()=>{
+                            selectedContextApp=null;
+                            contextAppsState=[{name:'Synthetic app',exe:'example.exe',existing_files:[]}];
+                            renderContextSelection(); renderContextApps();
+                        }; document.documentElement.style.overflow='auto'; document.body.style.overflow='scroll'""")
+                        overflow = "[document.documentElement.style.overflow, document.body.style.overflow]"
+                        modal = page.locator('#contextModal')
+                        for close in ('#contextModalClose', '#contextModalCancel', 'Escape'):
+                            page.evaluate('openContextModal(); openContextModal()')
+                            expect(modal).to_be_visible()
+                            self.assertEqual(page.evaluate(overflow), ['hidden', 'hidden'])
+                            if close == 'Escape':
+                                page.keyboard.press('Escape')
+                            else:
+                                if close == '#contextModalCancel':
+                                    page.locator('.contextAppItem').click()
+                                page.locator(close).click(timeout=5000)
+                            expect(modal).not_to_be_visible()
+                            self.assertEqual(page.evaluate(overflow), ['auto', 'scroll'])
+                        page.evaluate('closeContextModal()')
+                        self.assertEqual(page.evaluate(overflow), ['auto', 'scroll'])
+                        self.assertEqual(errors, [])
+                        self.assertEqual(files(root), before)
+                        page.close()
+            finally:
+                browser.close()
+
     def test_scoped_remap_controls_and_layer_access(self):
         with sync_playwright() as pw:
             options = {'headless': True}

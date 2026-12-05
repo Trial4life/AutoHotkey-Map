@@ -49,7 +49,7 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 | --- | --- |
 | `contracts.py` | Explicit v1 output grammar (managed and standalone isolation); shared v1 hotstring and Keymaps source transformations; six v1/v2 blank/configured/legacy fixtures; normalized HTML, parsed DATA and summary hashes; generated helper/launcher/registration-script content; no-write analysis; scoped remap write/rejection; path ambiguity; HTTP auth and CSP; malformed layout; localization key parity |
 | `v2_writes.py` | Contextual native hotkey CRUD, authorization by existing linked context, v2 hotstring CRUD, stale hashes, mocked validation rejection |
-| `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales |
+| `browser_contracts.py` | Actual rendered HTML on Chromium, keyboard/mouse Layer manager, remap scope and tooltip behavior for both families and 11 locales; context dialog scroll lock, repeated open/close, close/cancel/Escape and restoration of previous overflow in both families (process-list request stubbed) |
 | `legacy_hotkey.py` | Real v1 writer and staging, source preservation, traversal and family rejection |
 | `legacy_hotstring.py` | v1 Base writer, shared hotstring source transformations, stale/duplicate edits, rollback and isolation |
 | `legacy_keymap.py` | v1 output writer, shared output edit contract, BOM/CRLF and unchanged Chr/comment assignments, named layers |
