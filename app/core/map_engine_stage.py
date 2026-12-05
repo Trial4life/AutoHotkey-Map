@@ -4,6 +4,8 @@ import shutil
 
 ENGINE_FILES = (
     "build_hotkey_map.py",
+    "project_parser.py",
+    "map_rendering.py",
     "frontend/map.html",
     "frontend/map.css",
     "frontend/map.js",
@@ -22,3 +24,8 @@ def stage_engine(builder: Path, destination: Path) -> None:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+
+
+def stage_parser(builder: Path, destination: Path) -> None:
+    """Stage just the parser, without HTML, scripts or launcher templates."""
+    shutil.copyfile(builder.parent / "project_parser.py", destination / "project_parser.py")

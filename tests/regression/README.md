@@ -108,3 +108,7 @@ the named-layer fixture inserts its binding at `Keymaps_LayerBindings := []`
 (the obsolete BlockPolicies anchor no longer exists in the starter).
 These tests follow the project's GPL-3.0 license. No private kit, evidence,
 personal project content or binaries belong in the repository additions.
+
+S04-C2 adds a parser-only isolation contract: no renderer or helper assets are
+needed by the v1 ownership writer, and independent parser instances do not share
+mutable grammar or adapter state. The original golden reference is unchanged.

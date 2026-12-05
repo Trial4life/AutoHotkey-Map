@@ -7,6 +7,7 @@ not arbitrary source writes or navigation to the legacy protocol.
 """
 from __future__ import annotations
 import importlib.util
+from contextlib import ExitStack
 import hashlib
 from html import escape
 import json
@@ -111,15 +112,12 @@ def main(argv: list[str]) -> int:
         return 2
     builder, result = (Path(a).resolve() for a in argv[1:3])
     sys.dont_write_bytecode = True
+    parser_scope = ExitStack()
     try:
-        spec = importlib.util.spec_from_file_location('ahkmap_staged_v1_builder', builder)
-        if not spec or not spec.loader:
-            raise RuntimeError('Cannot load the staged legacy parser')
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = mod
-        spec.loader.exec_module(mod)
-        # Configure only the staged parser instance; no project file is modified.
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from map_engine.project_parser import isolated_parser
+        mod = parser_scope.enter_context(isolated_parser(builder.parent))
+        # Configure only the staged parser instance; no project file is modified.
         from core.v1_virtual_source_c53 import preview_extend_sources
         preview_extend_sources(mod)
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bootstrap"))
@@ -777,8 +775,9 @@ def main(argv: list[str]) -> int:
                     and active_keyboard.get('modifier_style', 'windows') in STYLES):
                 apply_modifier_style(active_keyboard, active_keyboard.get('modifier_style', 'windows'))
             # Use the original UI/template, not a newly authored visualization.
-            html = mod.HTML_TEMPLATE.replace('__DATA__', json.dumps(data, ensure_ascii=False).replace('</', '<\\/'))
-            html = html.replace('__UI_MESSAGES__', json.dumps(mod.load_ui_messages(), ensure_ascii=False).replace('</', '<\\/'))
+            from map_engine.map_rendering import load_html_template, load_ui_messages
+            html = load_html_template(builder.parent).replace('__DATA__', json.dumps(data, ensure_ascii=False).replace('</', '<\\/'))
+            html = html.replace('__UI_MESSAGES__', json.dumps(load_ui_messages(builder.parent), ensure_ascii=False).replace('</', '<\\/'))
             if v2_projection is not None:
                 # Only bounded static source blocks get direct edit/delete.
                 # Complex/manual code remains read-only with a localized hint.
@@ -4225,6 +4224,8 @@ function c11MayRemoveShared(item,prior){
         # non-public diagnostic that gets deleted with the staging tree.
         result.write_text(json.dumps({'ok': False, 'error': str(e)[:1800]}), encoding='utf-8')
         return 1
+    finally:
+        parser_scope.close()
 
 
 if __name__ == '__main__':

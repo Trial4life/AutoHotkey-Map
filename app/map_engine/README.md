@@ -1,9 +1,14 @@
 # Map engine
 
-`build_hotkey_map.py` is the active shared analysis and rendering engine. The
-application invokes it through project-scoped adapters in a temporary
-legacy-shaped workspace, including the v2 projection. Do not run this module
-directly against a user project.
+`project_parser.py` owns source analysis, layout validation and the data model.
+Its loader creates an isolated module instance bound explicitly to a staged
+project, including the v2 projection. It imports without project I/O and does
+not load frontend assets. `map_rendering.py` assembles the existing inline
+frontend and localization from an explicit engine directory.
+`build_hotkey_map.py` now orchestrates only the standalone CLI, generated helper
+scripts, output and historical snapshot operations. The managed worker uses the
+parser and renderer directly. Do not run the standalone CLI against a managed
+user project.
 
 - `frontend/map.html`, `map.css`, `map.js`: original document, style and script,
   assembled into the same inline HTML before the existing worker patches it.
@@ -15,11 +20,13 @@ directly against a user project.
 - `keymap_source.py`: shared v1 Keymaps output edits and literal reservations.
   The managed writer uses the corrected v1 encoder; the generated standalone
   helper retains its historical encoder. Both share identical edit functions.
-- `app/core/map_engine_stage.py`: fixed source inventory for disposable staging.
+- `app/core/map_engine_stage.py`: fixed full-engine and parser-only staging inventories.
 
 The generated document remains self-contained; no new browser resource loads
 or changes to the sandbox/CSP are needed. Managed output literal parsing selects the grammar and decoder explicitly
 through `configure_output_literals`; the standalone default is unchanged.
-The worker's text patches and other parser adapters remain to be refactored.
+The worker's text patches and remaining parser adapters remain to be refactored.
+The historical launcher freshness contract is unchanged; tracking all extracted
+engine assets remains a separate follow-up.
 See `app/core/project_analysis.py`, `project_write_adapter.py` and
 `legacy_scan_worker.py` for the adapters.

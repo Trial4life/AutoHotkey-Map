@@ -128,8 +128,9 @@ def generated_scripts():
         try:
             spec.loader.exec_module(module)
             module.OUTPUT_DIR.mkdir()
-            with patch.dict(os.environ, {'LOCALAPPDATA': ''}):
-                module.write_source_launcher()
+            from map_engine.project_parser import isolated_parser
+            with isolated_parser(engine) as parser, patch.dict(os.environ, {'LOCALAPPDATA': ''}):
+                module.write_source_launcher(parser)
             result = {}
             for name in ('open_ahk_source.py', 'open_hotkey_map.pyw', 'register_ahkmap_protocol.py'):
                 code = (module.OUTPUT_DIR / name).read_text('utf-8')
@@ -361,6 +362,7 @@ class Contracts(unittest.TestCase):
                 sys.modules[spec.name] = standalone
                 try:
                     spec.loader.exec_module(standalone)
+                    standalone.configure_project(Path(managed.__file__).parent)
                     assignment = 'BaseMap["g"] := "a""b"'
                     with self.assertRaises(RuntimeError):
                         standalone._output_source_map(lines + [assignment])
@@ -370,6 +372,36 @@ class Contracts(unittest.TestCase):
                     sys.modules.pop(spec.name, None)
             rows = {('f14', 'g'): 'quote " and ; ` literal'}
             self.assertEqual(parse(render(rows, 'v1'), 'v1')[0], rows)
+
+    def test_isolated_parser_without_renderer(self):
+        from map_engine import project_parser
+        from core.v1_hotkey_operations import _builder_contract
+        from core.v1_output_literals import configure_managed_output_literals
+
+        # No frontend, localization, helper or builder is staged by the writer.
+        with _builder_contract() as managed:
+            engine = Path(managed.__file__).parent
+            self.assertEqual({p.name for p in engine.iterdir() if p.is_file()},
+                             {'project_parser.py'})
+            self.assertFalse(hasattr(managed, 'HTML_TEMPLATE'))
+            self.assertFalse(hasattr(managed, 'write_source_launcher'))
+            self.assertEqual(managed.parse_hotkey_lhs('^!j')[1], 'j')
+            with project_parser.isolated_parser(engine) as standalone:
+                self.assertIsNot(standalone, managed)
+                self.assertIsNot(standalone.GETKEYSTATE_MODIFIERS, managed.GETKEYSTATE_MODIFIERS)
+                managed.GETKEYSTATE_MODIFIERS['test-only'] = 'Test'
+                self.assertNotIn('test-only', standalone.GETKEYSTATE_MODIFIERS)
+                name = standalone.__name__
+                self.assertIn(name, sys.modules)
+                configure_managed_output_literals(managed)
+                self.assertNotEqual(managed.KEYMAP_OUTPUT_ASSIGN_RE.pattern,
+                                    standalone.KEYMAP_OUTPUT_ASSIGN_RE.pattern)
+            self.assertNotIn(name, sys.modules)
+            self.assertIn(managed.__name__, sys.modules)
+            managed_name = managed.__name__
+        self.assertNotIn(managed_name, sys.modules)
+        # Importing the shared loader does not implicitly bind an actual project.
+        self.assertFalse(hasattr(project_parser, 'PROJECT_ROOT'))
 
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()

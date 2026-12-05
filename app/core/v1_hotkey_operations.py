@@ -10,17 +10,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import importlib.util
 import re
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 from contextlib import contextmanager
 
 from core.project_transactions import TransactionError, _path
 from core.project_write_adapter import commit_v1_changes, LEGACY_BUILDER, ROOT, _ensure_v1
-from core.map_engine_stage import stage_engine
+from core.map_engine_stage import stage_parser
+from map_engine.project_parser import isolated_parser
 from project_store import _id, _read_registry, _folder
 
 MAX_PAYLOAD = 20_000
@@ -33,26 +32,14 @@ class HotkeyOperationError(TransactionError):
 
 @contextmanager
 def _builder_contract():
-    """Import legacy parsing functions from their original root layout.
-
-    Do not change the original builder or maintain a duplicate ownership parser.
-    The import environment is disposable and contains no personal project data.
-    """
+    """Load only the ownership parser into a disposable import root."""
     with tempfile.TemporaryDirectory(prefix='ahkmap-hotkey-parser-') as directory:
         root = Path(directory)
         location = root / 'Hotkey map'
         location.mkdir()
-        filename = location / 'build_hotkey_map.py'
-        stage_engine(LEGACY_BUILDER, location)
+        stage_parser(LEGACY_BUILDER, location)
         shutil.copyfile(ROOT / 'VERSION.ini', root / 'VERSION.ini')
-        name = '_ahkmap_verified_hotkey_parser'
-        spec = importlib.util.spec_from_file_location(name, filename)
-        if spec is None or spec.loader is None:
-            raise HotkeyOperationError('Legacy hotkey parser unavailable')
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        try:
-            spec.loader.exec_module(module)
+        with isolated_parser(location) as module:
             from core.v1_output_literals import configure_managed_output_literals
             configure_managed_output_literals(module)
             from core.character_output_keys import extend_character_parser
@@ -64,8 +51,6 @@ def _builder_contract():
             from core.v1_virtual_source_c53 import extend_shared_alias_parser
             extend_shared_alias_parser(module)
             yield module
-        finally:
-            sys.modules.pop(name, None)
 
 
 def _decode_code(encoded: str) -> list[str]:

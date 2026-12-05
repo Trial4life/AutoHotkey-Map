@@ -8,7 +8,6 @@ script is executed during validation.
 """
 from __future__ import annotations
 
-import importlib.util
 import os
 from pathlib import Path
 import re
@@ -19,7 +18,8 @@ import sys
 from typing import Mapping
 
 from core.project_transactions import commit_validated, TransactionError
-from core.map_engine_stage import stage_engine
+from core.map_engine_stage import stage_parser
+from map_engine.project_parser import isolated_parser
 from project_store import _id, _read_registry, _project
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,27 +78,14 @@ def _check_includes(stage: Path) -> None:
 
 
 def _validate_layouts(stage: Path) -> None:
-    """Apply the unmodified legacy geometry contract in a disposable import root.
-
-    The old builder loads VERSION.ini relative to its own parent on import.
-    Importing it straight from app/map_engine incorrectly expects
-    app/VERSION.ini. Stage just the builder and its public version metadata;
-    no user project file is copied into the builder's import root.
-    """
+    """Validate staged geometry with the parser only, never the renderer."""
     with tempfile.TemporaryDirectory(prefix='ahkmap-layout-validation-') as temp:
         workspace=Path(temp)
         parser=workspace/'Hotkey map'
         parser.mkdir()
-        staged_builder=parser/'build_hotkey_map.py'
-        stage_engine(LEGACY_BUILDER, parser)
+        stage_parser(LEGACY_BUILDER, parser)
         shutil.copyfile(ROOT/'VERSION.ini', workspace/'VERSION.ini')
-        spec=importlib.util.spec_from_file_location('ahkmap_layout_contract',staged_builder)
-        if spec is None or spec.loader is None:
-            raise ProjectValidationError('Original layout contract unavailable')
-        module=importlib.util.module_from_spec(spec)
-        sys.modules[spec.name]=module
-        try:
-            spec.loader.exec_module(module)
+        with isolated_parser(parser) as module:
             from core.character_output_keys import extend_character_parser
             extend_character_parser(module)
             for category,device_type in [('Keyboards','keyboard'),('Mice','mouse')]:
@@ -110,8 +97,6 @@ def _validate_layouts(stage: Path) -> None:
                             validate_layout_style(module.load_device_layout(path,device_type))
                         except (RuntimeError,ValueError,OSError) as exc:
                             raise ProjectValidationError('Staged hardware layout is not valid') from exc
-        finally:
-            sys.modules.pop(spec.name,None)
 
 
 def _path_from_ahk(source: str) -> str:
