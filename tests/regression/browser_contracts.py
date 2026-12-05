@@ -205,10 +205,44 @@ class BrowserContracts(unittest.TestCase):
                         page.locator('#nativeRemapFKeys').select_option('F14')
                         page.locator('#virtualInputAcknowledged').check()
                         expect(page.locator('#virtualInputSave')).to_be_enabled()
+                        # Isolate the client-side dispatch, not the live transport.
+                        # The capture handler must consume the native action before
+                        # the historical private-protocol click handler sees it.
+                        page.evaluate("""()=>{window.nativeDispatch=[];window.lateClicks=0;
+                            nativeRemapRequest=remove=>nativeDispatch.push(remove);
+                            document.getElementById('virtualInputSave').addEventListener('click',()=>lateClicks++);
+                        }""")
+                        page.locator('#virtualInputSave').click()
+                        self.assertEqual(page.evaluate('[nativeDispatch,lateClicks]'), [[False], 0])
+                        # A synthetic legacy selection verifies the reset when the
+                        # modal is reused; this does not exercise legacy writes.
+                        page.evaluate("""()=>{closeVirtualInputModal();
+                            DATA.native_remap_state.legacy_physical.push('End');
+                            openVirtualInputModal(DATA.keyboard_layout.keys.find(k=>k.physical_id==='End'));
+                        }""")
+                        expect(page.locator('#nativeRemapControls')).to_be_hidden()
+                        expect(page.locator('#virtualInputTarget')).to_be_visible()
                         self.assertEqual(errors, [])
                         page.close()
                         self.assertEqual(files(root), before)
                         rem.write(pid, remap_request(data, 'F14'), interpreter=Path('mock'))
+                        html, _, _, _ = preview(pid)
+                        after = files(root)
+                        page = browser.new_page(viewport={'width': 1360, 'height': 1000})
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        page.set_content(html, wait_until='load')
+                        page.evaluate("setMapTab('keyboard');openVirtualInputModal(DATA.keyboard_layout.keys.find(k=>k.physical_id==='End'))")
+                        page.evaluate("""()=>{window.nativeDispatch=[];window.lateClicks=0;
+                            nativeRemapRequest=remove=>nativeDispatch.push(remove);
+                            document.getElementById('virtualInputRemove').addEventListener('click',()=>lateClicks++);
+                        }""")
+                        expect(page.locator('#virtualInputRemove')).to_be_visible()
+                        page.locator('#virtualInputRemove').click()
+                        self.assertEqual(page.evaluate('[nativeDispatch,lateClicks]'), [[True], 0])
+                        self.assertEqual(errors, [])
+                        page.close()
+                        self.assertEqual(files(root), after)
                         select = choose_active_device if family == 'v1' else v2_hardware_manage.select_v2_hardware
                         select(pid, kind='keyboard', layout_id='Desktop', expected_id='Laptop')
                         html, _, _, _ = preview(pid)

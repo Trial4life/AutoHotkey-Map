@@ -20,6 +20,11 @@ user project.
   context dialog scroll-lock lifecycle use these alternatives instead of
   post-render text substitutions. The scroll-lock script retains its original
   position after the main script; standalone behavior remains unchanged.
+  The managed virtual-input modal resets native controls at its source-level
+  entry point. The shared C42 adapter owns the native/legacy open and write
+  dispatch; the final native-remap projection no longer rewrites those three
+  entry points. Native remap helpers are still installed by the managed
+  projection before the page is served; the standalone variant never calls them.
 - `helpers/*.in`: source templates for the legacy generated launchers and
   Windows protocol helper. They are data, not directly imported or executed.
 - `hotstring_source.py`: shared v1 hotstring parsing and source transformations.

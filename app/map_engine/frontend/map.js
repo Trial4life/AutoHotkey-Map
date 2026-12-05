@@ -5123,7 +5123,8 @@ async function saveLayerManager(){
 }
 
 function openVirtualInputModal(item){
-  if(virtualInputBusy||!item||!canReassignVirtualInput(item))return;
+/* MAP_VARIANT_MANAGED */  nativeRemapControls(false);
+/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */  if(virtualInputBusy||!item||!canReassignVirtualInput(item))return;
   virtualInputItem=item;
   const previous=virtualInputForItem(item);
   const select=document.getElementById('virtualInputTarget');select.replaceChildren();

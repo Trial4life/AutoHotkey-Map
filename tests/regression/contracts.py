@@ -484,6 +484,8 @@ class Contracts(unittest.TestCase):
         self.assertIn('function openContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(true);', managed)
         self.assertIn('function closeContextModal(){\n  window.__AHKMAP_CONTEXT_SCROLL_LOCK__(false);', managed)
         self.assertIn('window.__AHKMAP_CONTEXT_SCROLL_LOCK__=function(locked)', managed)
+        self.assertNotIn('nativeRemapControls(false);', standalone)
+        self.assertIn('function openVirtualInputModal(item){\n  nativeRemapControls(false);', managed)
         for kind, start, middle, end in (
                 ('html', '<!-- MAP_VARIANT_MANAGED -->', '<!-- MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END -->'),
                 ('js', '/* MAP_VARIANT_MANAGED */', '/* MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END */')):

@@ -24,7 +24,8 @@ def patch_c42(page: str) -> str:
   document.getElementById('virtualInputAcknowledged').disabled=!v1Writable;
   // The v1 action is available, so no stale orange "preview" warning.
   setBackendMessage('virtualInputStatus',!v1Writable?t('ui.layer.c41_virtual_readonly'):
-    bound?t('ui.layer.c42_bound'):'');""")
+    bound?t('ui.layer.c42_bound'):'');
+  if(nativeRemapItem(item))nativeRemapOpen(item,previous);""")
     # The actual trigger selector already uses the effective physical alias.
     # The C40 add button should use that SAME source-grounded identity.
     page=_one(page, """      k?.configurable!==false&&/^F(?:1[3-9]|2[0-4])$/.test(String(k.input||'')));
@@ -52,6 +53,7 @@ def patch_c42(page: str) -> str:
     intercept=r'''  // C42: the original protocol is private legacy-only; never navigate to it.
   let c42VirtualPending=null;
   function c42VirtualRequest(remove,event){
+    if(virtualInputItem&&nativeRemapItem(virtualInputItem)){event.preventDefault();event.stopImmediatePropagation();nativeRemapRequest(remove);return;}
     event.preventDefault();event.stopImmediatePropagation();
     if(c42VirtualPending||DATA.v2_index||!virtualInputItem)return;
     const item=virtualInputItem,prior=virtualInputForItem(item);
