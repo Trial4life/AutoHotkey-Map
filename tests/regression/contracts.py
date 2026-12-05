@@ -403,6 +403,39 @@ class Contracts(unittest.TestCase):
         # Importing the shared loader does not implicitly bind an actual project.
         self.assertFalse(hasattr(project_parser, 'PROJECT_ROOT'))
 
+    def test_explicit_frontend_variants(self):
+        from map_engine.map_rendering import load_html_template, select_frontend_variant
+        engine = ROOT / 'app/map_engine'
+        standalone = load_html_template(engine)
+        managed = load_html_template(engine, managed=True)
+        for document in (standalone, managed):
+            self.assertNotIn('MAP_VARIANT_', document)
+            self.assertEqual(document.count('__DATA__'), 1)
+            self.assertEqual(document.count('__UI_MESSAGES__'), 1)
+        # The managed document owns the shell settings controls and the
+        # all-layers base-key exception; the standalone document does not.
+        self.assertNotIn('id="ahkmapRestoreSession"', standalone)
+        self.assertIn('id="ahkmapRestoreSession"', managed)
+        self.assertIn('id="ahkmapAutoRestartMain"', managed)
+        self.assertIn('id="ahkmapHighlightOutputs"', managed)
+        self.assertLess(managed.index('for="generalLanguage"'), managed.index('for="generalCodeFont"'))
+        self.assertGreater(standalone.index('for="generalLanguage"'), standalone.index('for="generalCodeFont"'))
+        self.assertIn('if(allLayersToggle.checked&&activeModifiers.size)return [];', managed)
+        self.assertIn('if(allLayersToggle.checked)return [];', standalone)
+        self.assertIn("const mapLang=new URLSearchParams", managed)
+        self.assertNotIn("const mapLang=new URLSearchParams", standalone)
+        for kind, start, middle, end in (
+                ('html', '<!-- MAP_VARIANT_MANAGED -->', '<!-- MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END -->'),
+                ('js', '/* MAP_VARIANT_MANAGED */', '/* MAP_VARIANT_STANDALONE ', ' MAP_VARIANT_END */')):
+            valid = 'a' + start + 'M' + middle + 'S' + end + 'z'
+            self.assertEqual(select_frontend_variant(valid, kind=kind, managed=True), 'aMz')
+            self.assertEqual(select_frontend_variant(valid, kind=kind, managed=False), 'aSz')
+            for broken in (start, middle, end, start + start + middle + end, start + middle,
+                           start + middle + ("*/" if kind == "js" else "-->") + end):
+                for flag in (True, False):
+                    with self.assertRaises(RuntimeError):
+                        select_frontend_variant(broken, kind=kind, managed=flag)
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

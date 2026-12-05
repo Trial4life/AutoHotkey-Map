@@ -34,7 +34,11 @@ function readGeneralSettings(){
     };
   } catch (_) {return {...DEFAULT_GENERAL_SETTINGS};}
 }
-let generalSettings=readGeneralSettings();
+let generalSettings=readGeneralSettings();/* MAP_VARIANT_MANAGED */
+try {
+ const mapLang=new URLSearchParams(window.location.search).get('lang');
+ if(UI_LANGUAGES.some(([code])=>code===mapLang))generalSettings.language=mapLang;
+} catch(_) { /* The parent preferences-sync remains the fallback. */ }/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 let generalSettingsStorageFailed=false;
 function saveGeneralSettings(){
  try {localStorage.setItem(GENERAL_SETTINGS_STORAGE,JSON.stringify(generalSettings));generalSettingsStorageFailed=false;return true;}
@@ -540,7 +544,7 @@ function currentAhkLhs(key){
 }
 
 function currentComboHotkeys(key){
-  if(allLayersToggle.checked)return [];
+  /* MAP_VARIANT_MANAGED */if(allLayersToggle.checked&&activeModifiers.size)return [];/* MAP_VARIANT_STANDALONE if(allLayersToggle.checked)return []; MAP_VARIANT_END */
 
   const c=contextSel.value;
   const nk=normKey(key);
@@ -549,7 +553,7 @@ function currentComboHotkeys(key){
     e.kind==='hotkey' &&
     entryMatchesActiveDevice(e) &&
     normKey(e.key)===nk &&
-    entryMatchesActiveModifiers(e) &&
+    /* MAP_VARIANT_MANAGED */(allLayersToggle.checked ? !(e.modifiers||[]).length : entryMatchesActiveModifiers(e))/* MAP_VARIANT_STANDALONE entryMatchesActiveModifiers(e) MAP_VARIANT_END */ &&
     (c==='*'||e.context===c)
   );
 }
@@ -3538,7 +3542,7 @@ function setAddHotkeyBlockHint(button,reason){
 }
 function openAddHotkeyModal(key){
   if(addHotkeyCustomBlockReason())return;
-  if(allLayersToggle.checked||hotkeyOperationPending)return;
+  if(/* MAP_VARIANT_MANAGED */(allLayersToggle.checked&&activeModifiers.size)/* MAP_VARIANT_STANDALONE allLayersToggle.checked MAP_VARIANT_END */||hotkeyOperationPending)return;
   const initialContext=contextSel.value==='*'?'Global':contextSel.value;
 
   hotkeyEditorMode='add';
@@ -5417,7 +5421,7 @@ function renderDetail(matches,key){
     }
   }
 
-  if(allLayersToggle.checked){
+  if(/* MAP_VARIANT_MANAGED */allLayersToggle.checked&&activeModifiers.size/* MAP_VARIANT_STANDALONE allLayersToggle.checked MAP_VARIANT_END */){
     html+=`<div class="addHotkeyBox"><div class="addHotkeyText"><b>${t('ui.details.create_hotkey')}</b><span class="muted">${t('ui.details.choose_layer')}</span></div></div>`;
   }else if(currentComboHotkeys(key).length===0){
     html+=`<div class="addHotkeyBox"><div class="addHotkeyText"><b>${esc(currentComboDisplay(key))}</b><span class="muted">${t('ui.details.no_hotkeys_combo')}</span></div><span class="detailActionWrap"><button class="actionButton" id="addHotkeyCurrentButton" type="button" ${addHotkeyCustomBlockReason()?'disabled':''}>${t('ui.details.add_hotkey')}</button></span></div>`;

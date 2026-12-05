@@ -11,7 +11,13 @@ parser and renderer directly. Do not run the standalone CLI against a managed
 user project.
 
 - `frontend/map.html`, `map.css`, `map.js`: original document, style and script,
-  assembled into the same inline HTML before the existing worker patches it.
+  assembled into the same inline HTML before the remaining worker patches.
+  `MAP_VARIANT_MANAGED` / `MAP_VARIANT_STANDALONE` / `MAP_VARIANT_END`
+  delimit explicit source alternatives, selected before DATA insertion.
+  The managed code remains normal HTML/JS; the standalone alternative is
+  held inside a comment (no nested variants or comment terminators).
+  Settings markup, language bootstrap and base-key editor guards now use
+  these alternatives instead of post-render text substitutions.
 - `helpers/*.in`: source templates for the legacy generated launchers and
   Windows protocol helper. They are data, not directly imported or executed.
 - `hotstring_source.py`: shared v1 hotstring parsing and source transformations.

@@ -112,3 +112,7 @@ personal project content or binaries belong in the repository additions.
 S04-C2 adds a parser-only isolation contract: no renderer or helper assets are
 needed by the v1 ownership writer, and independent parser instances do not share
 mutable grammar or adapter state. The original golden reference is unchanged.
+
+S04-D1: `test_explicit_frontend_variants` covers source-level managed and
+standalone alternatives, settings and base-key guard selection, and malformed
+variant rejection. The corrected RC3 golden preview fingerprints remain unchanged.

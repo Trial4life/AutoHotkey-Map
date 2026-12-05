@@ -909,11 +909,16 @@
 <div class="modalBackdrop" id="generalSettingsModal" aria-hidden="true">
   <div class="modalBox modalBoxSmall" role="dialog" aria-modal="true" aria-labelledby="generalSettingsTitle">
     <div class="modalHead"><h2 id="generalSettingsTitle" data-i18n="ui.static.e977040102">Impostazioni generali</h2><button class="modalClose" id="generalSettingsClose" type="button" aria-label="Chiudi">×</button></div>
-    <div class="modalField"><label for="generalCodeFont" data-i18n="ui.static.661ea6edc2">Font codice</label><select id="generalCodeFont"></select></div>
-    <div class="modalField"><label for="generalLanguage" data-i18n="ui.static.8bfe8ec988">Lingua dell'interfaccia</label>
+    <!-- MAP_VARIANT_MANAGED --><div class="modalField"><label for="generalLanguage" data-i18n="ui.static.8bfe8ec988">Lingua dell'interfaccia</label>
       <select id="generalLanguage"></select></div>
+    <div class="modalField"><label for="generalCodeFont" data-i18n="ui.static.661ea6edc2">Font codice</label><select id="generalCodeFont"></select></div><!-- MAP_VARIANT_STANDALONE <div class="modalField"><label for="generalCodeFont" data-i18n="ui.static.661ea6edc2">Font codice</label><select id="generalCodeFont"></select></div>
+    <div class="modalField"><label for="generalLanguage" data-i18n="ui.static.8bfe8ec988">Lingua dell'interfaccia</label>
+      <select id="generalLanguage"></select></div> MAP_VARIANT_END -->
     <div class="settingsCodePreview" id="generalCodeFontPreview">F13 &amp; ^!k::Send, Hello 123</div>
-    <p class="settingsHint" id="generalSettingsHint"></p>
+    <!-- MAP_VARIANT_MANAGED --><label class="editorCheckRow" style="margin:12px 0 4px"><input type="checkbox" id="ahkmapRestoreSession"><span id="ahkmapRestoreSessionLabel"></span></label>
+    <label class="editorCheckRow" style="margin:8px 0 4px"><input type="checkbox" id="ahkmapAutoRestartMain"><span id="ahkmapAutoRestartMainLabel"></span></label>
+    <label class="editorCheckRow" style="margin:8px 0 4px"><input type="checkbox" id="ahkmapHighlightOutputs" checked><span data-i18n="ui.highlight_outputs"></span></label>
+    <!-- MAP_VARIANT_STANDALONE  MAP_VARIANT_END --><p class="settingsHint" id="generalSettingsHint"></p>
     <div class="modalActions"><button class="secondaryButton" id="generalSettingsReset" type="button" data-i18n="ui.static.a9de6307cf">Ripristina predefiniti</button><button class="secondaryButton" id="generalSettingsDone" type="button" data-i18n="ui.static.a3be8a9af8">Chiudi</button></div>
   </div>
 </div>

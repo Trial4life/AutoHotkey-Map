@@ -36,17 +36,47 @@ def load_ui_messages(engine_dir: Path) -> dict[str, dict[str, str]]:
     return {key: {language: catalog[key] for language,catalog in dictionaries.items() if key in catalog} for key in sorted(keys)}
 
 
-def load_html_template(engine_dir: Path) -> str:
-    """Assemble the historical inline document from trusted engine assets.
+# These explicit source-level alternatives preserve the standalone document.
+# Select them before inserting project DATA or localization, never by searching
+# the generated document for fragments of JavaScript or markup.
+_VARIANT_MARKERS = {
+    "html": ("<!-- MAP_VARIANT_MANAGED -->", "<!-- MAP_VARIANT_STANDALONE ", " MAP_VARIANT_END -->"),
+    "js": ("/* MAP_VARIANT_MANAGED */", "/* MAP_VARIANT_STANDALONE ", " MAP_VARIANT_END */"),
+}
 
-    Keep the exact inline markup required by the worker's existing patches and
-    the preview's sandbox/CSP. These are build-time slots, not user input.
+
+def select_frontend_variant(source: str, *, kind: str, managed: bool) -> str:
+    """Resolve non-nested, explicit managed/standalone source alternatives."""
+    start, middle, end = _VARIANT_MARKERS[kind]
+    pattern = re.compile(re.escape(start) + r"(.*?)" + re.escape(middle) + r"(.*?)" + re.escape(end), re.S)
+
+    def select(match):
+        if (any("MAP_VARIANT_" in part for part in match.groups())
+                or ("*/" if kind == "js" else "-->") in match.group(2)):
+            raise RuntimeError("Nested or malformed Map frontend variant")
+        return match.group(1 if managed else 2)
+
+    result = pattern.sub(select, source)
+    if "MAP_VARIANT_" in result:
+        raise RuntimeError("Unresolved Map frontend variant")
+    return result
+
+
+def load_html_template(engine_dir: Path, *, managed: bool = False) -> str:
+    """Assemble the self-contained document using trusted source assets.
+
+    The managed preview selects its explicit alternatives before data insertion.
+    Remaining worker patches still receive the same inline document contract.
+    The standalone caller uses the historical alternatives by default.
     """
     frontend = engine_dir / "frontend"
-    template = (frontend / "map.html").read_text(encoding="utf-8")
+    template = select_frontend_variant((frontend / "map.html").read_text(encoding="utf-8"), kind="html", managed=managed)
     for marker, filename in (("<!-- MAP_INLINE_CSS -->", "map.css"),
                              ("<!-- MAP_INLINE_JS -->", "map.js")):
         if template.count(marker) != 1:
             raise RuntimeError(f"Invalid map template slot: {marker}")
-        template = template.replace(marker, (frontend / filename).read_text(encoding="utf-8"), 1)
+        content = (frontend / filename).read_text(encoding="utf-8")
+        if filename == "map.js":
+            content = select_frontend_variant(content, kind="js", managed=managed)
+        template = template.replace(marker, content, 1)
     return template

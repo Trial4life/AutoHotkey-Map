@@ -776,7 +776,7 @@ def main(argv: list[str]) -> int:
                 apply_modifier_style(active_keyboard, active_keyboard.get('modifier_style', 'windows'))
             # Use the original UI/template, not a newly authored visualization.
             from map_engine.map_rendering import load_html_template, load_ui_messages
-            html = load_html_template(builder.parent).replace('__DATA__', json.dumps(data, ensure_ascii=False).replace('</', '<\\/'))
+            html = load_html_template(builder.parent, managed=True).replace('__DATA__', json.dumps(data, ensure_ascii=False).replace('</', '<\\/'))
             html = html.replace('__UI_MESSAGES__', json.dumps(load_ui_messages(builder.parent), ensure_ascii=False).replace('</', '<\\/'))
             if v2_projection is not None:
                 # Only bounded static source blocks get direct edit/delete.
@@ -794,84 +794,12 @@ def main(argv: list[str]) -> int:
                 label_anchor="    ||layoutProp(mouseItem,'display_name','displayName')\n    ||key;"
                 if html.count(label_anchor)!=1:raise RuntimeError('Layout display label anchor changed')
                 html=html.replace(label_anchor,"    ||layoutProp(mouseItem,'display_name','displayName')\n    ||(DATA.v2_hotkey_physical_keys?.[keyboardItem?.physical_id]?String(profileNativeForItem(keyboardItem,KEYBOARD_LAYOUT)?.base??keyboardItem?.input??key):key);",1)
-            # A sandboxed Map cannot read the Home's localStorage. The preview
-            # URL already carries a server-validated language (?lang=it-IT).
-            # Apply it before the original Map's init() draws the empty toolbar
-            # so there is not even a one-frame English fallback. Both families
-            # use this same original UI and the original builder stays intact.
-            bootstrap = 'let generalSettings=readGeneralSettings();'
-            if html.count(bootstrap) != 1:
-                raise RuntimeError('Original Map language bootstrap changed')
-            html = html.replace(bootstrap, '''let generalSettings=readGeneralSettings();
-try {
- const mapLang=new URLSearchParams(window.location.search).get('lang');
- if(UI_LANGUAGES.some(([code])=>code===mapLang))generalSettings.language=mapLang;
-} catch(_) { /* The parent preferences-sync remains the fallback. */ }''', 1)
-            # Preserve the original modal controls, but place language BEFORE
-            # the code-font selector so the font preview sits below its owner.
-            font_row = '<div class="modalField"><label for="generalCodeFont" data-i18n="ui.static.661ea6edc2">Font codice</label><select id="generalCodeFont"></select></div>'
-            language_row = '<div class="modalField"><label for="generalLanguage" data-i18n="ui.static.8bfe8ec988">Lingua dell\'interfaccia</label>\n      <select id="generalLanguage"></select></div>'
-            if html.count(font_row) != 1 or html.count(language_row) != 1 or html.index(font_row) > html.index(language_row):
-                raise RuntimeError('Legacy settings order changed; review required')
-            html = html.replace(font_row+'\n    '+language_row,language_row+'\n    '+font_row,1)
-            # Session toggle is a shell setting; the historical editor remains
-            # unchanged. Each language comes from the shell's actual catalog.
+            # Labels for the existing shell settings bridge come from its catalogs.
             catalogs = Path(__file__).resolve().parents[1] / 'localization' / 'shell'
             session_labels = {locale: json.loads((catalogs / f'{locale}.json').read_text(encoding='utf-8'))['restore_session_label']
                               for locale in ('en-US','it-IT','es-ES','de-DE','fr-FR','pt-BR','zh-CN','ja-JP','ru-RU','ko-KR','pl-PL')}
-            row = ('<label class="editorCheckRow" style="margin:12px 0 4px">'
-                   '<input type="checkbox" id="ahkmapRestoreSession">'
-                   '<span id="ahkmapRestoreSessionLabel"></span></label>')
             auto_labels = {locale: json.loads((catalogs / f'{locale}.json').read_text(encoding='utf-8'))['process_auto_restart_setting']
                            for locale in session_labels}
-            auto_row = ('<label class="editorCheckRow" style="margin:8px 0 4px">'
-                        '<input type="checkbox" id="ahkmapAutoRestartMain">'
-                        '<span id="ahkmapAutoRestartMainLabel"></span></label>')
-            marker = '<p class="settingsHint" id="generalSettingsHint"></p>' 
-            if html.count(marker) != 1:
-                raise RuntimeError('Legacy settings hint changed')
-            highlight_row = ('<label class="editorCheckRow" style="margin:8px 0 4px">'
-                             '<input type="checkbox" id="ahkmapHighlightOutputs" checked>'
-                             '<span data-i18n="ui.highlight_outputs"></span></label>')
-            html = html.replace(marker,row+'\n    '+auto_row+'\n    '+highlight_row+'\n    '+marker,1)
-            # Step 03 UI correction: the original editor suppressed Add hotkey
-            # whenever "All layers" was selected, including modifier-free F8.
-            # Patch ONLY the disposable document; leave the historical builder
-            # and the private baseline unchanged. Preserve real base-combo
-            # duplicate checks, and do not turn a lone modifier into a hotkey.
-            base_combo_guard = "  if(allLayersToggle.checked)return [];"
-            base_combo_check = """function currentComboHotkeys(key){
-  if(allLayersToggle.checked)return [];
-
-  const c=contextSel.value;
-  const nk=normKey(key);
-
-  return DATA.entries.filter(e=>
-    e.kind==='hotkey' &&
-    entryMatchesActiveDevice(e) &&
-    normKey(e.key)===nk &&
-    entryMatchesActiveModifiers(e) &&
-    (c==='*'||e.context===c)
-  );
-}"""
-            if html.count(base_combo_guard) != 1 or html.count(base_combo_check) != 1:
-                raise RuntimeError('Legacy combo ownership changed; refusing unsafe preview patch')
-            html = html.replace(base_combo_check, base_combo_check.replace(
-                "if(allLayersToggle.checked)return [];", "if(allLayersToggle.checked&&activeModifiers.size)return [];"
-            ).replace(
-                "    entryMatchesActiveModifiers(e) &&",
-                "    (allLayersToggle.checked ? !(e.modifiers||[]).length : entryMatchesActiveModifiers(e)) &&"
-            ), 1)
-            old_layer_prompt = "  if(allLayersToggle.checked){\n    html+=`<div class=\"addHotkeyBox\">"
-            new_layer_prompt = "  if(allLayersToggle.checked&&activeModifiers.size){\n    html+=`<div class=\"addHotkeyBox\">"
-            if html.count(old_layer_prompt) != 1:
-                raise RuntimeError('Legacy detail renderer changed; refusing unsafe preview patch')
-            html = html.replace(old_layer_prompt, new_layer_prompt, 1)
-            old_modal_guard = '  if(allLayersToggle.checked||hotkeyOperationPending)return;'
-            if html.count(old_modal_guard) != 1:
-                raise RuntimeError('Legacy add editor guard changed')
-            html = html.replace(old_modal_guard,
-                '  if((allLayersToggle.checked&&activeModifiers.size)||hotkeyOperationPending)return;',1)
             # Reopening the editor on a base key must never synthesize modifier
             # prefixes. A modifier key is handled by toggleModifierKey() above.
             # E3: _runtime belongs exclusively to the v1 engine. It is not a
