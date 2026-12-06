@@ -62,19 +62,23 @@ def select_frontend_variant(source: str, *, kind: str, managed: bool) -> str:
     return result
 
 
-_MOUSE_CONFIGURATOR_SLOT = "/* MAP_INLINE_MOUSE_CONFIGURATOR */"
+_SCRIPT_FRAGMENTS = (
+    ("/* MAP_INLINE_KEYBOARD_CONFIGURATOR */", "keyboard_configurator.js"),
+    ("/* MAP_INLINE_MOUSE_CONFIGURATOR */", "mouse_configurator.js"),
+)
 
 
 def load_frontend_script(frontend: Path, *, managed: bool) -> str:
     """Assemble classic-script sources in their historical execution order."""
     source = (frontend / "map.js").read_text(encoding="utf-8")
-    if source.count(_MOUSE_CONFIGURATOR_SLOT) != 1:
-        raise RuntimeError(f"Invalid Map script slot: {_MOUSE_CONFIGURATOR_SLOT}")
-    mouse = (frontend / "mouse_configurator.js").read_text(encoding="utf-8")
-    if _MOUSE_CONFIGURATOR_SLOT in mouse:
-        raise RuntimeError("Nested Map mouse configurator slot")
-    return select_frontend_variant(
-        source.replace(_MOUSE_CONFIGURATOR_SLOT, mouse, 1), kind="js", managed=managed)
+    for slot, filename in _SCRIPT_FRAGMENTS:
+        if source.count(slot) != 1:
+            raise RuntimeError(f"Invalid Map script slot: {slot}")
+        fragment = (frontend / filename).read_text(encoding="utf-8")
+        if any(marker in fragment for marker, _ in _SCRIPT_FRAGMENTS):
+            raise RuntimeError(f"Nested Map script slot in {filename}")
+        source = source.replace(slot, fragment, 1)
+    return select_frontend_variant(source, kind="js", managed=managed)
 
 
 def load_html_template(engine_dir: Path, *, managed: bool = False) -> str:

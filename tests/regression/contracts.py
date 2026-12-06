@@ -539,6 +539,52 @@ class Contracts(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_html_template(staged)
 
+    def test_keyboard_configurator_source_assembly(self):
+        from core.map_engine_stage import stage_engine, stage_parser
+        from map_engine.map_rendering import load_html_template
+        engine = ROOT / 'app/map_engine'
+        slot = '/* MAP_INLINE_KEYBOARD_CONFIGURATOR */'
+        mouse_slot = '/* MAP_INLINE_MOUSE_CONFIGURATOR */'
+        fragment = 'frontend/keyboard_configurator.js'
+        source = (engine / 'frontend/map.js').read_text('utf-8')
+        keyboard = (engine / fragment).read_text('utf-8')
+        self.assertEqual(source.count(slot), 1)
+        self.assertNotIn('function renderKeyboardEditor(){', source)
+        self.assertIn('function renderKeyboardEditor(){', keyboard)
+        self.assertIn('function initKeyboardConfigurator(){', source)
+        with tempfile.TemporaryDirectory() as td:
+            staged = Path(td) / 'engine'
+            parser_only = Path(td) / 'parser'
+            parser_only.mkdir()
+            stage_engine(engine / 'build_hotkey_map.py', staged)
+            stage_parser(engine / 'build_hotkey_map.py', parser_only)
+            self.assertEqual((staged / fragment).read_bytes(), (engine / fragment).read_bytes())
+            self.assertFalse((parser_only / 'frontend').exists())
+            for managed in (False, True):
+                document = load_html_template(staged, managed=managed)
+                self.assertEqual(document, load_html_template(engine, managed=managed))
+                self.assertNotIn(slot, document)
+                self.assertNotIn(mouse_slot, document)
+                self.assertEqual(document.count('function renderKeyboardEditor(){'), 1)
+                self.assertLess(document.index('function renderMouseEditorOverview('),
+                                document.index('function renderKeyboardEditor(){'))
+                self.assertLess(document.index('function renderKeyboardEditor(){'),
+                                document.index('function draftKeySlug('))
+            main = staged / 'frontend/map.js'
+            for broken in (source.replace(slot, ''), source + slot):
+                main.write_text(broken, encoding='utf-8')
+                with self.assertRaises(RuntimeError):
+                    load_html_template(staged)
+            main.write_text(source, encoding='utf-8')
+            for nested in (slot, mouse_slot):
+                (staged / fragment).write_text(keyboard + nested, encoding='utf-8')
+                with self.assertRaises(RuntimeError):
+                    load_html_template(staged)
+            (staged / fragment).unlink()
+            with self.assertRaises(FileNotFoundError):
+                load_html_template(staged)
+
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

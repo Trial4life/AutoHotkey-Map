@@ -253,6 +253,59 @@ class BrowserContracts(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_keyboard_configurator_draft_lifecycle(self):
+        """Exercise the extracted editor without submitting a layout write."""
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        html, _, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width': 1360, 'height': 1000})
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        try:
+                            page.set_content(html, wait_until='load')
+                            # Bypass only the hardware-freshness transport; exercise
+                            # the real editor, its controls and shared discard modal.
+                            page.evaluate("setMapTab('keyboard');openKeyboardConfigurator()")
+                            expect(page.locator('#layoutConfigurator')).to_be_visible()
+                            initial = page.evaluate('JSON.stringify(keyboardEditorState)')
+                            count = page.evaluate('keyboardEditorState.keys.length')
+                            page.locator('#configuratorAddKey').click()
+                            self.assertEqual(page.evaluate('keyboardEditorState.keys.length'), count + 1)
+                            edited = page.evaluate('JSON.stringify(keyboardEditorState)')
+                            self.assertNotEqual(initial, edited)
+                            expect(page.locator('#configuratorUndo')).to_be_enabled()
+                            page.locator('#configuratorUndo').click()
+                            self.assertEqual(page.evaluate('JSON.stringify(keyboardEditorState)'), initial)
+                            page.locator('#configuratorRedo').click()
+                            self.assertEqual(page.evaluate('JSON.stringify(keyboardEditorState)'), edited)
+                            page.locator('#configuratorBack').click()
+                            expect(page.locator('#layoutDiscardModal')).to_be_visible()
+                            page.locator('#layoutDiscardCancel').click()
+                            expect(page.locator('#layoutConfigurator')).to_be_visible()
+                            self.assertEqual(page.evaluate('JSON.stringify(keyboardEditorState)'), edited)
+                            page.locator('#configuratorBack').click()
+                            page.locator('#layoutDiscardConfirm').click()
+                            expect(page.locator('#layoutConfigurator')).to_be_hidden()
+                            self.assertIsNone(page.evaluate('keyboardEditorState'))
+                            page.evaluate('openKeyboardConfigurator()')
+                            self.assertEqual(page.evaluate('JSON.stringify(keyboardEditorState)'), initial)
+                            self.assertEqual(errors, [])
+                        finally:
+                            page.close()
+                        self.assertEqual(files(root), before)
+                        print(f'Keyboard configurator draft lifecycle {family}: PASS', flush=True)
+            finally:
+                browser.close()
+
     def test_context_modal_scroll_lifecycle(self):
         with sync_playwright() as pw:
             options = {'headless': True}

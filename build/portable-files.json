@@ -167,6 +167,7 @@
   "app/map_engine/frontend/map.css",
   "app/map_engine/frontend/map.html",
   "app/map_engine/frontend/map.js",
+  "app/map_engine/frontend/keyboard_configurator.js",
   "app/map_engine/frontend/mouse_configurator.js",
   "app/map_engine/helpers/open_ahk_source.py.in",
   "app/map_engine/helpers/open_hotkey_map.pyw.in",

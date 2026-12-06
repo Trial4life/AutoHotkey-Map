@@ -149,3 +149,5 @@ the old Document must disappear). The saved F14 remap must be absent before
 saving and present afterward. A native remap uses `location.reload()`, so
 neither a different iframe `src` nor a different URL is required. No
 application policy is relaxed.
+
+S04-E2 adds the keyboard configurator source assembly and draft lifecycle contracts. The keyboard editor rendering, draft mutations and input profile editor are assembled at an explicit slot; shared helpers and the existing keyboard lifecycle remain in the main source. The draft test covers add, undo/redo, cancel/discard and reopening in both AHK families without submitting layout writes. Existing live bridge coverage is unchanged.

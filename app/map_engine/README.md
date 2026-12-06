@@ -12,14 +12,19 @@ user project.
 
 - `frontend/map.html`, `map.css`, `map.js`: original document, style and script,
   assembled into the same inline HTML before the remaining worker patches.
+  `frontend/keyboard_configurator.js` contains keyboard draft rendering,
+  pointer and inspector handlers, draft edits and input profile editing.
+  Shared geometry, identity and dialog helpers, draft state, and keyboard
+  open/save/delete/initialization remain in `map.js`. The keyboard fragment
+  is inserted at `MAP_INLINE_KEYBOARD_CONFIGURATOR` in its original position.
   `frontend/mouse_configurator.js` owns the mouse layout editor's draft state,
   history, geometry, controls, validation and existing layout actions. The
   renderer inserts it at the explicit `MAP_INLINE_MOUSE_CONFIGURATOR` slot
-  before resolving frontend variants. Both fragments still share classic-script
+  before resolving frontend variants. All fragments still share classic-script
   scope: the editor uses shared device, identity, translation, rendering and
   action helpers; Map startup and keyboard shortcuts retain their existing
   ordering. This is source modularization, not an ES-module or bridge redesign.
-  The staging inventory and portable allowlist include the fragment explicitly.
+  The staging inventory and portable allowlist include both fragments explicitly.
   `MAP_VARIANT_MANAGED` / `MAP_VARIANT_STANDALONE` / `MAP_VARIANT_END`
   delimit explicit source alternatives, selected before DATA insertion.
   The managed code remains normal HTML/JS; the standalone alternative is
