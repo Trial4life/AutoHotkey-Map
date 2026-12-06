@@ -57,7 +57,7 @@ Do not use the runner against untrusted code: it executes the candidate Python.
 | `build/test_packaging.py`, `build/smoke_test.py` | Existing packaging tests and clean candidate portable smoke |
 
 Interpreter checks in writer tests are simulated explicitly. They do not prove
-AHK syntax validity or runtime behavior. Two browser tests load generated HTML as a standalone document. A third test
+AHK syntax validity or runtime behavior. Three browser tests load generated HTML as a standalone document. A fourth test
 opens the real local shell and sandboxed preview, exercises the native keyboard
 remap bridge and observes actual HTTP requests and source changes. The test
 requires Chromium navigation to loopback; a browser policy blocking localhost
@@ -133,3 +133,19 @@ frame messages, and verifies a stale failure reply and parent-selected project
 identity. The inert guard is tested directly, not the entire quiet-reload race.
 No requests are intercepted or fulfilled by the browser test. The tests do not
 cover every writer, process restart, or the full security boundary.
+
+S04-E adds a source assembly contract for the mouse configurator fragment (fixed staging, script order, missing/duplicate/nested slots) and a Chromium draft lifecycle test in both AHK families (add, undo/redo, cancel/discard, reopen, unchanged project). It bypasses the hardware-freshness transport and does not submit layout writes; the existing live native-remap bridge contract remains in place.
+
+S04-E test-harness correction: the live bridge waits for the actual preview
+iframe DOM load event from the stable parent before reacquiring the frame
+and inspecting its DATA. Asynchronous message
+observations use bounded Python-side polling with direct function evaluation
+in the stable document instead of Playwright `wait_for_function` string eval.
+Evaluation failures are not swallowed; the reload is still required to contain
+the saved remap. Sandbox and CSP are checked on both preview responses,
+including the absence of `unsafe-eval`. The save must yield a navigation
+response, a new iframe load and a replaced Document (a test-only marker on
+the old Document must disappear). The saved F14 remap must be absent before
+saving and present afterward. A native remap uses `location.reload()`, so
+neither a different iframe `src` nor a different URL is required. No
+application policy is relaxed.

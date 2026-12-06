@@ -9,6 +9,7 @@ ENGINE_FILES = (
     "frontend/map.html",
     "frontend/map.css",
     "frontend/map.js",
+    "frontend/mouse_configurator.js",
     "hotstring_source.py",
     "keymap_source.py",
     "helpers/open_ahk_source.py.in",

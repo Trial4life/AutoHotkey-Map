@@ -498,6 +498,47 @@ class Contracts(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         select_frontend_variant(broken, kind=kind, managed=flag)
 
+    def test_mouse_configurator_source_assembly(self):
+        from core.map_engine_stage import stage_engine, stage_parser
+        from map_engine.map_rendering import load_html_template
+        engine = ROOT / 'app/map_engine'
+        slot = '/* MAP_INLINE_MOUSE_CONFIGURATOR */'
+        fragment = 'frontend/mouse_configurator.js'
+        source = (engine / 'frontend/map.js').read_text('utf-8')
+        mouse = (engine / fragment).read_text('utf-8')
+        self.assertEqual(source.count(slot), 1)
+        self.assertNotIn('function initMouseConfigurator(){', source)
+        self.assertIn('function initMouseConfigurator(){', mouse)
+        with tempfile.TemporaryDirectory() as td:
+            staged = Path(td) / 'engine'
+            parser_only = Path(td) / 'parser'
+            parser_only.mkdir()
+            stage_engine(engine / 'build_hotkey_map.py', staged)
+            stage_parser(engine / 'build_hotkey_map.py', parser_only)
+            self.assertEqual((staged / fragment).read_bytes(), (engine / fragment).read_bytes())
+            self.assertFalse((parser_only / 'frontend').exists())
+            for managed in (False, True):
+                document = load_html_template(staged, managed=managed)
+                self.assertEqual(document, load_html_template(engine, managed=managed))
+                self.assertNotIn(slot, document)
+                self.assertEqual(document.count('function initMouseConfigurator(){'), 1)
+                self.assertLess(document.index('function keyboardFinalizeDraftIds('),
+                                document.index('function initMouseConfigurator(){'))
+                self.assertLess(document.index('function initMouseConfigurator(){'),
+                                document.index('function openKeyboardConfigurator(){'))
+            main = staged / 'frontend/map.js'
+            for broken in (source.replace(slot, ''), source + slot):
+                main.write_text(broken, encoding='utf-8')
+                with self.assertRaises(RuntimeError):
+                    load_html_template(staged)
+            main.write_text(source, encoding='utf-8')
+            (staged / fragment).write_text(mouse + slot, encoding='utf-8')
+            with self.assertRaises(RuntimeError):
+                load_html_template(staged)
+            (staged / fragment).unlink()
+            with self.assertRaises(FileNotFoundError):
+                load_html_template(staged)
+
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))

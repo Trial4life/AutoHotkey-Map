@@ -62,6 +62,21 @@ def select_frontend_variant(source: str, *, kind: str, managed: bool) -> str:
     return result
 
 
+_MOUSE_CONFIGURATOR_SLOT = "/* MAP_INLINE_MOUSE_CONFIGURATOR */"
+
+
+def load_frontend_script(frontend: Path, *, managed: bool) -> str:
+    """Assemble classic-script sources in their historical execution order."""
+    source = (frontend / "map.js").read_text(encoding="utf-8")
+    if source.count(_MOUSE_CONFIGURATOR_SLOT) != 1:
+        raise RuntimeError(f"Invalid Map script slot: {_MOUSE_CONFIGURATOR_SLOT}")
+    mouse = (frontend / "mouse_configurator.js").read_text(encoding="utf-8")
+    if _MOUSE_CONFIGURATOR_SLOT in mouse:
+        raise RuntimeError("Nested Map mouse configurator slot")
+    return select_frontend_variant(
+        source.replace(_MOUSE_CONFIGURATOR_SLOT, mouse, 1), kind="js", managed=managed)
+
+
 def load_html_template(engine_dir: Path, *, managed: bool = False) -> str:
     """Assemble the self-contained document using trusted source assets.
 
@@ -75,8 +90,7 @@ def load_html_template(engine_dir: Path, *, managed: bool = False) -> str:
                              ("<!-- MAP_INLINE_JS -->", "map.js")):
         if template.count(marker) != 1:
             raise RuntimeError(f"Invalid map template slot: {marker}")
-        content = (frontend / filename).read_text(encoding="utf-8")
-        if filename == "map.js":
-            content = select_frontend_variant(content, kind="js", managed=managed)
+        content = (load_frontend_script(frontend, managed=managed) if filename == "map.js"
+                   else (frontend / filename).read_text(encoding="utf-8"))
         template = template.replace(marker, content, 1)
     return template
