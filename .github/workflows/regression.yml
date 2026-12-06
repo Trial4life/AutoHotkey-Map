@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Compile Python sources
-        run: python -m compileall -q app build tests
+        run: python -B build/check_python_sources.py
       - name: Install test browser dependencies
         run: python -m pip install playwright==1.57.0
       - name: Install Chromium (Windows)

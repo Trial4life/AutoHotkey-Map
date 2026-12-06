@@ -2,14 +2,9 @@
 A projection copies a dictionary to a prefix, not a native modifier.
 Never delete shared outputs or change manual hotkeys as a side effect.
 """
-from hashlib import sha256
 import re
-from core.project_transactions import TransactionError, _path
-from core.v1_hotkey_operations import _builder_contract, _project_root, _read_source
-from core.v1_keymap_outputs import REL, _active_keyboard
+from core.project_transactions import TransactionError
 from map_engine import keymap_source
-from core.project_write_adapter import commit_v1_changes
-from core.fkey_trigger_identity import resolve_held_fkey
 
 MAPS = {'ShiftMap':'Shift','AltGrMap':'AltGr','ShiftAltGrMap':'ShiftAltGr'}
 FKEY = re.compile(r'F(?:1[3-9]|2[0-4])\Z')

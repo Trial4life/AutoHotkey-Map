@@ -1641,7 +1641,7 @@ function updateNewSnippetSectionVisibility(){'''
       const id=params?.request_id;
       if(typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(id)||inFlight.has(id)||
          !['AHK/Hotkeys','AHK/Apps','AHK/Features','AHK/Lib'].includes(params.folder)||
-         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk$/i.test(params.name||'')||
+         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,78}\\.ahk$/i.test(params.name||'')||
          !/^[a-f0-9]{64}$/i.test(params.main_sha256||'')||typeof params.include!=='boolean'){
         refuse(params);return;
       }

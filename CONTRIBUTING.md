@@ -15,3 +15,5 @@ Keep changes focused. Explain why, document user-visible behavior, and identify 
 Use concise English Conventional Commit subjects: `fix(writer): preserve hotkey indentation`, `docs: clarify portable updates`, `build(runtime): update pinned Python`. Keep unrelated changes in separate commits. Contributions are subject to the project license; only submit code/assets you have the right to contribute and identify third-party material and its license.
 
 Run the [regression suite](tests/regression/README.md) with `--require-full` for full qualification. The repository provides a Windows/Linux GitHub Actions workflow; check both jobs and their regression logs before integration. CI does not replace the maintainer's native AHK and manual Windows validation process, and no support SLA is promised.
+
+Run `python -B build/check_python_sources.py` before committing Python changes. CI rejects syntax errors and compile-time SyntaxWarning/DeprecationWarning in Python source files, including `.pyw`. Generated templates are checked by regression tests, not compiled as raw Python files.

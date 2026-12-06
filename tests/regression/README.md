@@ -173,3 +173,5 @@ neither a different iframe `src` nor a different URL is required. No
 application policy is relaxed.
 
 S04-E2 adds the keyboard configurator source assembly and draft lifecycle contracts. The keyboard editor rendering, draft mutations and input profile editor are assembled at an explicit slot; shared helpers and the existing keyboard lifecycle remain in the main source. The draft test covers add, undo/redo, cancel/discard and reopening in both AHK families without submitting layout writes. Existing live bridge coverage is unchanged.
+
+S05-B adds a strict Python source compilation check (including `.pyw`, no bytecode) and a synthetic private F24 projection contract. The latter preserves recognition and native-remap collision protection without declaring the old private editing workflow supported. Normal F-key remapping remains covered by the existing contracts.

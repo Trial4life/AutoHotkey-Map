@@ -635,6 +635,49 @@ class Contracts(unittest.TestCase):
         self.assertNotEqual(hashes(original, prefix='<!-- change -->')['html_envelope_sha256'],
                             reference['html_envelope_sha256'])
 
+    def test_private_projection_reserves_native_remap_target(self):
+        from core.v1_keymap_outputs import REL
+        with disposable(), simulated_ahk():
+            pid, root = project('v1')
+            add_layouts(root)
+            _, data, _, _ = preview(pid)
+            self.assertIn('F24', data['native_remap_state']['eligible']['End']['scoped_targets'])
+            source = root / REL
+            original = source.read_bytes()
+            anchor = b'    Keymaps_LayerBindings.Push({name: "ShiftAltGrMap", map: ShiftAltGrMap, prefix: "+<^>!", layer: "Shift+AltGr"})'
+            self.assertEqual(original.count(anchor), 1)
+            sep = b'\r\n' if b'\r\n' in original else b'\n'
+            private = b'    Keymaps_LayerBindings.Push({name: "ShiftAltGrMap", map: ShiftAltGrMap, prefix: "F24 & ", layer: "F24"})'
+            source.write_bytes(original.replace(anchor, anchor + sep + private))
+            _, data, _, _ = preview(pid)
+            self.assertIn({'trigger': 'F24', 'map': 'ShiftAltGrMap'}, data['keymap_editor']['standard_projections'])
+            state = data['native_remap_state']
+            self.assertTrue(state['writable'])
+            self.assertNotIn('F24', state['targets'])
+            self.assertIn('F14', state['eligible']['End']['scoped_targets'])
+            before = files(root / 'AHK')
+            for scoped in (True, False):
+                with self.assertRaisesRegex(TransactionError, 'source or target unavailable'):
+                    rem.write(pid, remap_request(data, 'F24', scoped), interpreter=Path('mock'))
+                self.assertEqual(files(root / 'AHK'), before)
+            rem.write(pid, remap_request(data, 'F14'), interpreter=Path('mock'))
+            self.assertEqual(source.read_bytes(), original.replace(anchor, anchor + sep + private))
+            self.assertEqual(rem.parse((root / rem.SOURCE).read_bytes(), 'v1'), [row('End', 'F14', 'Laptop')])
+
+    def test_strict_python_source_check(self):
+        spec = spec_from_file_location('check_python_sources', ROOT / 'build/check_python_sources.py')
+        checker = module_from_spec(spec)
+        spec.loader.exec_module(checker)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'probe.pyw'
+            path.write_bytes(b'x = 1\n')
+            checker.check_source(path)
+            for invalid in (b'x = (\n', b'x = "' + bytes([92]) + b's"\n'):
+                path.write_bytes(invalid)
+                with self.assertRaises((SyntaxError, Warning)):
+                    checker.check_source(path)
+            self.assertFalse((Path(td) / '__pycache__').exists())
+
     def test_remap_canonical_and_conflicts(self):
         for family in ('v1', 'v2'):
             with self.subTest(family=family):

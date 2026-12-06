@@ -18,7 +18,7 @@ def patch_layer_conflicts(page):
     found.set(pid,input);""")
     one("""  for(const e of DATA.entries||[]){
     if(e.kind!=='hotkey'||e.generated_from)continue;
-    const match=/^[*$~]?([A-Za-z0-9]+)\s*&\s*\S+/i.exec(String(e.raw||''));
+    const match=/^[*$~]?([A-Za-z0-9]+)\\s*&\\s*\\S+/i.exec(String(e.raw||''));
     if(match)taken.add(match[1]);
   }
   return taken;""", """  const row=layerPickerTargetRow;
@@ -31,7 +31,7 @@ def patch_layer_conflicts(page):
     const raw=String(e.raw||'');
     for(const match of raw.matchAll(/(?:^|[^A-Za-z0-9_])(F(?:1[3-9]|2[0-4]))(?![A-Za-z0-9_])/gi)){
       const key=match[1].toUpperCase();
-      const parsed=/^[~*$]*(F(?:1[3-9]|2[0-4]))\s*&\s*([^\s:]+)$/i.exec(raw);
+      const parsed=/^[~*$]*(F(?:1[3-9]|2[0-4]))\\s*&\\s*([^\\s:]+)$/i.exec(raw);
       const prefix=parsed&&parsed[1].toUpperCase()===key;
       // Prefix usage is not ownership of a layer. An empty custom map can
       // coexist with explicit chords; its writer derives per-layer reservations.
@@ -70,7 +70,7 @@ def patch_layer_conflicts(page):
     one("option.disabled=unavailable;option.textContent=target+(unavailable?t('ui.layer.in_use_suffix'):'');select.appendChild(option);",
         "option.disabled=unavailable;option.textContent=target+(unavailable?t(reason):(shareable&&otherAlias||mixed&&direct)&&target!==previous?.target?t('ui.virtual_input.target_shared'):'');select.appendChild(option);")
     one("const free=Boolean(alias&&!used.has(alias.target));", """const manual=alias&&(DATA.entries||[]).some(e=>e.kind==='hotkey'&&!e.generated_from&&
-        !/MapV2(?:VirtualInputs|CustomLayers|Modifiers|CustomBlock|CustomOutputs)\.ahk$/i.test(String(e.file||''))&&
+        !/MapV2(?:VirtualInputs|CustomLayers|Modifiers|CustomBlock|CustomOutputs)\\.ahk$/i.test(String(e.file||''))&&
         new RegExp('(?:^|[^A-Za-z0-9_])'+alias.target+'(?![A-Za-z0-9_])','i').test(String(e.raw||'')));
       const free=Boolean(alias&&!used.has(alias.target)&&(!manual||alias.target===ignoreTrigger));""")
     # Every locale provides the specific diagnostics. Unknown backend errors stay visible.
