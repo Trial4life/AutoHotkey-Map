@@ -11,8 +11,8 @@ Verified reference environment: Linux, CPython 3.13.5, `PYTHONHASHSEED=0`, UTC;
 optional browser: Playwright 1.57.0 with Chromium 144.0.7559.96. The runner sets
 hash seed, UTF-8 and UTC for subprocesses. The corrected golden reference is derived from unmodified RC3 on Windows,
 CPython 3.10.11, and independently matched on Linux, CPython 3.13.5, after
-fixing legacy AHK discovery. The patched runner still requires a native
-Windows rerun; other Python versions are not yet qualified.
+fixing legacy AHK discovery. Native Windows qualification remains a separate release gate; other Python
+versions are not assumed to be qualified.
 Run from a source checkout, not a Portable installation. Use a fresh log path.
 
 ```sh
@@ -27,7 +27,7 @@ python -m pip install playwright==1.57.0
 python -m playwright install chromium
 python tests/regression/run.py \
   --portable /path/to/AutoHotkey_Map_1.0.0-RC3_Portable.zip \
-  --browser --log-dir /tmp/map-regression-full-1
+  --browser --require-full --log-dir /tmp/map-regression-full-1
 ```
 
 For an already installed Chromium, use `--chromium /path/to/chromium` with
@@ -35,13 +35,35 @@ For an already installed Chromium, use `--chromium /path/to/chromium` with
 the pinned-runtime build and portable smoke are NOT_RUN. The synthetic packaging
 check still runs, but the runtime-dependent packaging test is skipped. Read
 `results.json` and the individual logs; an exit code of zero is not a full release
-qualification when groups were omitted. Native Windows testing is never implied.
+qualification when groups were omitted. Use `--require-full` for CI and full
+qualification: it rejects missing `--browser` / `--portable` arguments before
+creating logs and requires every full-suite group (including pinned runtime
+packaging) to report PASS. The default partial-run behavior is unchanged.
+Native AHK execution and manual Windows testing are never implied.
 `--repo /path/to/candidate` optionally tests a different trusted source checkout
 with this copy of the test suite. If omitted, the checkout containing `run.py`
 is tested. Changing only `--portable` does not change the app under test. The
 runner records `candidate_builder_sha256` so the tested builder can be identified.
 No network downloads are made by the runner.
 Do not use the runner against untrusted code: it executes the candidate Python.
+
+## Continuous integration
+
+The `Regression` GitHub Actions workflow runs the strict suite on Windows and
+Ubuntu for pushes to `main` and `refactor/rc3-consolidation`, pull requests to
+those branches, and manual dispatch. The workflow installs the pinned Playwright
+version and its Chromium, acquires the exact Windows runtime using the existing
+verified acquisition script, builds a disposable input portable and executes the
+runner with `--require-full`. The downloaded runtime is never executed.
+
+Python compilation is a lightweight syntax check, not a comprehensive linter.
+The workflow uploads only the synthetic test logs and `results.json` (including
+on test failure); it does not publish releases or upload user projects. A failed
+runtime download, browser installation or missing required result is not a PASS.
+Compare payload manifests rather than assuming byte-identical ZIPs across
+unqualified Python/zlib versions. Native AHK and functional acceptance remain
+separate Windows gates. The workflow requires a first successful hosted run to
+establish hosted-environment qualification.
 
 ## Contracts
 

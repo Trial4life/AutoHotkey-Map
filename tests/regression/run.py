@@ -12,6 +12,16 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFIX = 'AutoHotkey Map/'
+FULL_GROUPS = (
+    'legacy_transactions', 'legacy_hotkey', 'legacy_hotstring', 'legacy_keymap',
+    'v2_writes', 'contracts', 'browser', 'packaging', 'build', 'portable_smoke',
+    'pinned_runtime_packaging',
+)
+
+
+def incomplete_groups(results):
+    """Return all required groups without an explicit PASS, including absent results."""
+    return [name for name in FULL_GROUPS if results.get(name) != 'PASS']
 
 
 def copy_tree(source, destination):
@@ -58,11 +68,15 @@ def main():
     parser.add_argument('--repo', type=Path, default=ROOT, help='Candidate source repository root (default: checkout containing this runner)')
     parser.add_argument('--portable', type=Path, help='Trusted portable ZIP supplying pinned Python runtime only, not candidate app sources; never executed')
     parser.add_argument('--browser', action='store_true', help='Require Chromium tests (Playwright installed)')
+    parser.add_argument('--require-full', action='store_true',
+                        help='Require both --browser and --portable and an explicit PASS for every full-suite group')
     parser.add_argument('--chromium', type=Path, help='Optional installed Chromium executable')
     parser.add_argument('--log-dir', type=Path, required=True, help='New directory for logs and results')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Do not disable assertions')
+    if args.require_full and (not args.browser or not args.portable):
+        parser.error('--require-full requires --browser and --portable')
     if args.chromium and not args.browser:
         parser.error('--chromium requires --browser')
     if not (args.repo / 'app/map_engine/build_hotkey_map.py').is_file() or not (args.repo / 'build/build_release.py').is_file():
@@ -131,6 +145,11 @@ def main():
         results['pinned_runtime_packaging'] = 'PASS' if args.portable and results.get('packaging') == 'PASS' else 'NOT_RUN'
     (log_dir / 'results.json').write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(results, indent=2))
+    if args.require_full:
+        missing = incomplete_groups(results)
+        if missing:
+            print('Full qualification failed: ' + ', '.join(missing), file=sys.stderr)
+            return 1
     return int(any(status in ('FAIL', 'TIMEOUT') for status in results.values()))
 
 

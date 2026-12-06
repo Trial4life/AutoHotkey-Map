@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -709,6 +710,39 @@ class Contracts(unittest.TestCase):
         for initial, required, expected in [('::', False, ':*:'), (':*:', True, '::'),
                                              (':C*?:', True, ':C?:'), (':*0C:', True, ':*0C:')]:
             self.assertEqual(hotstring_termination_options(initial, required), expected)
+
+    def test_full_runner_gate(self):
+        from run import FULL_GROUPS, incomplete_groups
+        expected = {
+            'legacy_transactions', 'legacy_hotkey', 'legacy_hotstring', 'legacy_keymap',
+            'v2_writes', 'contracts', 'browser', 'packaging', 'build', 'portable_smoke',
+            'pinned_runtime_packaging',
+        }
+        self.assertEqual(set(FULL_GROUPS), expected)
+        self.assertEqual(len(FULL_GROUPS), len(expected))
+        passed = dict.fromkeys(expected, 'PASS')
+        self.assertEqual(incomplete_groups(passed), [])
+        for name in sorted(expected):
+            for status in ('FAIL', 'TIMEOUT', 'NOT_RUN', None):
+                with self.subTest(group=name, status=status):
+                    result = passed.copy()
+                    if status is None:
+                        del result[name]
+                    else:
+                        result[name] = status
+                    self.assertEqual(incomplete_groups(result), [name])
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / 'must-not-exist'
+            for args in ([], ['--browser'], ['--portable', str(Path(td) / 'unused.zip')]):
+                with self.subTest(args=args):
+                    proc = subprocess.run(
+                        [sys.executable, str(ROOT / 'tests/regression/run.py'),
+                         '--require-full', '--log-dir', str(log), *args],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(proc.returncode, 2)
+                    self.assertIn('--require-full requires --browser and --portable', proc.stderr)
+                    self.assertFalse(log.exists())
 
     def test_localization_key_parity(self):
         catalogs = ROOT / 'app/localization'
