@@ -51,7 +51,7 @@ user project.
 The generated document remains self-contained; no new browser resource loads
 or changes to the sandbox/CSP are needed. Managed output literal parsing selects the grammar and decoder explicitly
 through `configure_output_literals`; the standalone default is unchanged.
-The worker's text patches and remaining parser adapters remain to be refactored.
+The worker retains text patches and parser adapters as documented maintenance debt; change them only for a concrete benefit with regression coverage.
 The historical launcher freshness contract is unchanged; tracking all extracted
 engine assets remains a separate follow-up.
 See `app/core/project_analysis.py`, `project_write_adapter.py` and

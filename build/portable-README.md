@@ -1,10 +1,10 @@
 # AutoHotkey Map — portable edition
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate RC3’s layout-specific remapping and the Layers button on the Mouse tab.
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in this development checkout.
 
 Visual hotkey and project management for AutoHotkey v1.1 and v2.0 on Windows x64.
 
-**Release status:** 1.0.0-RC3 is a prerelease, not a stable release. The application displays its internal version 1.0.0; use the distribution filename and GitHub release tag to identify the prerelease.
+**Build status:** This package may be a development or prerelease build. Use the distribution filename and matching GitHub release tag (if published) to identify it. The internal application version is 1.0.0; this alone does not establish stable release status.
 
 ## Start
 
@@ -18,7 +18,7 @@ Visual hotkey and project management for AutoHotkey v1.1 and v2.0 on Windows x64
 
 ## Shared projects across computers
 
-Native key reassignments can optionally be limited to the selected keyboard layout. Keep hotkeys and layers shared, but configure different physical source keys on each computer. Select a layout explicitly and restart Main after changing it. Exclude `Hardware/[Local]/active.ini` from any external project synchronization, and keep the layout IDs stable. See [Layout-specific remapping](docs/user-guide.md#layout-specific-remapping).
+Native keyboard and mouse reassignments can optionally be limited to the selected layout of their source device. Primary click and wheel events are excluded from native remapping. The unified picker supports compatible cross-device destinations; test actual input behavior on Windows. Keep hotkeys and layers shared, but configure different physical source keys on each computer. Select a layout explicitly and restart Main after changing it. Exclude `Hardware/[Local]/active.ini` from any external project synchronization, and keep the layout IDs stable. See [Layout-specific remapping](docs/user-guide.md#layout-specific-remapping).
 
 ## Documentation (available offline in this package)
 

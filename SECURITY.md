@@ -14,4 +14,10 @@ Include the affected version, Windows and interpreter versions, minimal reproduc
 
 ## Supported versions
 
-The current public prerelease is 1.0.0-RC2. Security reports for the current public prerelease are welcome. No maintenance of older versions or response time is promised. Check [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases) for available updates. The bundled Python runtime is pinned, and its dependencies may receive upstream security updates after release. The Map is not intended for FIPS-compliance use.
+Security reports for the latest public release or prerelease are welcome. Development checkouts are not published releases; include the commit ID when reporting an issue in one. No maintenance of older versions or response time is promised. Check [Releases](https://github.com/Trial4life/AutoHotkey-Map/releases) for available updates. The bundled Python runtime is pinned, and its dependencies may receive upstream security updates after release. The Map is not intended for FIPS-compliance use.
+
+## Local boundaries and updates
+
+The service binds to loopback, uses a per-instance session token and checks the expected Host, Origin and control header for mutations. The Map preview runs in a restricted iframe; the shell checks the active frame and routes supported actions. Source ownership, stale-state checks, staged writes and archive checks reduce accidental or unauthorized changes within their intended scope. These controls do not protect against a hostile local process with the same account privileges or make imported AHK safe to execute.
+
+Runtime pinning establishes byte identity, not absence of vulnerabilities. Review [CPython security updates](https://www.python.org/downloads/) and upstream component notices before publishing a new package. Keep Windows, the browser and the separately installed AHK interpreter updated as appropriate. Do not disable browser or source validation to resolve a project error.

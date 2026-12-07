@@ -8,7 +8,7 @@
 2. Use the release's `SHA256SUMS.txt` to compare the hash of the downloaded ZIP with the matching line before extraction. This detects accidental changes; it is not a cryptographic signature of the publisher.
 
    ```powershell
-   Get-FileHash -LiteralPath 'C:\Downloads\AutoHotkey_Map_1.0.0-RC3_Portable.zip' -Algorithm SHA256
+   Get-FileHash -LiteralPath 'C:\Downloads\AutoHotkey_Map_Portable.zip' -Algorithm SHA256
    ```
 
    Use the actual filename for your downloaded version.

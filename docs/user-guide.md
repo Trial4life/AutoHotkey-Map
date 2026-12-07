@@ -1,6 +1,6 @@
 # User guide
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate RC3’s layout-specific remapping and the Layers button on the Mouse tab.
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in this development checkout.
 
 [Home](../README.md) · [Getting started](getting-started.md) · [Compatibility](ahk-compatibility.md) · [Backup and recovery](backup-and-recovery.md)
 
@@ -77,7 +77,7 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 ### Create and inspect layers
 
 - Standard layers include Shift, AltGr, Shift+AltGr, Ctrl, Alt and Win. The four native character-output maps are Base, Shift, AltGr and Shift+AltGr.
-- Select an eligible key and choose **Create layer** to name its logical input. Open **Layers…** from either the Keyboard or Mouse tab to review the same layers, triggers, source keys and counts.
+- Select an eligible keyboard key or mouse button and choose **Create layer** to name its logical input. The New layer dialog has separate keyboard and mouse trigger pickers; the latter uses the active mouse layout. Open **Layers…** from either the Keyboard or Mouse tab to review the same layers, triggers, source keys and counts.
 - A visual layer is metadata, not a new execution engine. Removing it does not itself delete all native hotkeys; review separate destructive actions and confirmations.
 
 ![Layer manager showing F14 with alternative F9 and F14 sources](images/09-layer-manager.png)
@@ -92,14 +92,14 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 ### Reassign a key
 
 1. Select the physical source and choose **Reassign key**.
-2. Pick an allowed logical destination. Optionally check **Limit to the selected keyboard layout** (unchecked by default). Read the warning before saving.
+2. Pick one allowed logical destination using the keyboard or mouse controls. The keyboard picker shows a full keyboard and the mouse destination picker uses a standard template. Eligible keyboard inputs and RButton, MButton, XButton1 and XButton2 can be used as sources or compatible destinations; LButton and wheel events are excluded from native remapping. The actual picker applies additional ownership and compatibility checks. Optionally limit the remap to the selected keyboard or mouse layout. Read the warning before saving.
 3. Test the input and release behavior on Windows. Use the same control to restore the original input.
 
 Reassignment replaces the source's ordinary behavior, including other modifier combinations. Simultaneous presses from multiple sources toward the same logical input are not supported. The picker blocks reserved, occupied or incompatible inputs, chains and cycles. A visual layer alone does not block a remap; existing hotkeys or outputs on the source can.
 
 ### Layout-specific remapping
 
-Choose **Limit to the selected keyboard layout** to bind a remap to the active layout ID rather than the entire project. The device name and stable ID are shown under the checkbox. Explicitly select a keyboard layout first if the option is unavailable. The same source can have different destinations in different layouts. For example:
+Choose **Limit to the selected keyboard layout** or the corresponding mouse option to bind a remap to the active layout ID of its source device rather than the entire project. The device name and stable ID are shown under the checkbox. Explicitly select the appropriate layout first if the option is unavailable. Keyboard and mouse layouts may be active at the same time, so conflicts across devices are also checked. The same source can have different destinations in different layouts. For example:
 
 | Source | Destination | Layout |
 | --- | --- | --- |
@@ -108,15 +108,15 @@ Choose **Limit to the selected keyboard layout** to bind a remap to the active l
 
 A global `End` remap would overlap these variants and is refused. The existing source eligibility and no-chain/no-cycle rules still apply. To edit or restore a scoped remap, select its layout and open the same key's remap editor; the other layouts are unaffected. Remove the scoped remaps before deleting their layout. The Map shows the remaps applicable to the selected layout, not all other layouts at once. Existing global remaps retain their behavior. The scope belongs to native remaps only, not hotkeys, hotstrings, outputs or visual layers.
 
-The runtime reads the keyboard ID from `Hardware/[Local]/active.ini` (one selection for the remap session). Restart Main after changing the selected layout; the Map-managed automatic restart preference can apply successful changes. If you launch Main independently, stop and restart it yourself. Do not change layouts or restart while holding remapped keys. Missing local selection leaves layout-specific rules inactive; explicitly select a layout in the Map. The selection refers to a Map layout, not the physical device that emitted a keystroke. Two attached keyboards can both be affected by the active rule. No extra driver is used.
+The runtime reads the relevant keyboard and mouse IDs from `Hardware/[Local]/active.ini` for the remap session. Restart Main after changing the selected layout; the Map-managed automatic restart preference can apply successful changes. If you launch Main independently, stop and restart it yourself. Do not change layouts or restart while holding remapped keys. Missing local selection leaves layout-specific rules inactive; explicitly select a layout in the Map. The selection refers to a Map layout, not the physical device that emitted a keystroke. Multiple attached keyboards or mice can be affected by the active rule. A mouse can activate a logical keyboard prefix (for example RButton remapped to F13 for `F13 & p`); test actual hold/release and shortcut behavior. No extra driver is used.
 
-To maintain a shared project on multiple PCs, use your own synchronization tool for the project files. Exclude `Hardware/[Local]/active.ini` and generated `.map/` state from live synchronization. Keep the same layout IDs across PCs; select each machine's own layout locally. Avoid simultaneous edits and restart Main after incoming source changes. The Map does not synchronize files itself. Older releases do not support editing the new scoped managed source; retain an RC2 backup before upgrading.
+To maintain a shared project on multiple PCs, use your own synchronization tool for the project files. Exclude `Hardware/[Local]/active.ini` and generated `.map/` state from live synchronization. Keep the same layout IDs across PCs; select each machine's own layout locally. Avoid simultaneous edits and restart Main after incoming source changes. The Map does not synchronize files itself. Older releases cannot be assumed to edit newer managed remap records; retain a backup made with the version you are upgrading from.
 
 ## 5. Hotkeys and application contexts
 
 1. Choose the key, layer and context.
 2. In Key details, use the add action or an editable binding's pencil/delete controls.
-3. For a new hotkey, choose the context, category and existing or new file. Enter a new filename without `.ahk` (the suffix is fixed).
+3. For a new hotkey, choose the context, category and existing or new file. For `+ New…`, the upper filters are disabled; explicitly select context and category in the lower section, then enter a new filename without `.ahk` (the suffix is fixed).
 4. Edit the action **inside the complete prefilled native definition**; preserve the trigger and delimiters. An optional descriptive comment becomes the displayed name.
 5. Save, check validation and test the shortcut. See the [first-shortcut tutorial](getting-started.md#a-safe-first-shortcut).
 

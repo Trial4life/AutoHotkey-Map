@@ -1,21 +1,47 @@
 # Architecture overview
 
-[Home](../README.md) · [Building from source](build.md)
+[Home](../README.md) · [Building from source](build.md) · [Regression tests](../tests/regression/README.md)
 
-AutoHotkey Map is a Windows-focused, local application. The BAT starts the embedded Python GUI interpreter with `app/bootstrap/launch.pyw`; the bootstrap starts/reuses a local service and opens the default browser. Python and native AHK processes are distinct. The browser is the presentation layer, not the owner of the managed Main.
+AutoHotkey Map is a local Windows application. The browser presents the interface; Python manages project analysis and writes; the separately installed AutoHotkey interpreter executes native Main. Projects can run independently of the Map.
+
+```mermaid
+flowchart TD
+  A[AutoHotkey Map.bat] --> B[Bootstrap and loopback HTTP service]
+  B --> C[Browser shell]
+  C --> D[Sandboxed Map preview]
+  D -->|Allowlisted messages| C
+  C -->|Authenticated requests| B
+  B --> E[Analysis and transaction adapters]
+  E --> F[Parser and renderer]
+  E --> G[Family-specific staged writers]
+  G --> H[Native AHK project files]
+  B --> I[Managed process lifecycle]
+  I --> J[AHK interpreter and Main]
+  H --> J
+```
 
 | Area | Location | Responsibility |
 | --- | --- | --- |
-| Bootstrap and local service | `app/bootstrap/` | Startup, local HTTP shell, project store, preferences, snapshots and process management |
-| Analysis and editing | `app/core/` | Source indexing, family-specific operations, transactions, hardware and rendering adapters |
-| Map engine | `app/map_engine/` | Shared map builder and rendering engine |
-| Native helper source | `app/runtime/`, `app/templates/` | AHK templates and helper code used in projects |
-| Hardware defaults | `app/defaults/` | Layout and input profile definitions |
-| UI and translation | `app/ui/`, `app/localization/` | Browser shell and 11 locale catalogs |
-| Release engineering | `build/` | Runtime pins, explicit portable allowlist, deterministic ZIP and smoke tests |
+| Bootstrap | `app/bootstrap/` | Instance/session management, HTTP, project store, snapshots, preferences and native processes |
+| Shell | `app/ui/` | Browser navigation, active-frame bridge, management dialogs |
+| Analysis and writes | `app/core/` | Source indexing, source ownership, transactions, family-specific writers and rendering adapters |
+| Map engine | `app/map_engine/` | `project_parser.py`, `map_rendering.py`, standalone `build_hotkey_map.py`, frontend fragments and helper templates |
+| Native source | `app/runtime/`, `app/templates/` | Project-owned AHK helpers and templates |
+| Hardware and locale | `app/defaults/`, `app/localization/` | Layouts, input profiles and 11 locale catalogs |
+| Release and checks | `build/`, `tests/regression/`, `.github/workflows/` | Pinned runtime, allowlist, deterministic archive, synthetic tests and CI |
 
-A project contains a native Main, sources, hardware and resources. Visual layers are project metadata; native remaps and visual-layer custom outputs are ordinary managed AHK source. RC3 extends canonical native-remap ownership records with an optional keyboard layout ID. A cached native condition reads the project-local `Hardware/[Local]/active.ini`; only matching remaps are projected as active in the Map. Conflict checks distinguish overlapping scopes from mutually exclusive layout variants, and layout removal is guarded against orphaning scoped rules. No project schema bump or driver is required. The v1 Keymaps helper (34 lines in the supplied runtime) loads and registers the four native character-output maps and sends raw text; v2 uses static native outputs. The installed v1 engine is hash-protected; no automatic runtime replacement is performed on import. New projects use the canonical `AHK/Features/Hotstrings.ahk` Base. Dedicated hotstring files live under `AHK/Features/CustomHotstrings/` and use a separate bounded writer. Older projects retain their original Base and dedicated directory names. Path selection is project-local; conflicting Base files block writes. V2 Base uses a bounded sectioned writer for eligible simple files. Legacy managed regions remain supported and can be compacted on successful writes when proven safe. Other eligible manual global definitions use a bounded in-place edit/delete path with exact span and dependency checks; unrelated content is preserved. Historical parser and guard paths are retained where needed for shared rendering and detection, not as a second supported editing model. Analysis follows supported static source paths and generates the visual inventory. Editing operations use family-specific writers, staging and validation before committing intended source changes; the managed process manager then applies restart policy. Project archive and snapshot operations verify inventory, hashes and safe paths before staging and restoring. The active service coordinates its own operations; it cannot make arbitrary external writes atomic.
+## Analysis and rendering
 
-`data/` is local installation state and is deliberately excluded from source control and packaging. The Windows x64 CPython binary distribution is pinned and obtained separately; AHK interpreters are installed by the user. Keep source checkout, portable installation and test data separate. The smoke test uses disposable synthetic projects; it does not run a Main or prove physical hardware behavior.
+The managed worker stages an explicit engine inventory and invokes the parser and renderer through adapters. The standalone CLI shares the parser but is not the managed service. The renderer assembles `map.html`, `map.css`, `map.js` and the keyboard/mouse configurator fragments in historical execution order, choosing managed or standalone variants before project DATA insertion. Remaining historical adapters apply bounded HTML transformations. This is source modularization, not full JavaScript module isolation. See [Map engine notes](../app/map_engine/README.md).
 
-See the actual code for detailed behavior and [AHK compatibility](ahk-compatibility.md) for scope. Preserve the builder and native runtime byte identity unless a deliberate reviewed change requires otherwise; maintain transactional/source ownership checks and local service boundaries.
+## Editing and ownership
+
+The shell checks the active preview window and permitted actions before forwarding authenticated requests. Writers resolve project-local paths and recognized source spans, validate expected hashes, stage edits and validate them before committing intended changes. The process manager applies the restart preference. External writers are not made atomic by the service; refresh after manual changes. Native AHK syntax validation does not establish script safety.
+
+Visual layers are logical-input metadata. Native remaps use `AHK/Features/MapNativeRemaps.ahk`, with separate optional keyboard or mouse layout scope stored via `Hardware/[Local]/active.ini`. Both device selections can be active together. The writer checks overlapping scopes, ownership and incompatible remaps; scoped layout deletion is guarded. Layouts are not physical-device detection. V1 character output uses the project-owned Keymaps helper; v2 uses static native outputs. Existing project runtime files are not automatically replaced. New hotstring projects use `Hotstrings.ahk` and `CustomHotstrings/`; older projects retain their paths. Unrecognized or ambiguous sources remain read-only or are rejected.
+
+## Trust and validation
+
+The local service uses loopback, an instance token, request checks and restrictive preview CSP. Project and snapshot archives verify paths and inventory before staging. See [Security](../SECURITY.md) for limits. `data/` and user archives are excluded from the build. Pinned Windows CPython is distributed separately from the source checkout; AHK is installed by the user.
+
+The original corrected RC3 golden reference is preserved. Feature and UI changes use explicit delta records. The regression runner exercises synthetic v1/v2 transactions, HTTP, browser and packaging contracts; hosted CI runs on Windows/Linux. Physical input, Main execution and native Windows acceptance are separate gates. The remaining large worker and shared script scope are known maintenance debt, not a reason to perform unbounded refactoring.

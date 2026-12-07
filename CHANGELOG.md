@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — next 1.0.0 release candidate
+
+### Added and improved
+
+- Unified native keyboard and mouse remapping: compatible cross-device destinations, independent global or selected-device-layout scopes, graphical destination pickers and mouse-based visual layer triggers. Primary click and wheel events are excluded from native remapping. Existing wheel hotkeys remain supported.
+- Consistent remap details, scope descriptions, Escape dismissal, device-tab restoration and localized picker controls. Remap indicators stay in the main Map rather than hardware configurators.
+- New-file Category controls preserve the initial filter and require explicit destination selection.
+- Restored v2 context inventory compatibility with managed native-remap and custom-output includes.
+
+### Maintenance and validation
+
+- Separated embedded frontend and helper sources, parser, renderer and standalone builder; extracted keyboard and mouse editor fragments. Reduced selected late HTML rewrites without replacing the native AHK execution model.
+- Added synthetic regression coverage, explicit reviewed output deltas, strict Python source compilation and Windows/Linux CI. Live browser contracts cover authenticated remap and context flows. Native Windows acceptance remains a separate gate.
+- Preserved the original corrected RC3 golden reference and pinned CPython runtime. Updated documentation for the next candidate.
+
+Back up projects before upgrading. Earlier versions cannot be assumed to edit new mouse remap records. No release or schema migration is implied by this entry.
+
 ## 1.0.0-RC3 — layout-specific remapping
 
 - Native key reassignments can be global (unchanged default) or limited to the selected keyboard layout in both AHK families. Different layouts can use the same source with different destinations; overlapping remaps, chains and cycles remain blocked by the managed editor.

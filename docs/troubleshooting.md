@@ -57,8 +57,12 @@ If the project index refers to folders that were not copied, the Home page shows
 
 ## A native reassignment or modifier does not behave as expected
 
-Stop other scripts that may intercept the same input, then use a disposable project and the intended keyboard layout. Check actual input events, hold and release the remapped key, and restart the intended Main after saving. Native remaps use AHK events, not firmware changes; physical-state-dependent combinations may behave differently. F-key destinations saved with the current writer use explicit SendEvent so they do not depend on the global SendMode for the remap. A previously saved shorthand remap may need to be resaved. Avoid changing the Main's global SendMode solely to repair one remap. If behavior is uncertain, restore the pre-edit snapshot. Report the interpreter family, source and destination inputs, and a sanitized minimal reproduction.
+Stop other scripts that may intercept the same input, then use a disposable project and the intended keyboard or mouse layout. Check actual input events, hold and release the remapped key, and restart the intended Main after saving. Native remaps use AHK events, not firmware changes; physical-state-dependent combinations may behave differently. F-key destinations saved with the current writer use explicit SendEvent so they do not depend on the global SendMode for the remap. A previously saved shorthand remap may need to be resaved. Avoid changing the Main's global SendMode solely to repair one remap. If behavior is uncertain, restore the pre-edit snapshot. Report the interpreter family, source and destination inputs, and a sanitized minimal reproduction.
 
 ## An old project uses unsupported generated structures
 
 Preserve the original project and use a compatible version or review the source manually. The Map does not automatically migrate older generated runtimes or convert script families. Do not remove protection markers or change recorded runtime hashes to bypass guards.
+
+## Context application list is unavailable
+
+If a v2 project reports modified or unrecognized managed Main markers, do not edit the markers to bypass validation. Back up the project and check that the application version supports the managed native-remap and custom-output includes. Refresh and retry in a disposable copy. If the error persists, report a sanitized Main and reproduction; process enumeration and source inventory validation are separate steps.
