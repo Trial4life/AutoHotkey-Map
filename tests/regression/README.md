@@ -250,3 +250,45 @@ both nested destination pickers, preserving the previous draft on picker
 cancellation and refusing to dismiss an in-flight write. The visual-layer
 contract checks both localized empty-selection prompts, mutually exclusive
 keyboard/mouse labels, cancellation and detail-origin preselection.
+
+### S05-UI presentation contracts
+
+`test_ui_new_file_category` exercises both AHK families with real linked
+Hotkeys and Apps files, the disabled upper Category and Context in new-file
+mode, the actual Hotkeys default in both selectors on entry (including from
+Apps), lower Category changes, busy/unbusy and localization transitions,
+save eligibility and return to existing files.
+`test_ui_scoped_details_and_hardware_drafts` uses actual parsed global and
+layout-scoped keyboard and mouse remaps; checks the compact scope descriptions
+and checkbox wording in all 11 languages, action/description separation at
+1360 and 480 px, bottom alignment of scoped/global actions, identical disabled
+destination styles and warning color for a real other-layout mouse conflict,
+long layout names in the modal, and configurator drafts
+without remap-derived badges. The project is byte-identical after the read-only
+UI tests. Native execution and actual Windows UI acceptance remain separate.
+
+The original `expected_rc3.json` and approved `expected_s05m2_delta.json`
+remain immutable. `expected_s05ui_delta.json` records only the 12 intentionally
+changed HTML hashes (two per original fixture) relative to S05-M2 Fix3.
+All six parsed DATA objects, summary hashes and three generated-script hashes
+remain equal to the previous baseline.
+
+### S05-UI Fix2 — Category and v2 context inventory
+
+- Require an explicit lower Category selection for a new AHK file, just like
+  the Context selection. Preserve the upper browse category until that choice
+  is made, even when an empty category enters + New automatically. Test the
+  muted enabled placeholders, save guard, synchronization and return to existing
+  files in both families.
+- The v2 context inventory must accept the exact native-remap and custom-output
+  includes appended after the canonical user-include block. The authenticated context-apps and
+  context-create endpoints are tested with both writer orders; stale hashes,
+  unauthorized requests, duplicate includes, damaged markers and unknown suffix
+  code remain rejected. Only OS window enumeration and native AHK validation
+  are simulated.
+- The context picker is exercised from the main Map and from the hotkey editor
+  using the actual HTTP inventory with a test relay, plus a separate live
+  shell/iframe Chromium contract. The original scroll-lifecycle test still
+  covers modal lifecycle independently. Hosted CI and Windows acceptance are
+  required for the live path; native Windows window enumeration is not tested
+  by synthetic fixtures.

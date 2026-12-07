@@ -83,9 +83,9 @@ SCRIPT=r'''<style>
  const categorySelect=document.getElementById('addHotkeyCategory');
  const folderSelect=document.getElementById('addHotkeyNewFolder');
  const newMode=()=>fileSelect.value==='__new__'&&hotkeyEditorMode==='add';
- let newContextReady=false,wasNew=false;
+ let newContextReady=false,wasNew=false,newCategoryDisplay='';
  const originalReset=resetHotkeyEditorTargetUi;
- resetHotkeyEditorTargetUi=function(...args){newContextReady=false;wasNew=false;return originalReset(...args);};
+ resetHotkeyEditorTargetUi=function(...args){newContextReady=false;wasNew=false;newCategoryDisplay='';return originalReset(...args);};
  const destinationSelector=()=>newMode()?lowerSelector:selector;
  const isAllowedFile=file=>Object.hasOwn(DATA.hotkey_destination_contexts||{},file);
  const originalTargets=hotkeyTargetFiles;
@@ -126,7 +126,14 @@ SCRIPT=r'''<style>
    option(selector,'__add_context__','+ '+t('ui.add_context')+'…');
    selector.value=hotkeyTargetContext;
    const isNew=newMode();
-   if(isNew&&!wasNew)newContextReady=false;
+   const enteringNew=isNew&&!wasNew;
+   if(enteringNew){
+     newContextReady=false;
+     // Preserve the browse category above; require an explicit destination
+     // below, just as for context selection. No silent Apps/Hotkeys switch.
+     newCategoryDisplay=categorySelect.value;
+     folderSelect.value='';
+   }
    wasNew=isNew;
    lowerSelector.replaceChildren();
    if(isNew){
@@ -136,12 +143,16 @@ SCRIPT=r'''<style>
      const oldFolder=folderSelect.querySelector('option[value=""]');
      if(!oldFolder){const placeholder=option(folderSelect,'',t('ui.hotkey.choose_category'),true);placeholder.hidden=true;folderSelect.prepend(placeholder);}
      else oldFolder.textContent=t('ui.hotkey.choose_category');
-     if(folderSelect.value)categorySelect.value=folderSelect.value.replace(/^AHK\//,'');
+     if(folderSelect.value)newCategoryDisplay=folderSelect.value.replace(/^AHK\//,'');
+     categorySelect.value=newCategoryDisplay;
      document.getElementById('addHotkeyNewName').placeholder='';
+   }else if(file){
+     const category=hotkeyCategoryFromSource(file);
+     if(category)categorySelect.value=category;
    }
    if(isNew&&!newContextReady&&pending&&selector.selectedOptions[0])selector.selectedOptions[0].textContent=friendly(hotkeyTargetContext);
    selector.disabled=hotkeyOperationPending||isNew;
-   categorySelect.disabled=hotkeyOperationPending;
+   categorySelect.disabled=hotkeyOperationPending||isNew;
    lowerSelector.disabled=hotkeyOperationPending||!isNew;
    hint.hidden=false;
    hint.textContent='*: '+t('ui.context.pending_hint');
@@ -212,18 +223,22 @@ SCRIPT=r'''<style>
    if(newMode())newContextReady=true;
    refreshHotkeyContextInfo(hotkeyTargetContext);
  },true);
- // The upper category remains usable even when + New is selected.
- // A user-selected category must expose existing files and keep the new-file folder in sync.
- categorySelect.addEventListener('change',()=>{
-   if(!newMode()||hotkeyEditorMode!=='add')return;
-   folderSelect.value='AHK/'+categorySelect.value;
-   refreshHotkeyContextInfo(hotkeyTargetContext);
- });
+ // The new-file folder is authoritative; the upper category is a display
+ // of that choice until an existing file is selected again.
+ categorySelect.addEventListener('change',event=>{
+   if(!newMode())return;
+   event.stopImmediatePropagation();
+   categorySelect.value=newCategoryDisplay;
+ },true);
  folderSelect.addEventListener('change',()=>{
    if(!newMode())return;
    // Rebuild the upper file options for the chosen category, preserving + New.
-   categorySelect.value=folderSelect.value.replace(/^AHK\//,'');
-   populateHotkeyFileSelect('__new__');refreshHotkeyContextInfo(hotkeyTargetContext);
+   if(folderSelect.value){
+     newCategoryDisplay=folderSelect.value.replace(/^AHK\//,'');
+     categorySelect.value=newCategoryDisplay;
+     populateHotkeyFileSelect('__new__');
+   }
+   refreshHotkeyContextInfo(hotkeyTargetContext);
  });
  document.getElementById('addHotkeyNewName').addEventListener('input',syncSave);
  const localEditorMessages={"Inserisci il codice AHK.": "ui.hotkey.error_empty", "Blocco troppo lungo per l’editor rapido (max 20.000 caratteri).": "ui.hotkey.error_length", "Inserisci il nome del nuovo file.": "ui.hotkey.error_filename", "Inserisci il nome del contesto.": "ui.context.error_name", "Operazione non confermata.": "ui.hotkey.error_unconfirmed", "Creazione non confermata.": "ui.hotkey.error_unconfirmed", "Save rejected": "ui.hotkey.error_unconfirmed", "Metadati sorgente mancanti. Rigenera la Map.": "ui.e3_hotkey_refresh", "Destinazione non determinata: scegli un file e, se richiesto, il suo contesto.": "ui.e3_hotkey_destination", "Scegli un file AHK o + Nuovo…": "ui.e3_hotkey_destination", "Nome file non valido.": "ui.notice.d03a7793f9"};
@@ -235,7 +250,7 @@ SCRIPT=r'''<style>
  const originalSetBusy=setHotkeyEditorBusy;
  setHotkeyEditorBusy=function(busy,...args){
    const result=originalSetBusy(busy,...args);
-   if(hotkeyEditorMode==='add'){for(const el of [selector,categorySelect,fileSelect])el.removeAttribute('aria-disabled');selector.disabled=busy||newMode();categorySelect.disabled=busy;lowerSelector.disabled=busy||!newMode();syncSave();}
+   if(hotkeyEditorMode==='add'){for(const el of [selector,categorySelect,fileSelect])el.removeAttribute('aria-disabled');selector.disabled=busy||newMode();categorySelect.disabled=busy||newMode();lowerSelector.disabled=busy||!newMode();syncSave();}
    if(hotkeyEditorMode==='edit'){
      // All edit routes (v1, v2 managed and v2 static) are source-pinned.
      const entry=editingHotkeyEntry;

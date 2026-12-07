@@ -659,6 +659,8 @@
   "ui.snippets.new_file": "New file",
   "ui.snippets.new_file_hint": "The file will be created and included in Main when you save.",
   "ui.native_remap.layout_only": "Limit to the selected keyboard layout",
+  "ui.native_remap.keyboard_scope_detail": "Remap restricted to the selected keyboard.",
+  "ui.native_remap.mouse_scope_detail": "Remap restricted to the selected mouse.",
   "ui.native_remap.scope_restart": "A running Map-managed Main will restart after changing the keyboard layout if automatic restart is enabled. Otherwise, restart Main manually if it is running.",
   "ui.native_remap.scope_select": "Select a keyboard layout explicitly to use this option.",
   "ui.native_remap.scope_conflict": "Conflicts with a remap in another layout.",

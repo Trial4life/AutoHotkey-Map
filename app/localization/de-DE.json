@@ -659,6 +659,8 @@
   "ui.snippets.new_file": "Neue Datei",
   "ui.snippets.new_file_hint": "Die Datei wird beim Speichern erstellt und in Main eingebunden.",
   "ui.native_remap.layout_only": "Auf das ausgewählte Tastaturlayout beschränken",
+  "ui.native_remap.keyboard_scope_detail": "Neubelegung auf die ausgewählte Tastatur beschränkt.",
+  "ui.native_remap.mouse_scope_detail": "Neubelegung auf die ausgewählte Maus beschränkt.",
   "ui.native_remap.scope_restart": "Ein von der Map verwaltetes, laufendes Main wird nach einem Tastaturlayoutwechsel neu gestartet, wenn der automatische Neustart aktiviert ist. Andernfalls starte Main bei Bedarf manuell neu.",
   "ui.native_remap.scope_select": "Wähle ein Tastaturlayout ausdrücklich aus.",
   "ui.native_remap.scope_conflict": "Konflikt mit einer Neubelegung in einem anderen Layout.",

@@ -28,27 +28,8 @@ def patch_c43(doc: str) -> str:
          "setBackendMessage('layerManagerStatus',t('ui.layer.c43_creating'));" )
     # C46 owns the picker Confirm directly. Do not reintroduce C43's
     # extra hidden second click on the now-removed "Create layer" button.
-    # Derive the indicator ONLY from writer-owned KeymapsData alias metadata.
-    # Do not overwrite secondary_label in saved keyboard JSON: doing so would
-    # destroy a user-edited label or leave a stale name after alias removal.
-    editor_before="""    if(keyboardEditorSelectedIds.size===1&&keyboardEditorSelectedIds.has(editorKeyStableId(key))&&!iso){"""
-    editor_after="""    // C43: read-only virtual-input badge in the graphical configurator.
-    const ownedVirtual=(DATA.keymap_editor?.virtual_inputs||[]).find(v=>
-      v.physical===key.physical_id&&v.source===key.input&&/^F(?:1[3-9]|2[0-4])$/.test(v.target));
-    if(ownedVirtual){
-      const badge=document.createElementNS(NS,'text');
-      badge.setAttribute('class','ahkmapVirtualIndicator');
-      badge.setAttribute('text-anchor','end');
-      badge.setAttribute('x',String(Math.max(15,visualW-5)));
-      badge.setAttribute('y',String(Math.max(14,h-6)));
-      badge.textContent='→ '+ownedVirtual.target;
-      g.appendChild(badge);
-      const tip=document.createElementNS(NS,'title');
-      tip.textContent=String(ownedVirtual.source)+' → '+String(ownedVirtual.target);
-      g.appendChild(tip);
-    }
-    if(keyboardEditorSelectedIds.size===1&&keyboardEditorSelectedIds.has(editorKeyStableId(key))&&!iso){"""
-    doc=_one(doc,editor_before,editor_after)
+    # Remap-derived indicators belong only to the main Map; never add them
+    # to the editable hardware draft or its preview (UI-09).
     main_before="""    if(layerDef&&!firmwareOnly){
       g.onclick=()=>toggleModifierKey(item,input);"""
     main_after="""    // C43: the same source-backed identity on the actual Map. A subtle

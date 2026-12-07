@@ -506,6 +506,15 @@ V2_WRITER_SUFFIX_INCLUDES = frozenset({
 })
 
 
+# These two active writers append a single literal include. Their generated
+# sources begin with their own #HotIf reset, rather than adding one to Main.
+# Keep this exact allowlist separate from the historical reset/include pairs.
+V2_SINGLE_WRITER_SUFFIX_INCLUDES = frozenset({
+    r'#Include %A_ScriptDir%\Features\MapNativeRemaps.ahk',
+    r'#Include %A_ScriptDir%\Features\CustomOutputs.ahk',
+})
+
+
 def _canonical_writer_suffix(lines: list[str]) -> bool:
     """Known writer pairs plus explicit local user includes after the region.
 
@@ -524,6 +533,10 @@ def _canonical_writer_suffix(lines: list[str]) -> bool:
                 seen.add(name);i+=2;continue
             # Manual reset and local literal include pair.
             i+=1;line=name
+        # Dedicated feature includes are not D-managed user files.
+        if line in V2_SINGLE_WRITER_SUFFIX_INCLUDES:
+            if line.casefold() in seen:return False
+            seen.add(line.casefold());i+=1;continue
         if re.fullmatch(r'#Include %A_ScriptDir%\\Features\\Custom(?:Snippets|Hotstrings)\\[A-Za-z0-9][A-Za-z0-9_-]{0,78}\.ahk',line):
             if line.casefold() in seen:return False
             seen.add(line.casefold());i+=1;continue
@@ -545,6 +558,16 @@ def _main_state(raw: bytes) -> tuple[list[str], str, str, set[str], set[str]]:
     text = ''.join(lines)
     if not re.search(r'(?mi)^#Requires\s+AutoHotkey\s+v2(?:\.\d+)*\+?\s*$', text):
         _fail('main_family')
+    # Reject duplicate dedicated writer includes even when one copy is
+    # before and one after the user-include region.
+    single_writer_lines = {line.casefold() for line in V2_SINGLE_WRITER_SUFFIX_INCLUDES}
+    seen_single_writer_lines = set()
+    for ln in lines:
+        normalized = ln.strip().casefold()
+        if normalized in single_writer_lines:
+            if normalized in seen_single_writer_lines:
+                _fail('main_markers')
+            seen_single_writer_lines.add(normalized)
     starts = [i for i, ln in enumerate(lines) if ln.strip() == BEGIN]
     ends = [i for i, ln in enumerate(lines) if ln.strip() == END]
     if len(starts) != len(ends) or len(starts) > 1:

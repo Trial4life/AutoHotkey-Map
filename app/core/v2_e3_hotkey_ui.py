@@ -25,7 +25,7 @@ SCRIPT = r'''<script>
    if(!editor.value.includes('::{'))return;
    document.getElementById('addHotkeyCodeHint').textContent=t(editor.value.startsWith('#HotIf ')?'ui.v2_hotkey_conditional_hint':'ui.e3_hotkey_hint');
    document.getElementById('addHotkeyName').value='';
-   document.getElementById('addHotkeyCategory').disabled=false;
+   document.getElementById('addHotkeyCategory').disabled=hotkeyOperationPending||document.getElementById('addHotkeyFile').value==='__new__';
    // The original initialOpen() already populated the source/category field.
    // A newly selected file is explicit; never silently choose another source.
    if(document.getElementById('addHotkeyCategory').value &&

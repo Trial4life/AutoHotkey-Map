@@ -632,6 +632,16 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(pair['before'],expected['previews'][name][field])
                 self.assertNotEqual(pair['before'],pair['after'])
                 expected['previews'][name][field]=pair['after']
+        # S05-UI is a separate reviewed presentation delta on top of the
+        # already-qualified M2 feature delta; neither earlier reference changes.
+        ui_delta=json.loads(EXPECTED.with_name('expected_s05ui_delta.json').read_text('utf-8'))
+        self.assertEqual(set(ui_delta['previews']),set(expected['previews']))
+        for name,fields in ui_delta['previews'].items():
+            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
         self.assertEqual(set(actual), set(expected))
         for group in ('previews', 'generated_scripts'):
             self.assertEqual(set(actual[group]), set(expected[group]), group)
@@ -1154,6 +1164,87 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(root), after)
                 self.assertEqual(files(other_root), other_before)
                 print(f'HTTP native remap {family}: four authorization rejections, commit and stale rejection PASS', flush=True)
+
+    def test_context_inventory_with_native_remaps(self):
+        """Real context endpoints must coexist with D-owned v2 includes."""
+        from core import project_context_operations as contexts, v2_include_operations as includes
+        from core import visual_custom_outputs as outputs
+        from core.visual_layers import read_visual_layers, write_visual_layer
+        self.assertEqual(includes.V2_SINGLE_WRITER_SUFFIX_INCLUDES,{rem.INCLUDE,outputs.INCLUDE})
+        apps=[{'exe':'first.exe','name':'First','titles':['First window']},
+              {'exe':'second.exe','name':'Second','titles':['Second window']},
+              {'exe':'third.exe','name':'Third','titles':['Third window']}]
+        for remap_first in (False, True):
+            with self.subTest(remap_first=remap_first), live_shell('v2') as fixture, patch.object(contexts,'_enumerate_window_apps',return_value=apps), patch.object(includes,'validate_v2_staged_main',return_value=None):
+                pid,root,_,other_root,origin,url=fixture
+                other_before=files(other_root)
+                headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'}
+                def submit(action, params, code=200, request_headers=None):
+                    request=Request(url+'projects/'+action,data=json.dumps(dict(params,id=pid)).encode(),headers=headers if request_headers is None else request_headers)
+                    before=files(root)
+                    if code==200:
+                        with urlopen(request,timeout=90) as response:
+                            result=json.load(response);self.assertTrue(result['ok'])
+                        if action=='context-apps':self.assertEqual(files(root),before)
+                        return result['project']
+                    with self.assertRaises(HTTPError) as err:urlopen(request,timeout=90)
+                    with err.exception as response:
+                        self.assertEqual(response.code,code);body=response.read().decode()
+                    self.assertEqual(files(root),before)
+                    return body
+                def add_remap():
+                    _,data,_,_=preview(pid)
+                    rem.write(pid,remap_request(data,'F14'),interpreter=None)
+                def add_output():
+                    state=read_visual_layers(pid)
+                    write_visual_layer(pid,dict(op='create',token=state['token'],layer_id=None,name='Home layer',physical_id='Home',trigger='Home'))
+                    _,data,_,_=preview(pid);state=data['visual_output_state']
+                    layer=data['visual_layer_state']['rows'][0]['id']
+                    outputs.write(pid,dict(physical_id='KeyP',values={layer:'Synthetic output'},main_hash=state['main_hash'],source_hash=state['source_hash'],layer_token=state['layer_token'],keyboard_id=data['active_devices']['keyboard'],keyboard_layout_hash=data['keymap_editor']['keyboard_layout_hash']))
+                def list_apps():
+                    inventory=submit('context-apps',{})
+                    self.assertEqual(inventory['family'],'v2')
+                    self.assertEqual(inventory['main_hash'],digest((root/rem.MAIN).read_bytes()))
+                    self.assertEqual([app['exe'] for app in inventory['apps']],['first.exe','second.exe','third.exe'])
+                    return inventory
+                def create(exe,name,hash_value,code=200):
+                    return submit('context-create',dict(exe=exe,name=name,main_hash=hash_value,acknowledged=True),code)
+                if remap_first:
+                    add_remap();add_output()
+                first=list_apps();create('first.exe','First',first['main_hash'])
+                if not remap_first:
+                    add_remap();list_apps()
+                    add_output()
+                main=root/rem.MAIN;raw=main.read_bytes()
+                self.assertIn(includes.BEGIN.encode(),raw)
+                self.assertEqual(raw.count(rem.INCLUDE.encode()),1)
+                self.assertEqual(raw.count(outputs.INCLUDE.encode()),1)
+                first_source=(root/'AHK/Apps/First.ahk').read_bytes()
+                before_source=(root/rem.SOURCE).read_bytes()
+                before_output=(root/outputs.SOURCE).read_bytes()
+                second=list_apps()
+                self.assertEqual(second['apps'][0]['existing_files'],['AHK/Apps/First.ahk'])
+                create('second.exe','Second','0'*64,400)
+                create('second.exe','Second',second['main_hash'])
+                self.assertEqual((root/rem.SOURCE).read_bytes(),before_source)
+                self.assertEqual((root/outputs.SOURCE).read_bytes(),before_output)
+                self.assertEqual((root/'AHK/Apps/First.ahk').read_bytes(),first_source)
+                self.assertEqual(main.read_bytes().count(rem.INCLUDE.encode()),1)
+                self.assertEqual(main.read_bytes().count(outputs.INCLUDE.encode()),1)
+                self.assertEqual(list_apps()['apps'][1]['existing_files'],['AHK/Apps/Second.ahk'])
+                self.assertEqual(files(other_root),other_before)
+                submit('context-apps',{},403,headers | {'Origin':'https://example.invalid'})
+                valid=main.read_bytes()
+                for invalid in (valid+rem.INCLUDE.encode()+b'\n',
+                                valid+outputs.INCLUDE.encode()+b'\n',
+                                valid.replace(includes.END.encode(),includes.END.encode()+b' edited'),
+                                valid+b'UnexpectedExecutableCode()\n',
+                                valid+b'#Include %A_ScriptDir%\\Features\\Unknown.ahk\n'):
+                    main.write_bytes(invalid)
+                    self.assertIn('V2D1_main_markers',submit('context-apps',{},400))
+                    self.assertIn('V2D1_main_markers',create('third.exe','Third',digest(invalid),400))
+                main.write_bytes(valid)
+                print(f'Context inventory v2, remap first={remap_first}: PASS',flush=True)
 
     def test_http_preview_isolation_and_auth(self):
         with disposable():

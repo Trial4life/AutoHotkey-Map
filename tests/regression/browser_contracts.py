@@ -237,6 +237,88 @@ class BrowserContracts(unittest.TestCase):
             finally:
                 browser.close()
 
+    def _context_picker_v2(self, live):
+        """Use a real v2 include region plus a remap appended by its writer.
+
+        In generated-document mode relay the real HTTP result explicitly;
+        live mode uses the actual authenticated shell and sandboxed iframe.
+        Only OS window enumeration and native AHK validation are simulated.
+        """
+        from unittest.mock import patch
+        from urllib.request import Request, urlopen
+        from core import project_context_operations as contexts, v2_include_operations as includes
+        apps=[{'exe':'first.exe','name':'First','titles':['First window']},
+              {'exe':'second.exe','name':'Second','titles':['Second window']}]
+        with sync_playwright() as pw, live_shell('v2') as fixture, patch.object(contexts,'_enumerate_window_apps',return_value=apps), patch.object(includes,'validate_v2_staged_main',return_value=None):
+            pid,root,_,other_root,origin,url=fixture
+            inventory=contexts.list_context_apps(pid)
+            contexts.create_context(pid,exe='first.exe',name='First',main_hash=inventory['main_hash'],acknowledged=True)
+            _,data,_,_=preview(pid)
+            rem.write(pid,remap_request(data,'F14'),interpreter=None)
+            before=files(root);other_before=files(other_root)
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                page=browser.new_page(viewport={'width':1360,'height':1000})
+                errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+                if live:
+                    page.goto(url)
+                    expect(page.locator('#preview-project')).to_be_visible(timeout=30000)
+                    iframe=page.locator('#preview-frame');observe_frame_loads(iframe)
+                    previous=frame_load_count(iframe)
+                    with page.expect_response(lambda r:r.request.is_navigation_request() and '/project-preview/'+pid in r.url,timeout=90000) as rendered:
+                        page.locator('#preview-project').click()
+                    self.assertEqual(rendered.value.status,200)
+                    frame=wait_for_frame_load(iframe,previous)
+                    expect(page.locator('#map-loading')).not_to_be_visible(timeout=90000)
+                    expect(iframe).to_have_attribute('sandbox','allow-scripts')
+                else:
+                    html,_,_,_=preview(pid)
+                    page.set_content(html,wait_until='load');frame=page
+                    frame.evaluate("window.contextProbe=[];addEventListener('message',e=>{if(e.data?.action==='context-apps-request')window.contextProbe.push(e.data)})")
+                def open_and_check(control):
+                    if live:
+                        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/projects/context-apps'),timeout=30000) as listed:
+                            control()
+                        self.assertEqual(listed.value.status,200)
+                        self.assertTrue(listed.value.json()['ok'])
+                    else:
+                        count=frame.evaluate('window.contextProbe.length');control()
+                        wait_for_js_state(frame,'n=>window.contextProbe.length===n+1',arg=count)
+                        packet=frame.evaluate('window.contextProbe.at(-1)')
+                        request=Request(url+'projects/context-apps',data=json.dumps({'id':pid}).encode(),headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'})
+                        with urlopen(request,timeout=30) as response:
+                            result=json.load(response);self.assertTrue(result['ok'])
+                        reply=dict(app='AutoHotkeyMap',action='context-apps-result',request_id=packet['request_id'],ok=True,apps=result['project']['apps'],main_hash=result['project']['main_hash'],message='')
+                        frame.evaluate('(reply)=>window.postMessage(reply,"*")',reply)
+                    expect(frame.locator('#contextModal')).to_be_visible()
+                    expect(frame.locator('.contextAppItem[data-exe="first.exe"]')).to_be_visible(timeout=10000)
+                    expect(frame.locator('.contextAppItem[data-exe="second.exe"]')).to_be_visible()
+                    expect(frame.locator('#refreshContextApps')).to_be_enabled()
+                    self.assertEqual(frame.evaluate("contextAppsState.find(a=>a.exe==='first.exe').existing_files"),['AHK/Apps/First.ahk'])
+                open_and_check(lambda:frame.locator('#contextSelect').select_option('__new_context__'))
+                frame.locator('#contextModalClose').click()
+                frame.evaluate("setMapTab('keyboard');activeModifiers.clear();openAddHotkeyModal('p')")
+                frame.locator('#addHotkeyFile').select_option('__new__')
+                open_and_check(lambda:frame.locator('#addHotkeyNewContext').select_option('__add_context__'))
+                frame.locator('.contextAppItem[data-exe="second.exe"]').click()
+                frame.locator('#hotkeyContextUseButton').click()
+                expect(frame.locator('#contextModal')).to_be_hidden()
+                expect(frame.locator('#addHotkeyModal')).to_be_visible()
+                expect(frame.locator('#addHotkeyNewContext')).to_have_value('@app:second.exe')
+                frame.locator('#addHotkeyCancel').click()
+                self.assertEqual(files(root),before);self.assertEqual(files(other_root),other_before)
+                self.assertEqual(errors,[])
+                print(f'Context picker v2 (live={live}): both entry points PASS',flush=True)
+            finally:browser.close()
+
+    def test_context_picker_with_http_inventory(self):
+        self._context_picker_v2(live=False)
+
+    def test_live_context_picker_v2(self):
+        self._context_picker_v2(live=True)
+
     def test_mouse_native_remap_controls(self):
         """Generated document: guards, picker, request and persisted badge, not live transport."""
         with sync_playwright() as pw:
@@ -690,6 +772,222 @@ class BrowserContracts(unittest.TestCase):
                         page.close()
             finally:
                 browser.close()
+
+
+    def test_ui_scoped_details_and_hardware_drafts(self):
+        """UI-01–06/09/10: presentation must not change stored remaps or layouts."""
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        extend_mouse_fixture(root)
+                        for kind, ident in [('Keyboards','Laptop'),('Mice','Mouse')]:
+                            p = root / f'Hardware/Layouts/{kind}/{ident}.json'
+                            layout = json.loads(p.read_text('utf-8'))
+                            layout['name'] = 'LongDeviceName' * 8
+                            p.write_text(json.dumps(layout), encoding='utf-8')
+                        # A distinct mouse layout with the same physical button
+                        # supplies a real scoped/global conflict, not a fake UI state.
+                        other_mouse = json.loads((root/'Hardware/Layouts/Mice/Mouse.json').read_text('utf-8'))
+                        other_mouse.update(id='OtherMouse',name='Other mouse')
+                        (root/'Hardware/Layouts/Mice/OtherMouse.json').write_text(json.dumps(other_mouse),encoding='utf-8')
+                        records = [dict(physical='End',source='End',target='F14',keyboard_id='Laptop'),
+                                   dict(physical='Home',source='Home',target='F16'),
+                                   dict(physical='rbutton',source='RButton',target='F18',device='mouse',mouse_id='Mouse'),
+                                   dict(physical='mbutton',source='MButton',target='F20',device='mouse'),
+                                   dict(physical='xbutton1',source='XButton1',target='F21',device='mouse',mouse_id='OtherMouse')]
+                        (root / rem.SOURCE).write_bytes(rem.render(records, family))
+                        main = root / 'AHK/Main.ahk'
+                        main.write_bytes(main.read_bytes() + b'\n' + rem.INCLUDE.encode() + b'\n')
+                        html, _, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width':1360,'height':1000})
+                        errors = []
+                        page.on('pageerror', lambda e: errors.append(str(e)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            for kind, source, target in [('keyboard','End','F14'),('mouse','RButton','F18')]:
+                                page.evaluate("([kind,source])=>{setMapTab(kind);activeModifiers.clear();selectedKey=source;rerender()}",[kind,source])
+                                scope = page.locator('#detail .detailRemapScope')
+                                expect(scope).to_be_visible()
+                                expect(page.locator('#detail .detailKeycaps .detailRemapScope')).to_have_count(0)
+                                expect(page.locator('#detail #openVirtualInput')).to_be_enabled()
+                                for loc in sorted((ROOT/'app/localization').glob('*.json')):
+                                    catalog=json.loads(loc.read_text('utf-8'))
+                                    page.evaluate('(loc)=>{setGeneralSettings({language:loc});rerender()}',loc.stem)
+                                    expect(scope).to_have_text(catalog['ui.native_remap.'+kind+'_scope_detail'])
+                                page.evaluate("setGeneralSettings({language:'it-IT'});rerender()")
+                                for width in (1360,480):
+                                    page.set_viewport_size({'width':width,'height':1000})
+                                    boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {scope:r('#detail .detailRemapScope').top,actions:r('#detail .detailHeaderButtons').bottom,tiles:r('#detail .detailKeycaps').bottom}}""")
+                                    self.assertGreaterEqual(boxes['scope']+.5,max(boxes['actions'],boxes['tiles']))
+                                    if width == 1360:
+                                        self.assertAlmostEqual(boxes['actions'],boxes['tiles'],delta=1,
+                                                               msg=f'{kind}: scoped actions must align to the bottom of the tiles')
+                                page.set_viewport_size({'width':1360,'height':1000})
+                                page.locator('#detail #openVirtualInput').click()
+                                expect(page.locator('#nativeRemapLayoutOnly')).to_be_checked()
+                                expect(page.locator('#nativeRemapScopeName')).to_have_text('LongDeviceName'*8)
+                                expect(page.locator('#nativeRemapScopeId')).to_have_text('Laptop' if kind=='keyboard' else 'Mouse')
+                                for loc in sorted((ROOT/'app/localization').glob('*.json')):
+                                    catalog=json.loads(loc.read_text('utf-8'))
+                                    page.evaluate('(loc)=>setGeneralSettings({language:loc})',loc.stem)
+                                    expect(page.locator('label[for="nativeRemapLayoutOnly"] span')).to_have_text(catalog['ui.native_remap.'+('layout_only' if kind=='keyboard' else 'mouse_layout_only')])
+                                page.keyboard.press('Escape')
+                                global_source='Home' if kind=='keyboard' else 'MButton'
+                                page.evaluate('(source)=>{selectedKey=source;rerender()}',global_source)
+                                expect(scope).to_have_count(0)
+                                expect(page.locator('#detail #openVirtualInput')).to_be_enabled()
+                                global_boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return [r('#detail .detailHeaderButtons').bottom,r('#detail .detailKeycaps').bottom]}""")
+                                self.assertAlmostEqual(*global_boxes,delta=1,msg=f'{kind}: global actions must retain bottom alignment')
+                                badge=page.locator('#keyboard .ahkmapVirtualIndicator' if kind=='keyboard' else '#mouseGrid .mouseNativeRemapBadge')
+                                self.assertIn('→ '+target,badge.all_text_contents())
+                                if kind=='keyboard':
+                                    page.evaluate('openKeyboardConfigurator()')
+                                    expect(page.locator('#keyboardEditorSvg .ahkmapVirtualIndicator')).to_have_count(0)
+                                    self.assertTrue(page.evaluate('JSON.stringify(keyboardEditorState)===JSON.stringify(KEYBOARD_LAYOUT)'))
+                                    page.evaluate('reallyCloseKeyboardConfigurator();openKeyboardConfigurator()')
+                                    expect(page.locator('#keyboardEditorSvg .ahkmapVirtualIndicator')).to_have_count(0)
+                                    page.evaluate('reallyCloseKeyboardConfigurator()')
+                                else:
+                                    page.evaluate('openMouseConfigurator()')
+                                    expect(page.locator('#mouseConfigurator .mouseNativeRemapBadge')).to_have_count(0)
+                                    self.assertTrue(page.evaluate('JSON.stringify(mouseCfgState.controls)===JSON.stringify(MOUSE_LAYOUT.controls)'))
+                                    page.evaluate('mouseCfgReallyClose();openMouseConfigurator()')
+                                    expect(page.locator('#mouseConfigurator .mouseNativeRemapBadge')).to_have_count(0)
+                                    page.evaluate('mouseCfgReallyClose()')
+                                self.assertIn('→ '+target,badge.all_text_contents())
+                            # The other layout owns a scoped remap for Back. The
+                            # current layout can create a scoped one, but not a
+                            # global one. Both destination controls must agree.
+                            page.evaluate("setMapTab('mouse');activeModifiers.clear();selectedKey='XButton1';rerender()")
+                            page.locator('#detail #openVirtualInput').click()
+                            flag=page.locator('#nativeRemapLayoutOnly')
+                            expect(flag).to_be_checked()
+                            selects=[page.locator('#nativeRemapFKeys'),page.locator('#nativeRemapMouseTarget')]
+                            pickers=[page.locator('#nativeRemapPick'),page.locator('#nativeRemapMousePick')]
+                            conflict=page.locator('#nativeRemapScopeConflict')
+                            expect(conflict).to_be_hidden()
+                            for control in selects+pickers:expect(control).to_be_enabled()
+                            flag.uncheck()
+                            expect(conflict).to_be_visible()
+                            expect(page.locator('#virtualInputSave')).to_be_disabled()
+                            for control in selects+pickers:expect(control).to_be_disabled()
+                            for prop in ('opacity','color','backgroundColor','cursor'):
+                                self.assertEqual(*(control.evaluate('(el,p)=>getComputedStyle(el)[p]',prop) for control in selects),msg=prop)
+                            expect(selects[1]).to_have_css('opacity','0.45')
+                            self.assertTrue(conflict.evaluate("el=>{const sample=document.createElement('span');sample.style.color='var(--warn)';el.append(sample);const same=getComputedStyle(sample).color===getComputedStyle(el).color;sample.remove();return same;}"))
+                            flag.check()
+                            expect(conflict).to_be_hidden()
+                            for control in selects+pickers:expect(control).to_be_enabled()
+                            expect(selects[1]).to_have_css('opacity','1')
+                            page.keyboard.press('Escape')
+                            self.assertEqual(errors,[])
+                            self.assertEqual(files(root),before)
+                            print(f'Scoped details and hardware drafts {family}: PASS',flush=True)
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
+    def test_ui_new_file_category(self):
+        """UI-07/08: one authoritative new-file Category; restore existing-file controls."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        # The default project has no eligible Hotkeys file. Seed
+                        # real linked files in both categories, not fake options.
+                        for rel in ('Hotkeys/Global.ahk','Apps/Example.ahk'):
+                            source=root/'AHK'/rel
+                            source.parent.mkdir(parents=True,exist_ok=True)
+                            source.write_text('; synthetic\n',encoding='utf-8')
+                        main=root/'AHK/Main.ahk'
+                        main.write_bytes(main.read_bytes()+b'\n#Include %A_ScriptDir%\\Hotkeys\\Global.ahk\n#Include %A_ScriptDir%\\Apps\\Example.ahk\n')
+                        html,_,_,_=preview(pid);before=files(root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda e:errors.append(str(e)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            page.evaluate("setMapTab('keyboard');activeModifiers.clear();openAddHotkeyModal('p')")
+                            expect(page.locator('#addHotkeyModal')).to_be_visible()
+                            upper=page.locator('#addHotkeyCategory');file=page.locator('#addHotkeyFile');lower=page.locator('#addHotkeyNewFolder')
+                            expect(file).to_have_value('AHK/Hotkeys/Global.ahk')
+                            expect(upper).to_be_enabled()
+                            file.select_option('__new__')
+                            expect(upper).to_be_disabled();expect(page.locator('#addHotkeyContext')).to_be_disabled()
+                            expect(upper).to_have_value('Hotkeys');expect(lower).to_have_value('')
+                            expect(lower).to_be_enabled()
+                            expect(page.locator('#addHotkeyNewContext')).to_have_value('')
+                            self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('addHotkeyNewFolder')).color"),page.evaluate("getComputedStyle(document.getElementById('addHotkeyNewContext')).color"))
+                            page.locator('#addHotkeyNewContext').select_option('Global')
+                            page.locator('#addHotkeyNewName').fill('UIProbe')
+                            expect(page.locator('#saveHotkeyEditor')).to_be_disabled()
+                            expect(page.locator('#saveHotkeyEditor')).to_be_disabled()
+                            for category in ('Apps','Hotkeys'):
+                                lower.select_option('AHK/'+category)
+                                expect(upper).to_have_value(category);expect(upper).to_be_disabled()
+                                page.evaluate("()=>{const el=document.getElementById('addHotkeyCategory');el.value=el.value==='Apps'?'Hotkeys':'Apps';el.dispatchEvent(new Event('change',{bubbles:true}));}")
+                                expect(upper).to_have_value(category);expect(lower).to_have_value('AHK/'+category)
+                                page.evaluate('setHotkeyEditorBusy(true);setHotkeyEditorBusy(false)')
+                                expect(upper).to_be_disabled();expect(upper).to_have_value(category)
+                                page.evaluate("setGeneralSettings({language:'it-IT'})")
+                                expect(upper).to_be_disabled();expect(upper).to_have_value(category)
+                            page.locator('#addHotkeyNewContext').select_option('Global')
+                            page.locator('#addHotkeyNewName').fill('UIProbe')
+                            expect(page.locator('#saveHotkeyEditor')).to_be_enabled()
+                            existing=page.evaluate("[...document.getElementById('addHotkeyFile').options].find(o=>o.value.endsWith('.ahk'))?.value")
+                            self.assertTrue(existing)
+                            file.select_option(existing)
+                            expect(upper).to_be_enabled();expect(upper).to_have_value(existing.split('/')[1])
+                            expect(page.locator('#addHotkeyContext')).to_be_enabled()
+                            # Enter + New from Apps: retain the browse category,
+                            # but require an explicit destination choice.
+                            upper.select_option('Apps')
+                            file.select_option('AHK/Apps/Example.ahk')
+                            file.select_option('__new__');expect(upper).to_be_disabled()
+                            expect(upper).to_have_value('Apps');expect(lower).to_have_value('')
+                            expect(file.locator('option[value="AHK/Hotkeys/Global.ahk"]')).to_have_count(0)
+                            expect(file.locator('option[value="AHK/Apps/Example.ahk"]')).to_have_count(1)
+                            lower.select_option('AHK/Hotkeys');expect(upper).to_have_value('Hotkeys')
+                            lower.select_option('AHK/Apps');expect(upper).to_have_value('Apps')
+                            page.locator('#addHotkeyCancel').click()
+                            expect(page.locator('#addHotkeyModal')).to_be_hidden()
+                            self.assertEqual(files(root),before);self.assertEqual(errors,[])
+                            # An empty Apps category automatically enters + New.
+                            (root/'AHK/Apps/Example.ahk').unlink()
+                            main.write_bytes(main.read_bytes().replace(b'#Include %A_ScriptDir%\\Apps\\Example.ahk\n',b''))
+                            empty_html,_,_,_=preview(pid)
+                            fresh=browser.new_page(viewport={'width':1360,'height':1000})
+                            try:
+                                fresh.set_content(empty_html,wait_until='load')
+                                fresh.evaluate("setMapTab('keyboard');activeModifiers.clear();openAddHotkeyModal('p')")
+                                fresh.locator('#addHotkeyCategory').select_option('Apps')
+                                expect(fresh.locator('#addHotkeyFile')).to_have_value('__new__')
+                                expect(fresh.locator('#addHotkeyCategory')).to_have_value('Apps')
+                                expect(fresh.locator('#addHotkeyCategory')).to_be_disabled()
+                                expect(fresh.locator('#addHotkeyNewFolder')).to_have_value('')
+                                expect(fresh.locator('#addHotkeyNewFolder')).to_be_enabled()
+                                expect(fresh.locator('#addHotkeyNewContext')).to_have_value('')
+                                expect(fresh.locator('#saveHotkeyEditor')).to_be_disabled()
+                                fresh.locator('#addHotkeyNewFolder').select_option('AHK/Hotkeys')
+                                expect(fresh.locator('#addHotkeyCategory')).to_have_value('Hotkeys')
+                                fresh.locator('#addHotkeyFile').select_option('AHK/Hotkeys/Global.ahk')
+                                expect(fresh.locator('#addHotkeyCategory')).to_be_enabled()
+                            finally:fresh.close()
+                            print(f'New-file Category {family}: PASS',flush=True)
+                        finally:page.close()
+            finally:browser.close()
 
 
 if __name__ == '__main__':
