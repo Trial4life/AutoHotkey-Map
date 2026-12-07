@@ -370,9 +370,9 @@ def delete_existing_layout(project_id: str, *, kind: str, layout_id: str,
     changes = {relative: None}
     expected = {relative: original_hash}
     dependencies = {}
-    if kind=='keyboard':
+    if kind in ('keyboard','mouse'):
         from core.native_remaps import guard_layout_delete, SOURCE
-        dependencies[SOURCE]=guard_layout_delete(project_id,'v1',layout_id)
+        dependencies[SOURCE]=guard_layout_delete(project_id,'v1',layout_id,kind)
     active_hash = sha256(before).hexdigest() if before is not None else None
     if removing_active:
         changes[ACTIVE_REL] = after

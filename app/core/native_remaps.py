@@ -14,7 +14,7 @@ from core.v2_output_identity import SCAN_CODES, LEGACY_HOTKEY_VK
 from pathlib import Path
 import unicodedata
 from itertools import permutations
-from core.v1_active_devices import ID, ACTIVE_REL, _previous_state
+from core.v1_active_devices import ID, ACTIVE_REL, _catalog, _previous_state
 
 SOURCE='AHK/Features/MapNativeRemaps.ahk'
 MAIN='AHK/Main.ahk'
@@ -158,16 +158,38 @@ def target_label(target,data,keyboard):
         return (data.get('input_profile') or {}).get('keys',{}).get(phys,{}).get('base') or target
     return target
 
+# S05-M1: the source grammar deliberately has a small initial mouse domain.
+# Do not intercept the primary button or wheel events. Destination expansion
+# and the user-facing editor require their own physical acceptance checks.
+MOUSE_SOURCES = ('RButton', 'MButton', 'XButton1', 'XButton2')
+MOUSE_TARGETS = tuple(f'F{i}' for i in range(13, 25))
+MOUSE_MARKER = '; @AHKMAP-NATIVE-MOUSE-REMAP: '
+MOUSE_VK = dict(zip(MOUSE_SOURCES, ('vk02', 'vk04', 'vk05', 'vk06')))
+
+
+def device(a):
+    return a.get('device', 'keyboard')
+
+
 def scope(a):
-    return a.get('keyboard_id','').casefold()
+    return a.get(device(a) + '_id', '').casefold()
+
 
 def overlaps(a,b):
-    return not scope(a) or not scope(b) or scope(a)==scope(b)
+    # Independent keyboard and mouse selections can always coexist, even
+    # when both IDs are non-empty and different (or spelled identically).
+    return device(a)!=device(b) or not scope(a) or not scope(b) or scope(a)==scope(b)
 
 def effective(a,selected):
     return not scope(a) or scope(a)==selected.casefold()
 
-def _layout_condition(family):
+def _layout_condition(family, kind='keyboard'):
+    # The only variant is the trusted device name, not project-supplied code.
+    if kind not in ('keyboard', 'mouse'):
+        raise TransactionError('Invalid remap device')
+    return _keyboard_condition(family).replace('Keyboard', kind.title()).replace('keyboard', kind)
+
+def _keyboard_condition(family):
     # One selection per Main session, so both Down and Up see the same scope.
     # v1 static initialization occurs before auto-execute; v2 static is lazy.
     if family=='v1':
@@ -189,45 +211,73 @@ def render(records,family, *, legacy_fkeys=False):
     directive='#If' if family=='v1' else '#HotIf'
     lines=[HEADER,directive+'\n','#InputLevel 1\n']
     for a in records:
+        if not isinstance(a,dict):raise TransactionError('Invalid native remap record')
+        kind=device(a)
+        allowed={'physical','source','target','keyboard_id'} if kind=='keyboard' else {'physical','source','target','device','mouse_id'}
+        if kind not in ('keyboard','mouse') or set(a)-allowed or not {'physical','source','target'}<=set(a):
+            raise TransactionError('Invalid native remap identity')
         phys,src,target=(a[k] for k in ('physical','source','target'))
-        keyboard_id=a.get('keyboard_id','')
-        if set(a)-{'physical','source','target','keyboard_id'} or not isinstance(keyboard_id,str) or (keyboard_id and not ID.fullmatch(keyboard_id)) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or not valid_source(src) or not valid_target(target):
+        ident=a.get(kind+'_id','')
+        if not all(isinstance(v,str) for v in (phys,src,target,ident)) or (ident and not ID.fullmatch(ident)) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys):
+            raise TransactionError('Invalid native remap identity')
+        if kind=='mouse':
+            if src not in MOUSE_SOURCES or target not in MOUSE_TARGETS:
+                raise TransactionError('Unsupported native mouse remap')
+        elif not valid_source(src) or not valid_target(target):
             raise TransactionError('Invalid native remap identity')
         if equivalent(src)&equivalent(target):raise TransactionError('Native remap chains or cycles are not supported')
     for i,a in enumerate(records):
         for b in records[i+1:]:
             if not overlaps(a,b):continue
-            if equivalent(a['source'])&equivalent(b['source']):raise TransactionError('Native remap sources overlap in a keyboard layout')
+            if equivalent(a['source'])&equivalent(b['source']):raise TransactionError('Native remap sources overlap in a device layout')
             if equivalent(a['source'])&equivalent(b['target']) or equivalent(b['source'])&equivalent(a['target']):
                 raise TransactionError('Native remap chains or cycles are not supported')
-    if any(scope(a) for a in records):lines.append(_layout_condition(family))
-    last=''
-    for a in sorted(records,key=lambda a:(scope(a),a['physical'].casefold(),a['source'].casefold())):
-        phys,src,target=(a[k] for k in ('physical','source','target'))
-        ident=a.get('keyboard_id','')
-        if ident!=last:
-            lines.append(directive+(f' ("layout:" . AHKMapNativeRemapKeyboard()) = "layout:{ident.casefold()}"' if ident else '')+'\n');last=ident
-        lines.append(f'; @AHKMAP-NATIVE-REMAP: {phys} {src} {target}'+(f' {ident}' if ident else '')+'\n')
-        lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys))
-    if last:lines.append(directive+'\n')
+            # Mouse buttons may be held concurrently with keyboard keys or
+            # other buttons. Do not let an independent Up release a shared
+            # destination still held by another mouse-related remap.
+            if 'mouse' in (device(a),device(b)) and equivalent(a['target'])&equivalent(b['target']):
+                raise TransactionError('Native mouse remap destination overlaps another remap')
+    for kind in ('keyboard','mouse'):
+        group=[a for a in records if device(a)==kind]
+        if any(scope(a) for a in group):lines.append(_layout_condition(family,kind))
+        last=''
+        for a in sorted(group,key=lambda a:(scope(a),a['physical'].casefold(),a['source'].casefold())):
+            phys,src,target=(a[k] for k in ('physical','source','target'))
+            ident=a.get(kind+'_id','')
+            if ident!=last:
+                lines.append(directive+(f' ("layout:" . AHKMapNativeRemap{kind.title()}()) = "layout:{ident.casefold()}"' if ident else '')+'\n');last=ident
+            marker=MOUSE_MARKER if kind=='mouse' else '; @AHKMAP-NATIVE-REMAP: '
+            lines.append(f'{marker}{phys} {src} {target}'+(f' {ident}' if ident else '')+'\n')
+            lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys and kind=='keyboard'))
+        if last:lines.append(directive+'\n')
     text=''.join(lines+['#InputLevel 0\n']);return text.encode('ascii' if text.isascii() else 'utf-8-sig')
 
 def parse(blob,family):
     text=blob.decode('utf-8-sig')
     records=[]
-    for m in re.finditer(r'(?m)^; @AHKMAP-NATIVE-REMAP: ([A-Za-z0-9_.-]{1,80}) (\S+) (\S+)(?: ([A-Za-z0-9][A-Za-z0-9._-]{0,79}))?\n',text):
-        a=dict(zip(('physical','source','target'),m.groups()[:3]))
-        if m.group(4):a['keyboard_id']=m.group(4)
+    for m in re.finditer(r'(?m)^; @AHKMAP-NATIVE-(MOUSE-)?REMAP: ([A-Za-z0-9_.-]{1,80}) (\S+) (\S+)(?: ([A-Za-z0-9][A-Za-z0-9._-]{0,79}))?\n',text):
+        mouse,physical,source,target,ident=m.groups()
+        a={'physical':physical,'source':source,'target':target}
+        if mouse:a['device']='mouse'
+        if ident:a['mouse_id' if mouse else 'keyboard_id']=ident
         records.append(a)
     if render(records,family)!=blob and render(records,family,legacy_fkeys=True)!=blob:
         raise TransactionError('MapNativeRemaps contains manual or unsupported code')
     return records
 
-def guard_layout_delete(pid,family,layout_id):
+def guard_layout_delete(pid,family,layout_id,kind='keyboard'):
     # Keep scoped rules manageable: remove them in that layout before deletion.
+    if kind not in ('keyboard','mouse'):raise TransactionError('Invalid remap device')
+    if kind=='mouse':
+        # Do not impose keyboard source ownership on legacy mouse deletion.
+        # Still pin the source to prevent a concurrent scoped mouse creation.
+        path=_path(_root_for_id(pid),SOURCE)
+        blob=path.read_bytes() if path.exists() else None
+        if blob is None or MOUSE_MARKER.encode('ascii') not in blob:
+            return sha256(blob) if blob is not None else None
     root,main,blob,rows=inspect(pid,family)
-    if any(scope(a)==layout_id.casefold() for a in rows):
-        raise TransactionError('Remove layout-specific remaps before deleting this keyboard layout')
+    if any(device(a)==kind and scope(a)==layout_id.casefold() for a in rows):
+        raise TransactionError('Remove layout-specific remaps before deleting this '+kind+' layout')
     return sha256(blob) if blob is not None else None
 
 def inspect(pid,family):
@@ -236,7 +286,8 @@ def inspect(pid,family):
     matches=re.findall(r'(?im)^\s*#Include\s+%A_ScriptDir%\\Features\\MapNativeRemaps\.ahk[ \t]*$',main.decode('utf-8-sig'))
     if len(matches)>1 or bool(matches)!=(blob is not None) or main.lower().count(b'mapnativeremaps.ahk')!=len(matches):
         raise TransactionError('Native remap include is ambiguous or missing')
-    for candidate in (root/'AHK').rglob('*.ahk'):
+    for candidate in (root/'AHK').rglob('*'):
+        if candidate.suffix.casefold()!='.ahk':continue
         rel=candidate.relative_to(root).as_posix()
         if rel.casefold() in (MAIN.casefold(),SOURCE.casefold()) or rel.casefold().startswith('ahk/_runtime/'):continue
         if re.search(rb'(?im)^\s*#Include(?:Again)?\b[^\r\n]*MapNativeRemaps\.ahk',_path(root,rel).read_bytes()):raise TransactionError('Native remap include already referenced elsewhere')
@@ -304,8 +355,10 @@ def projection(pid,data):
         selected=_previous_state(active_path.read_bytes() if active_path.is_file() else None)['keyboard']
         layout_id=str(data.get('active_devices',{}).get('keyboard',''))
         scope_ready=bool(selected and selected.casefold()==layout_id.casefold() and ID.fullmatch(layout_id))
-        applicable=[a for a in rows if effective(a,selected)]
-        inactive=[a for a in rows if a not in applicable]
+        mouse_rows=[a for a in rows if device(a)=='mouse']
+        keyboard_rows=[a for a in rows if device(a)=='keyboard']
+        applicable=[a for a in keyboard_rows if effective(a,selected)]
+        inactive=[a for a in keyboard_rows if a not in applicable]
         all_aliases=legacy+applicable
         profile=data.get('input_profile') or {};native_keys=profile.get('keys') or {}
         active=data.get('keyboard_layout') or {}
@@ -320,6 +373,9 @@ def projection(pid,data):
             result=equivalent(token)
             return result.union(*(group for group in char_groups if result&group))
         used=set().union(*(identities(a['source']) for a in all_aliases));dest=set().union(*(identities(a['target']) for a in all_aliases))
+        # Every mouse scope may coexist with the selected keyboard scope.
+        mouse_reserved=set().union(*(identities(a['target']) for a in mouse_rows))
+        used.update(mouse_reserved);dest.update(mouse_reserved)
         source_ids={k.get('physical_id'):source_identity(k,native_base(k,active,profile)) for k in keys}
         # Resolve the saved source by AHK identity in the current layout, not
         # by the position where the remap was originally created. Old scans
@@ -417,19 +473,17 @@ def write(pid,request,interpreter=None):
     layout_only=request.get('layout_only',False)
     if type(layout_only) is not bool:raise TransactionError('Invalid remap scope')
     root=_root_for_id(pid)
-    def pins():
-        return {p.relative_to(root).as_posix():sha256(_path(root,p.relative_to(root).as_posix()).read_bytes()) for p in (root/'AHK').rglob('*.ahk') if not p.relative_to(root).as_posix().casefold().startswith('ahk/_runtime/')}
-    before=pins()
+    before=_source_pins(root)
     data=json.JSONDecoder().raw_decode(render_project_preview(pid).decode('utf-8').split('const DATA = ',1)[1])[0]
     state=data['native_remap_state'];family='v2' if data.get('v2_index') else 'v1'
     root,main,blob,rows=inspect(pid,family)
-    if pins()!=before or not state['writable'] or any(request[k]!=state[k] for k in ('main_hash','source_hash')):raise TransactionError('Native remap source changed; reopen Map')
+    if _source_pins(root)!=before or not state['writable'] or any(request[k]!=state[k] for k in ('main_hash','source_hash')):raise TransactionError('Native remap source changed; reopen Map')
     layout,layout_rel,active_hash=_active_keyboard(root,request['keyboard_id'],request['keyboard_layout_hash'])
     if request['keyboard_id']!=data.get('active_devices',{}).get('keyboard'):raise TransactionError('Active keyboard changed')
     phys=request['physical_id'];target=request['target']
     if not isinstance(phys,str) or not isinstance(target,str):raise TransactionError('Invalid native remap request')
     eligible=state['eligible'].get(phys)
-    prior=next((a for a in rows if eligible and a['source']==eligible.get('owner_source') and effective(a,request['keyboard_id'])),None)
+    prior=next((a for a in rows if device(a)=='keyboard' and eligible and a['source']==eligible.get('owner_source') and effective(a,request['keyboard_id'])),None)
     mode='scoped' if layout_only else 'global'
     if not eligible or (target and (not eligible[mode+'_can_set'] or target not in eligible[mode+'_targets'])) or (not target and not prior):raise TransactionError('Native remap source or target unavailable for this layout scope')
     new=[a for a in rows if a is not prior]
@@ -437,19 +491,33 @@ def write(pid,request,interpreter=None):
         record={'physical':prior['physical'] if prior else phys,'source':eligible['source'],'target':target}
         if layout_only:record['keyboard_id']=request['keyboard_id']
         new.append(record)
-    result=render(new,family)
+    return _commit_remaps(pid,family,main,blob,rows,new,before,
+                          {layout_rel:request['keyboard_layout_hash'],ACTIVE_REL:active_hash},interpreter)
+
+
+def _source_pins(root):
+    return {p.relative_to(root).as_posix():sha256(_path(root,p.relative_to(root).as_posix()).read_bytes())
+            for p in (root/'AHK').rglob('*') if p.suffix.casefold()=='.ahk' and not p.relative_to(root).as_posix().casefold().startswith('ahk/_runtime/')}
+
+
+def _commit_remaps(pid,family,main,blob,rows,new,before,layout_deps,interpreter, *, preserve_legacy=False):
+    # The mouse writer must not migrate old keyboard F-key shorthand just
+    # because a new mouse record is added. Normal keyboard edits keep their
+    # existing behavior. The mouse records always use explicit SendEvent.
+    legacy=preserve_legacy and blob is not None and render(rows,family)!=blob
+    result=render(new,family,legacy_fkeys=legacy)
     if result==blob:return {'hashes':{SOURCE:sha256(blob)},'updated':[]}
-    changes={SOURCE:result};expected={SOURCE:state['source_hash']}
+    changes={SOURCE:result};expected={SOURCE:sha256(blob) if blob is not None else None}
     if blob is None:
         nl=b'\r\n' if b'\r\n' in main else b'\n'
         changes[MAIN]=main+(b'' if main.endswith(b'\n') else nl)+INCLUDE.encode('ascii')+nl
-        expected[MAIN]=state['main_hash']
+        expected[MAIN]=sha256(main)
     deps={rel:digest for rel,digest in before.items() if rel not in changes}
-    deps[layout_rel]=request['keyboard_layout_hash'];deps['Hardware/[Local]/active.ini']=active_hash
+    deps.update(layout_deps)
     # The shared transaction can derive legacy alias edits. Reject unexpected
     # staged changes, rather than allowing this independent writer to alter them.
     def validate(stage):
-        after={p.relative_to(stage).as_posix():sha256(p.read_bytes()) for p in (stage/'AHK').rglob('*.ahk') if not p.relative_to(stage).as_posix().casefold().startswith('ahk/_runtime/')}
+        after=_source_pins(stage)
         wanted=dict(before);wanted.update({rel:sha256(raw) for rel,raw in changes.items()})
         if after!=wanted:raise TransactionError('Native remap would modify legacy sources; conversion required')
         if family=='v1':
@@ -459,6 +527,86 @@ def write(pid,request,interpreter=None):
             from core.v2_interpreter import validate_v2_staged_main
             validate_v2_staged_main(stage)
     return commit_validated(pid,changes,expected,validate,dependencies=deps)
+
+
+
+def _active_mouse(root, requested_id, digest, layout_only):
+    if not isinstance(requested_id,str) or not ID.fullmatch(requested_id) or not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest):
+        raise TransactionError('Invalid active mouse identity or checksum')
+    catalog=_catalog(root,'mouse')
+    settings=_path(root,ACTIVE_REL)
+    raw=settings.read_bytes() if settings.is_file() else None
+    selected=_previous_state(raw)['mouse']
+    layouts=[]
+    for path in (root/'Hardware/Layouts/Mice').glob('*.json'):
+        rel=path.relative_to(root).as_posix();blob=_path(root,rel).read_bytes()
+        layout=json.loads(blob.decode('utf-8-sig'))
+        layouts.append((str(layout.get('name') or layout['id']).casefold(),layout,rel,sha256(blob)))
+    layouts.sort(key=lambda x:x[0])
+    if not layouts or (selected and selected.casefold() not in catalog) or (layout_only and not selected):
+        raise TransactionError('Active mouse must be selected for layout-specific remaps')
+    active=selected or layouts[0][1]['id']
+    if active.casefold()!=requested_id.casefold():raise TransactionError('Active mouse changed; reopen Map')
+    matches=[(layout,rel,hash_) for _,layout,rel,hash_ in layouts if layout['id'].casefold()==active.casefold()]
+    if len(matches)!=1 or matches[0][2]!=digest:raise TransactionError('Mouse layout changed; reopen Map')
+    layout,rel,_=matches[0]
+    return layout, {rel:digest,ACTIVE_REL:sha256(raw) if raw is not None else None}
+
+
+def write_mouse(pid,request,interpreter=None):
+    """Internal S05-M1 transaction entry point; not exposed by the shell yet.
+
+    Caller must serialize project writes. M2 will bind it to a covered live
+    UI route. Until then only synthetic contract tests call this function.
+    """
+    from core.project_analysis import render_project_preview
+    required={'control_id','target','main_hash','source_hash','mouse_id','mouse_layout_hash','layout_only'}
+    if not isinstance(request,dict) or set(request)!=required or type(request['layout_only']) is not bool:
+        raise TransactionError('Invalid native mouse remap request')
+    control_id,target=request['control_id'],request['target']
+    if not isinstance(control_id,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',control_id) or not isinstance(target,str) or (target and target not in MOUSE_TARGETS):
+        raise TransactionError('Unsupported native mouse remap')
+    root=_root_for_id(pid)
+    layout,deps=_active_mouse(root,request['mouse_id'],request['mouse_layout_hash'],request['layout_only'])
+    controls=layout.get('controls',[])
+    matches=[c for c in controls if c.get('id')==control_id]
+    if len(matches)!=1:raise TransactionError('Mouse control unavailable')
+    item=matches[0];src=next((k for k in MOUSE_SOURCES if k.casefold()==str(item.get('input','')).casefold()),None)
+    if not src or item.get('configurable') is False or sum(str(c.get('input','')).casefold()==src.casefold() for c in controls)!=1:
+        raise TransactionError('Mouse control unavailable')
+    before=_source_pins(root)
+    if request['main_hash']!=before.get(MAIN) or request['source_hash']!=before.get(SOURCE):
+        raise TransactionError('Native remap source changed; reopen Map')
+    data=json.JSONDecoder().raw_decode(render_project_preview(pid).decode('utf-8').split('const DATA = ',1)[1])[0]
+    family='v2' if data.get('v2_index') else 'v1'
+    _,main,blob,rows=inspect(pid,family)
+    if _source_pins(root)!=before or not data['native_remap_state']['writable'] or request['main_hash']!=sha256(main) or request['source_hash']!=(sha256(blob) if blob is not None else None):
+        raise TransactionError('Native remap source changed; reopen Map')
+    if request['mouse_id']!=data.get('active_devices',{}).get('mouse') or request['mouse_layout_hash']!=data.get('mouse_layout_hash'):
+        raise TransactionError('Active mouse changed; reopen Map')
+    prior=next((a for a in rows if device(a)=='mouse' and a['source']==src and effective(a,request['mouse_id'])),None)
+    if not target and not prior:raise TransactionError('No native mouse remap to remove')
+    new=[a for a in rows if a is not prior]
+    if target:
+        # Scan actual sources, including disconnected files. Canonical remap
+        # declarations themselves are checked by render's overlap rules.
+        with _builder_contract() as parser:headers,_=v1_headers(root,parser,exclude=(SOURCE,))
+        tokens={src.casefold(),MOUSE_VK[src]}
+        editor=data.get('keymap_editor') or {};legacy=editor.get('virtual_inputs',[])
+        # The preview also includes canonical keyboard active rows. They are
+        # already represented by rows; filter those out before legacy checks.
+        legacy_phys=set(data['native_remap_state']['legacy_physical'])
+        legacy=[a for a in legacy if a.get('physical') in legacy_phys]
+        occupied=_legacy_targets(data,legacy)
+        occupied.update(str(a.get('source','')).casefold() for a in legacy)
+        reserved=set().union(*(equivalent(t) for t in occupied))
+        if tokens&reserved or equivalent(target)&reserved or any(_uses(h,tokens) for h in headers):
+            raise TransactionError('Mouse source or destination reserved by existing project inputs')
+        if _source_pins(root)!=before:raise TransactionError('Native remap source changed; reopen Map')
+        record={'device':'mouse','physical':prior['physical'] if prior else control_id,'source':src,'target':target}
+        if request['layout_only']:record['mouse_id']=request['mouse_id']
+        new.append(record)
+    return _commit_remaps(pid,family,main,blob,rows,new,before,deps,interpreter,preserve_legacy=True)
 
 
 def inject(html,pid):

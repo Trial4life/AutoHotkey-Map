@@ -660,6 +660,12 @@ class Contracts(unittest.TestCase):
                 with self.assertRaisesRegex(TransactionError, 'source or target unavailable'):
                     rem.write(pid, remap_request(data, 'F24', scoped), interpreter=Path('mock'))
                 self.assertEqual(files(root / 'AHK'), before)
+            mouse_request=dict(control_id='rbutton',target='F24',layout_only=True,
+                               main_hash=state['main_hash'],source_hash=state['source_hash'],
+                               mouse_id=data['active_devices']['mouse'],mouse_layout_hash=data['mouse_layout_hash'])
+            with self.assertRaisesRegex(TransactionError,'reserved by existing project inputs'):
+                rem.write_mouse(pid,mouse_request,interpreter=Path('mock'))
+            self.assertEqual(files(root / 'AHK'),before)
             rem.write(pid, remap_request(data, 'F14'), interpreter=Path('mock'))
             self.assertEqual(source.read_bytes(), original.replace(anchor, anchor + sep + private))
             self.assertEqual(rem.parse((root / rem.SOURCE).read_bytes(), 'v1'), [row('End', 'F14', 'Laptop')])
@@ -726,6 +732,142 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(data['native_remap_state']['active_rows'][0]['native_target'], 'F15')
                 rem.write(pid, remap_request(data, ''), interpreter=Path('mock'))
                 self.assertEqual((root / rem.SOURCE).read_bytes(), raw)
+
+    def test_native_mouse_remap_records(self):
+        def mouse(source, target, ident=None):
+            record = dict(device='mouse', physical=source.lower(), source=source, target=target)
+            if ident is not None:
+                record['mouse_id'] = ident
+            return record
+
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family):
+                keyboard = row('End', 'F14', 'Laptop')
+                rows = [keyboard, mouse('RButton', 'F15', 'Mouse'), mouse('RButton', 'F16', 'Other'),
+                        mouse('MButton', 'F17'), mouse('XButton1', 'F18'), mouse('XButton2', 'F19')]
+                for legacy in (False, True):
+                    raw = rem.render(rows, family, legacy_fkeys=legacy)
+                    parsed = rem.parse(raw, family)
+                    self.assertEqual(rem.render(parsed, family, legacy_fkeys=legacy), raw)
+                    self.assertIn(b'AHKMapNativeRemapKeyboard()', raw)
+                    self.assertIn(b'AHKMapNativeRemapMouse()', raw)
+                    self.assertIn(b'*RButton Up::SendEvent', raw)
+                    self.assertIn(b'{F15 DownR}', raw)
+                    self.assertIn(b'{F15 Up}', raw)
+                    self.assertIn(b'@AHKMAP-NATIVE-REMAP: End End F14 Laptop', raw)
+                    self.assertIn(b'@AHKMAP-NATIVE-MOUSE-REMAP: rbutton RButton F15 Mouse', raw)
+                    for edited in (raw+b'; manual\n', raw.replace(b'{F15 Up}',b'{F14 Up}'), raw.replace(b'MOUSE-REMAP:',b'REMAP:',1)):
+                        with self.assertRaises(TransactionError):rem.parse(edited,family)
+                for invalid in [mouse(button,'F14') for button in ('LButton','WheelUp','WheelDown','WheelLeft','WheelRight')]:
+                    with self.assertRaises(TransactionError):rem.render([invalid],family)
+                for target in ('LButton','WheelDown','F12','F25','F14\n#Include bad'):
+                    with self.assertRaises(TransactionError):rem.render([mouse('RButton',target)],family)
+                for conflict in ([keyboard, mouse('MButton','F14','Mouse')],
+                                 [row('F14','End','Laptop'), mouse('RButton','F14','Mouse')],
+                                 [mouse('RButton','F14'), mouse('RButton','F15','Mouse')],
+                                 [mouse('RButton','F14','Mouse'), mouse('MButton','F14','mouse')]):
+                    with self.assertRaises(TransactionError):rem.render(conflict,family)
+                self.assertTrue(rem.overlaps(keyboard,mouse('RButton','F15','Desktop')))
+                self.assertTrue(rem.overlaps(keyboard,mouse('RButton','F15','Laptop')))
+                self.assertFalse(rem.overlaps(mouse('RButton','F14','Mouse'),mouse('RButton','F15','Other')))
+
+    def test_native_mouse_remap_transactions(self):
+        from core.v1_layout_operations import delete_existing_layout
+        def request(data, target, control='rbutton', scoped=True):
+            state = data['native_remap_state']
+            return dict(control_id=control, target=target, layout_only=scoped,
+                        main_hash=state['main_hash'], source_hash=state['source_hash'],
+                        mouse_id=data['active_devices']['mouse'], mouse_layout_hash=data['mouse_layout_hash'])
+        def reject(pid, root, req):
+            before=files(root)
+            with self.assertRaises(TransactionError):rem.write_mouse(pid,req,interpreter=Path('mock'))
+            self.assertEqual(files(root),before)
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid,root=project(family);add_layouts(root)
+                layout_path=root/'Hardware/Layouts/Mice/Mouse.json'
+                other=deepcopy(json.loads(layout_path.read_bytes()));other.update(id='Other',name='Other')
+                (layout_path.parent/'Other.json').write_text(json.dumps(other),encoding='utf-8')
+                _,data,_,_=preview(pid)
+                rem.write(pid,remap_request(data,'F14'),interpreter=Path('mock'))
+                original=rem.render([row('End','F14','Laptop')],family,legacy_fkeys=True)
+                source=root/rem.SOURCE;source.write_bytes(original)
+                _,data,_,_=preview(pid)
+                for bad in (request(data,'F14'),request(data,'F14',scoped=False),request(data,'F15','lbutton'),
+                            request(data,'F15','wheel-up'),request(data,'WheelLeft'),request(data,'F15','missing'),
+                            dict(request(data,'F15'),mouse_layout_hash='0'*64),dict(request(data,'F15'),mouse_id='Other')):
+                    reject(pid,root,bad)
+                manual=root/'AHK/Apps/Reserved.AHK'
+                manual.write_text('~*vk02 Up::return\n',encoding='utf-8')
+                _,data,_,_=preview(pid);reject(pid,root,request(data,'F15'));manual.unlink()
+                _,data,_,_=preview(pid);req=request(data,'F15')
+                main_before=(root/rem.MAIN).read_bytes()
+                rem.write_mouse(pid,req,interpreter=Path('mock'))
+                raw=source.read_bytes();rows=rem.parse(raw,family)
+                self.assertEqual(rows,[row('End','F14','Laptop'),dict(device='mouse',physical='rbutton',source='RButton',target='F15',mouse_id='Mouse')])
+                self.assertIn(b'End::F14',raw);self.assertEqual((root/rem.MAIN).read_bytes(),main_before)
+                reject(pid,root,req)
+                _,data,_,_=preview(pid)
+                self.assertNotIn('F15',data['native_remap_state']['targets'])
+                self.assertEqual([x['native_target'] for x in data['native_remap_state']['active_rows']],['F14'])
+                delete=delete_existing_layout if family=='v1' else v2_hardware_manage.delete_v2_hardware
+                kwargs={'interpreter':Path('mock')} if family=='v1' else {}
+                before=files(root)
+                with self.assertRaisesRegex(TransactionError,'layout-specific remaps'):
+                    delete(pid,kind='mouse',layout_id='Mouse',source_hash=digest(layout_path.read_bytes()),**kwargs)
+                self.assertEqual(files(root),before)
+                select=choose_active_device if family=='v1' else v2_hardware_manage.select_v2_hardware
+                select(pid,kind='mouse',layout_id='Other',expected_id='Mouse')
+                _,data,_,_=preview(pid)
+                self.assertEqual(data['active_devices'],{'keyboard':'Laptop','mouse':'Other'})
+                reject(pid,root,request(data,'F16',scoped=False))
+                rem.write_mouse(pid,request(data,'F16'),interpreter=Path('mock'))
+                _,data,_,_=preview(pid)
+                rem.write_mouse(pid,request(data,''),interpreter=Path('mock'))
+                self.assertEqual(source.read_bytes(),raw)
+                select(pid,kind='mouse',layout_id='Mouse',expected_id='Other')
+                _,data,_,_=preview(pid)
+                rem.write_mouse(pid,request(data,'F17',scoped=False),interpreter=Path('mock'))
+                self.assertEqual(rem.parse(source.read_bytes(),family)[1]['target'],'F17')
+                self.assertNotIn('mouse_id',rem.parse(source.read_bytes(),family)[1])
+                _,data,_,_=preview(pid)
+                rem.write_mouse(pid,request(data,''),interpreter=Path('mock'))
+                self.assertEqual(source.read_bytes(),original)
+                self.assertEqual((root/rem.MAIN).read_bytes(),main_before)
+                delete(pid,kind='mouse',layout_id='Mouse',source_hash=digest(layout_path.read_bytes()),**kwargs)
+                self.assertFalse(layout_path.exists())
+
+    def test_native_mouse_remap_initial_write(self):
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid,root=project(family);add_layouts(root)
+                _,data,_,_=preview(pid);state=data['native_remap_state']
+                req=dict(control_id='mbutton',target='F19',layout_only=False,
+                         main_hash=state['main_hash'],source_hash=state['source_hash'],
+                         mouse_id=data['active_devices']['mouse'],mouse_layout_hash=data['mouse_layout_hash'])
+                before=files(root)
+                validator=patch.object(adapter,'validate_v1_stage',side_effect=TransactionError('synthetic validation rejection')) if family=='v1' else patch.object(v2_interpreter,'validate_v2_staged_main',side_effect=TransactionError('synthetic validation rejection'))
+                with validator, self.assertRaisesRegex(TransactionError,'synthetic validation rejection'):
+                    rem.write_mouse(pid,req,interpreter=Path('mock'))
+                self.assertEqual(files(root),before)
+                rem.write_mouse(pid,req,interpreter=Path('mock'))
+                source=root/rem.SOURCE
+                self.assertEqual(rem.parse(source.read_bytes(),family),[dict(device='mouse',physical='mbutton',source='MButton',target='F19')])
+                self.assertEqual((root/rem.MAIN).read_bytes().count(rem.INCLUDE.encode('ascii')),1)
+                before_ahk={k:v for k,v in before.items() if k.startswith('AHK/') and k!=rem.MAIN}
+                self.assertEqual({k:v for k,v in files(root).items() if k in before_ahk},before_ahk)
+
+    def test_runner_terminal_colors(self):
+        from run import color_enabled, status_text
+        self.assertEqual(status_text('PASS','PASS test',True),'\033[32mPASS test\033[0m')
+        self.assertEqual(status_text('FAIL','FAIL test',True),'\033[31mFAIL test\033[0m')
+        self.assertEqual(status_text('TIMEOUT','TIMEOUT test',True),'\033[31mTIMEOUT test\033[0m')
+        self.assertEqual(status_text('NOT_RUN','NOT_RUN test',True),'\033[33mNOT_RUN test\033[0m')
+        for status in ('PASS','FAIL','TIMEOUT','NOT_RUN','WARNING'):
+            self.assertEqual(status_text(status,status,False),status)
+        self.assertFalse(color_enabled(True))
+        with patch.dict(os.environ,{'NO_COLOR':'1'}):self.assertFalse(color_enabled(False))
+        with patch.object(sys.stdout,'isatty',return_value=False):self.assertFalse(color_enabled(False))
 
     def test_malformed_layout_is_readonly_failure(self):
         for family in ('v1', 'v2'):

@@ -47,6 +47,11 @@ runner records `candidate_builder_sha256` so the tested builder can be identifie
 No network downloads are made by the runner.
 Do not use the runner against untrusted code: it executes the candidate Python.
 
+Terminal status lines and the final verdict use green (PASS), red (FAIL or
+TIMEOUT) and yellow (NOT_RUN) where supported. Redirected output, individual
+logs and `results.json` stay plain. Use `--no-color` or `NO_COLOR` to disable
+colors. This does not change exit codes or full-suite qualification rules.
+
 ## Continuous integration
 
 The `Regression` GitHub Actions workflow runs the strict suite on Windows and
@@ -175,3 +180,20 @@ application policy is relaxed.
 S04-E2 adds the keyboard configurator source assembly and draft lifecycle contracts. The keyboard editor rendering, draft mutations and input profile editor are assembled at an explicit slot; shared helpers and the existing keyboard lifecycle remain in the main source. The draft test covers add, undo/redo, cancel/discard and reopening in both AHK families without submitting layout writes. Existing live bridge coverage is unchanged.
 
 S05-B adds a strict Python source compilation check (including `.pyw`, no bytecode) and a synthetic private F24 projection contract. The latter preserves recognition and native-remap collision protection without declaring the old private editing workflow supported. Normal F-key remapping remains covered by the existing contracts.
+
+## S05-M1 native mouse remap foundation
+
+The internal writer and canonical source records now distinguish mouse layout
+scope from keyboard layout scope. Synthetic contracts cover RButton, MButton,
+XButton1 and XButton2 grammar with F13–F24 destinations, independent selection,
+shared-destination and chain rejection, global/scoped ownership, stale hashes,
+manual source reservations (including VK aliases), scoped mouse deletion,
+legacy keyboard source preservation, first-file creation and rejected staged
+validation. Existing private F24 projections still reserve destinations.
+The contract timeout is 420 seconds to accommodate the additional real staged
+transactions. Native AHK validation is simulated here. This is a preparatory
+backend increment: the mouse writer is not exposed through shell HTTP or the
+Map UI. LButton and wheel events are rejected. Destination expansion, reverse
+conflict guards, UI, localizations, real live bridge tests and physical
+Windows acceptance remain feature-completion gates. Do not run these synthetic
+projects or copy their sources into a personal project.

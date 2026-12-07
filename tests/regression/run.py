@@ -63,6 +63,35 @@ def extract_built(archive, destination):
             path.write_bytes(z.read(name))
 
 
+def color_enabled(no_color):
+    if no_color or os.environ.get('NO_COLOR') or os.environ.get('TERM') == 'dumb' or not sys.stdout.isatty():
+        return False
+    if os.name != 'nt':
+        return True
+    # Classic Windows consoles need virtual terminal processing enabled.
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetConsoleMode.restype = wintypes.BOOL
+        kernel.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.SetConsoleMode.restype = wintypes.BOOL
+        handle = msvcrt.get_osfhandle(sys.stdout.fileno())
+        mode = wintypes.DWORD()
+        return bool(kernel.GetConsoleMode(handle, ctypes.byref(mode)) and
+                    (mode.value & 4 or kernel.SetConsoleMode(handle, mode.value | 4)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def status_text(status, message, enabled):
+    colors = {'PASS': '32', 'FAIL': '31', 'TIMEOUT': '31', 'NOT_RUN': '33', 'WARNING': '33'}
+    code = colors.get(status)
+    return f'\033[{code}m{message}\033[0m' if enabled and code else message
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT, help='Candidate source repository root (default: checkout containing this runner)')
@@ -70,9 +99,11 @@ def main():
     parser.add_argument('--browser', action='store_true', help='Require Chromium tests (Playwright installed)')
     parser.add_argument('--require-full', action='store_true',
                         help='Require both --browser and --portable and an explicit PASS for every full-suite group')
+    parser.add_argument('--no-color', action='store_true', help='Disable terminal colors')
     parser.add_argument('--chromium', type=Path, help='Optional installed Chromium executable')
     parser.add_argument('--log-dir', type=Path, required=True, help='New directory for logs and results')
     args = parser.parse_args()
+    colors = color_enabled(args.no_color)
     if not __debug__:
         parser.error('Do not disable assertions')
     if args.require_full and (not args.browser or not args.portable):
@@ -118,12 +149,13 @@ def main():
                 except subprocess.TimeoutExpired:
                     status = 'TIMEOUT'
             results[name] = status
-            print(status, name, flush=True)
+            print(status_text(status, f'{status} {name}', colors), flush=True)
             return status == 'PASS'
 
         for name in ('legacy_transactions', 'legacy_hotkey', 'legacy_hotstring', 'legacy_keymap', 'v2_writes'):
             run(name, f'tests/regression/{name}.py')
-        run('contracts', 'tests/regression/contracts.py')
+        # Real staged mouse/keyboard transactions increase this group's work.
+        run('contracts', 'tests/regression/contracts.py', timeout=420)
         if args.browser:
             run('browser', 'tests/regression/browser_contracts.py')
         else:
@@ -145,6 +177,17 @@ def main():
         results['pinned_runtime_packaging'] = 'PASS' if args.portable and results.get('packaging') == 'PASS' else 'NOT_RUN'
     (log_dir / 'results.json').write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(results, indent=2))
+    # Keep JSON and individual logs plain; the terminal-only summary makes
+    # omitted groups and the final full-suite verdict visible at a glance.
+    for name in FULL_GROUPS:
+        status = results.get(name, 'NOT_RUN')
+        print(status_text(status, f'{status} {name}', colors))
+    groups = FULL_GROUPS[:-1]
+    passed = sum(results.get(name) == 'PASS' for name in groups)
+    missing = incomplete_groups(results)
+    failed = any(results.get(name) in ('FAIL', 'TIMEOUT') for name in FULL_GROUPS)
+    status = 'FAIL' if failed or (args.require_full and missing) else 'NOT_RUN' if missing else 'PASS'
+    print(status_text(status, f'{status}: {passed}/{len(groups)} regression groups', colors), flush=True)
     if args.require_full:
         missing = incomplete_groups(results)
         if missing:
