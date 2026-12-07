@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Ya hay una operación en curso.",
   "ui.layout_delete.failed": "No se pudo eliminar el diseño.",
   "ui.layout_delete.done": "Diseño eliminado.",
-  "ui.native_remap.title": "Reasignar tecla"
+  "ui.native_remap.title": "Reasignar tecla",
+  "ui.native_remap.source_disabled.primary": "El clic principal está protegido contra la pérdida accidental.",
+  "ui.native_remap.source_disabled.wheel": "Los eventos de la rueda no tienen liberación normal de botón.",
+  "ui.native_remap.keyboard_buttons": "Teclas del teclado",
+  "ui.layer.choose_keyboard_button": "Selecciona una tecla del teclado…",
+  "ui.layer.choose_mouse_button": "Selecciona un botón del ratón…",
+  "ui.native_remap.mouse_destination": "Botones del ratón",
+  "ui.native_remap.mouse_layout_only": "Limitar a la distribución de ratón seleccionada",
+  "ui.native_remap.mouse_scope_restart": "Reinicia Main al cambiar la distribución del ratón, salvo si el reinicio automático está activado.",
+  "ui.native_remap.mouse_scope_select": "Selecciona una distribución de ratón para una reasignación específica.",
+  "ui.native_remap.mouse_scope_blocked": "Hay una reasignación incompatible en otro ámbito. Selecciona el ámbito de la distribución del ratón si está disponible."
 }

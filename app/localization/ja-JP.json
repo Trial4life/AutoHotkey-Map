@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "別の操作が進行中です。",
   "ui.layout_delete.failed": "レイアウトを削除できませんでした。",
   "ui.layout_delete.done": "レイアウトを削除しました。",
-  "ui.native_remap.title": "キーを再割り当て"
+  "ui.native_remap.title": "キーを再割り当て",
+  "ui.native_remap.source_disabled.primary": "主ボタンのクリックは誤って失われないよう保護されています。",
+  "ui.native_remap.source_disabled.wheel": "ホイールイベントには通常のボタン解放がありません。",
+  "ui.native_remap.keyboard_buttons": "キーボードのキー",
+  "ui.layer.choose_keyboard_button": "キーボードのキーを選択…",
+  "ui.layer.choose_mouse_button": "マウスボタンを選択…",
+  "ui.native_remap.mouse_destination": "マウスボタン",
+  "ui.native_remap.mouse_layout_only": "選択したマウスレイアウトに限定",
+  "ui.native_remap.mouse_scope_restart": "自動再起動が有効でない場合、マウスレイアウトの変更後に Main を再起動してください。",
+  "ui.native_remap.mouse_scope_select": "レイアウト固有の再割り当てにはマウスレイアウトを選択してください。",
+  "ui.native_remap.mouse_scope_blocked": "別の適用範囲に競合する再割り当てがあります。可能であればマウスレイアウトの適用範囲を選択してください。"
 }

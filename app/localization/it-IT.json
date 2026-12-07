@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "È già in corso un’operazione.",
   "ui.layout_delete.failed": "Impossibile eliminare il layout.",
   "ui.layout_delete.done": "Layout eliminato.",
-  "ui.native_remap.title": "Riassegna tasto"
+  "ui.native_remap.title": "Riassegna tasto",
+  "ui.native_remap.source_disabled.primary": "Il clic primario è protetto contro la perdita accidentale.",
+  "ui.native_remap.source_disabled.wheel": "Gli eventi della rotella non prevedono il normale rilascio del pulsante.",
+  "ui.native_remap.keyboard_buttons": "Pulsanti tastiera",
+  "ui.layer.choose_keyboard_button": "Seleziona un pulsante tastiera...",
+  "ui.layer.choose_mouse_button": "Seleziona un pulsante mouse...",
+  "ui.native_remap.mouse_destination": "Pulsanti mouse",
+  "ui.native_remap.mouse_layout_only": "Limita al layout mouse selezionato",
+  "ui.native_remap.mouse_scope_restart": "Riavvia Main dopo aver cambiato il layout mouse, salvo se il riavvio automatico è abilitato.",
+  "ui.native_remap.mouse_scope_select": "Seleziona un layout mouse per una riassegnazione specifica.",
+  "ui.native_remap.mouse_scope_blocked": "Una riassegnazione è in conflitto in un altro ambito. Se disponibile, seleziona l’ambito del layout mouse."
 }

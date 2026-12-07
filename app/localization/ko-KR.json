@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "다른 작업이 진행 중입니다.",
   "ui.layout_delete.failed": "레이아웃을 삭제할 수 없습니다.",
   "ui.layout_delete.done": "레이아웃을 삭제했습니다.",
-  "ui.native_remap.title": "키 재할당"
+  "ui.native_remap.title": "키 재할당",
+  "ui.native_remap.source_disabled.primary": "기본 클릭은 실수로 사용할 수 없게 되는 것을 방지하도록 보호됩니다.",
+  "ui.native_remap.source_disabled.wheel": "휠 이벤트에는 일반 버튼과 같은 해제 단계가 없습니다.",
+  "ui.native_remap.keyboard_buttons": "키보드 키",
+  "ui.layer.choose_keyboard_button": "키보드 키를 선택하세요…",
+  "ui.layer.choose_mouse_button": "마우스 버튼을 선택하세요…",
+  "ui.native_remap.mouse_destination": "마우스 버튼",
+  "ui.native_remap.mouse_layout_only": "선택한 마우스 레이아웃으로 제한",
+  "ui.native_remap.mouse_scope_restart": "자동 재시작이 비활성화된 경우 마우스 레이아웃 변경 후 Main을 재시작하세요.",
+  "ui.native_remap.mouse_scope_select": "레이아웃별 재할당을 사용하려면 마우스 레이아웃을 선택하세요.",
+  "ui.native_remap.mouse_scope_blocked": "다른 범위에 충돌하는 재할당이 있습니다. 가능하면 마우스 레이아웃 범위를 선택하세요."
 }

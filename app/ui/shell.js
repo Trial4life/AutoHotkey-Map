@@ -1720,7 +1720,7 @@ if(projectSelectionPending){
      const respond=(ok,message)=>{if(previewProject===projectId&&frameWindow===$('preview-frame').contentWindow)frameWindow.postMessage({app:'AutoHotkeyMap',action:'native-remap-result',request_id:p.request_id,ok,message},'*');};
      if(closed||projectSelectionPending||layerPolicyWritePending||hotkeyWritePending||snippetWritePending||layoutWritePending||keymapWritePending){respond(false,'An operation is already in progress.');return;}
      keymapWritePending=true;
-     (async()=>{try{const {request_id,...request}=p;await post('projects/native-remap-write',{...request,id:projectId});respond(true,'');}catch(error){respond(false,String(error.message||error).slice(0,320));}finally{keymapWritePending=false;}})();return;
+     (async()=>{try{const {request_id,...request}=p;await post('projects/native-remap-write',{...request,id:projectId});if(previewProject===projectId&&frameWindow===$('preview-frame').contentWindow)pendingLayoutTab=Object.hasOwn(request,'control_id')?'mouse':'keyboard';respond(true,'');}catch(error){respond(false,String(error.message||error).slice(0,320));}finally{keymapWritePending=false;}})();return;
    }
    if(event.data.action==='visual-output-write'){
      const p=event.data.params,projectId=previewProject,frameWindow=$('preview-frame').contentWindow;

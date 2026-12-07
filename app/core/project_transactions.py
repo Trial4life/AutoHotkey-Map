@@ -394,6 +394,19 @@ def commit_validated(pid: str, changes: dict[str, bytes | None], expected: dict[
         if source_write:
             _refuse_retired_planner_sources(stage)
         validator(stage)
+        # Once a project owns native mouse remaps, every staged source or
+        # hardware edit must preserve their source and recovery layout. The
+        # guard returns the actual inspected hashes for the existing pin check.
+        candidate_remaps=stage/'AHK/Features/MapNativeRemaps.ahk'
+        if candidate_remaps.is_file() and re.search(rb'(?m)^; @AHKMAP-NATIVE-(?:MOUSE-REMAP: |REMAP: \S+ \S+ (?:LButton|RButton|MButton|XButton1|XButton2)(?: |$))', candidate_remaps.read_bytes()):
+            from core.native_remaps import guard_mouse_stage
+            for name,digest in guard_mouse_stage(stage).items():
+                if name in records:continue
+                path=_path(root,name)
+                if not path.is_file() or sha256(path.read_bytes())!=digest:
+                    raise TransactionError('Project dependency changed during mouse remap validation')
+                observed.setdefault(name,(path,digest))
+            if len(observed)>MAX_READ_DEPENDENCIES:raise TransactionError('Too many read-only source dependencies')
         for name,(path,initial) in observed.items():
             _path(root,name)
             if path.exists() and path.stat().st_size>MAX_SOURCE_BYTES:

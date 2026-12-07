@@ -155,9 +155,9 @@ def main():
         for name in ('legacy_transactions', 'legacy_hotkey', 'legacy_hotstring', 'legacy_keymap', 'v2_writes'):
             run(name, f'tests/regression/{name}.py')
         # Real staged mouse/keyboard transactions increase this group's work.
-        run('contracts', 'tests/regression/contracts.py', timeout=420)
+        run('contracts', 'tests/regression/contracts.py', timeout=960)
         if args.browser:
-            run('browser', 'tests/regression/browser_contracts.py')
+            run('browser', 'tests/regression/browser_contracts.py', timeout=420)
         else:
             results['browser'] = 'NOT_RUN'
         if args.portable:

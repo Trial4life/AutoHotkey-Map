@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Une opération est déjà en cours.",
   "ui.layout_delete.failed": "Impossible de supprimer la disposition.",
   "ui.layout_delete.done": "Disposition supprimée.",
-  "ui.native_remap.title": "Réaffecter la touche"
+  "ui.native_remap.title": "Réaffecter la touche",
+  "ui.native_remap.source_disabled.primary": "Le clic principal est protégé contre une perte accidentelle.",
+  "ui.native_remap.source_disabled.wheel": "Les événements de molette ne possèdent pas de phase normale de relâchement.",
+  "ui.native_remap.keyboard_buttons": "Touches du clavier",
+  "ui.layer.choose_keyboard_button": "Sélectionnez une touche du clavier…",
+  "ui.layer.choose_mouse_button": "Sélectionnez un bouton de la souris…",
+  "ui.native_remap.mouse_destination": "Boutons de la souris",
+  "ui.native_remap.mouse_layout_only": "Limiter à la disposition de souris sélectionnée",
+  "ui.native_remap.mouse_scope_restart": "Redémarrez Main après un changement de disposition de souris, sauf si le redémarrage automatique est activé.",
+  "ui.native_remap.mouse_scope_select": "Sélectionnez une disposition de souris pour une réaffectation propre à celle-ci.",
+  "ui.native_remap.mouse_scope_blocked": "Une réaffectation est en conflit dans une autre portée. Sélectionnez la portée de la disposition de souris si elle est disponible."
 }

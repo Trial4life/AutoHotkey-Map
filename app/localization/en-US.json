@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "An operation is already in progress.",
   "ui.layout_delete.failed": "Could not delete the layout.",
   "ui.layout_delete.done": "Layout deleted.",
-  "ui.native_remap.title": "Reassign key"
+  "ui.native_remap.title": "Reassign key",
+  "ui.native_remap.source_disabled.primary": "Primary click is protected against accidental loss.",
+  "ui.native_remap.source_disabled.wheel": "Wheel events have no normal button release.",
+  "ui.native_remap.keyboard_buttons": "Keyboard keys",
+  "ui.layer.choose_keyboard_button": "Select a keyboard key…",
+  "ui.layer.choose_mouse_button": "Select a mouse button…",
+  "ui.native_remap.mouse_destination": "Mouse buttons",
+  "ui.native_remap.mouse_layout_only": "Limit to the selected mouse layout",
+  "ui.native_remap.mouse_scope_restart": "Restart Main after changing the mouse layout unless automatic restart is enabled.",
+  "ui.native_remap.mouse_scope_select": "Select a mouse layout to use a layout-specific remap.",
+  "ui.native_remap.mouse_scope_blocked": "A remap conflicts in another scope. Select the mouse-layout scope if available."
 }

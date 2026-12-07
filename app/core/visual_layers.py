@@ -83,17 +83,27 @@ def inject_visual_layers(html, pid):
     return inject_outputs(inject(html,pid),pid)
 
 
-def _eligible(data, physical_id, current, rows):
-    keys = (data.get('keyboard_layout') or {}).get('keys', [])
-    matches = [k for k in keys if k.get('physical_id') == physical_id]
-    if len(matches) != 1:
-        raise ProjectError('Visual layer key unavailable')
-    item = matches[0]
-    source = item.get('input') or ''
+def _eligible(data, physical_id, current, rows, *, control_id=None):
     editor = data.get('keymap_editor') or {}
-    alias = next((a for a in editor.get('virtual_inputs', []) if a.get('physical') == physical_id), {})
+    if control_id is not None:
+        from core.native_remaps import _mouse_source
+        controls = (data.get('mouse_layout') or {}).get('controls', [])
+        matches = [c for c in controls if c.get('id') == control_id]
+        if len(matches) != 1 or not _mouse_source(matches[0], controls):
+            raise ProjectError('Visual layer key unavailable')
+        item = matches[0]
+        source = item.get('input') or ''
+        alias = next((a for a in (data.get('native_remap_state') or {}).get('mouse', {}).get('active_rows', []) if a.get('physical') == control_id and a.get('source','').casefold() == source.casefold()), {})
+    else:
+        keys = (data.get('keyboard_layout') or {}).get('keys', [])
+        matches = [k for k in keys if k.get('physical_id') == physical_id]
+        if len(matches) != 1:
+            raise ProjectError('Visual layer key unavailable')
+        item = matches[0]
+        source = item.get('input') or ''
+        alias = next((a for a in editor.get('virtual_inputs', []) if a.get('physical') == physical_id), {})
     trigger = alias.get('target') or source
-    if (alias.get('native_target') and '+' in alias['native_target'] and len(alias['native_target'])>1) or item.get('configurable') is False or not _valid_trigger(trigger) or not source or {source.casefold(), trigger.casefold()} & EXCLUDED:
+    if (alias.get('native_target') and '+' in alias['native_target'] and len(alias['native_target'])>1) or item.get('configurable') is False or not _valid_trigger(trigger) or not source or {source.casefold(), trigger.casefold()} & (EXCLUDED | {'lbutton','wheelup','wheeldown','wheelleft','wheelright'}):
         raise ProjectError('Visual layer key unavailable')
     occupied = {str(b.get('trigger','')).casefold() for b in editor.get('custom_bindings', [])}
     occupied |= {r['trigger'].casefold() for r in rows if r['id'] != current}
@@ -111,7 +121,8 @@ def write_visual_layer(pid, request):
         raise ProjectError('Invalid visual layer request')
     op = request.get('op')
     expected = {'op','token','layer_id'} | ({'name','physical_id','trigger'} if op in ('create','edit') else set())
-    if op not in ('create','edit','delete') or set(request) != expected:
+    mouse_request = op in ('create','edit') and set(request) == expected | {'control_id'}
+    if op not in ('create','edit','delete') or (set(request) != expected and not mouse_request) or (mouse_request and (request['physical_id'] is not None or not isinstance(request['control_id'],str) or not request['control_id'])):
         raise ProjectError('Invalid visual layer request')
     path, raw, meta, rows = _metadata(pid)
     if request['token'] != _token(rows):
@@ -133,12 +144,12 @@ def write_visual_layer(pid, request):
         html = render_project_preview(pid).decode('utf-8')
         data = json.JSONDecoder().raw_decode(html.split('const DATA = ', 1)[1])[0]
         # Renaming an orphaned layer preserves its identity, not a new binding.
-        if op == 'edit' and request['physical_id'] is None and request['trigger'] == old['trigger']:
+        if not mouse_request and op == 'edit' and request['physical_id'] is None and request['trigger'] == old['trigger']:
             trigger = old['trigger']
         else:
-            if not isinstance(request['physical_id'], str) or not request['physical_id']:
+            if not mouse_request and (not isinstance(request['physical_id'], str) or not request['physical_id']):
                 raise ProjectError('Visual layer key unavailable')
-            trigger = _eligible(data, request['physical_id'], layer_id, rows)
+            trigger = _eligible(data, request['physical_id'], layer_id, rows, control_id=request.get('control_id'))
             if trigger.casefold() != str(request['trigger']).casefold():
                 raise ProjectError('Visual layer key changed; reopen the Map')
         if any(r['id'] != layer_id and r['trigger'].casefold() == trigger.casefold() for r in rows):

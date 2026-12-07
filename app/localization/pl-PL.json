@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Inna operacja jest już w toku.",
   "ui.layout_delete.failed": "Nie można usunąć układu.",
   "ui.layout_delete.done": "Układ usunięty.",
-  "ui.native_remap.title": "Przypisz klawisz ponownie"
+  "ui.native_remap.title": "Przypisz klawisz ponownie",
+  "ui.native_remap.source_disabled.primary": "Kliknięcie głównym przyciskiem jest chronione przed przypadkową utratą.",
+  "ui.native_remap.source_disabled.wheel": "Zdarzenia kółka nie mają zwykłej fazy zwolnienia.",
+  "ui.native_remap.keyboard_buttons": "Klawisze klawiatury",
+  "ui.layer.choose_keyboard_button": "Wybierz klawisz klawiatury…",
+  "ui.layer.choose_mouse_button": "Wybierz przycisk myszy…",
+  "ui.native_remap.mouse_destination": "Przyciski myszy",
+  "ui.native_remap.mouse_layout_only": "Ogranicz do wybranego układu myszy",
+  "ui.native_remap.mouse_scope_restart": "Uruchom ponownie Main po zmianie układu myszy, chyba że włączono automatyczny restart.",
+  "ui.native_remap.mouse_scope_select": "Wybierz układ myszy, aby użyć przypisania zależnego od układu.",
+  "ui.native_remap.mouse_scope_blocked": "Istnieje konflikt przypisania w innym zakresie. Wybierz zakres układu myszy, jeśli jest dostępny."
 }

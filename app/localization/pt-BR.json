@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Já existe uma operação em andamento.",
   "ui.layout_delete.failed": "Não foi possível excluir o layout.",
   "ui.layout_delete.done": "Layout excluído.",
-  "ui.native_remap.title": "Remapear tecla"
+  "ui.native_remap.title": "Remapear tecla",
+  "ui.native_remap.source_disabled.primary": "O clique principal está protegido contra perda acidental.",
+  "ui.native_remap.source_disabled.wheel": "Eventos da roda não têm soltura normal do botão.",
+  "ui.native_remap.keyboard_buttons": "Teclas do teclado",
+  "ui.layer.choose_keyboard_button": "Selecione uma tecla do teclado…",
+  "ui.layer.choose_mouse_button": "Selecione um botão do mouse…",
+  "ui.native_remap.mouse_destination": "Botões do mouse",
+  "ui.native_remap.mouse_layout_only": "Limitar ao layout de mouse selecionado",
+  "ui.native_remap.mouse_scope_restart": "Reinicie Main após mudar o layout do mouse, salvo se a reinicialização automática estiver ativada.",
+  "ui.native_remap.mouse_scope_select": "Selecione um layout de mouse para um remapeamento específico.",
+  "ui.native_remap.mouse_scope_blocked": "Há um remapeamento conflitante em outro escopo. Se disponível, selecione o escopo do layout de mouse."
 }

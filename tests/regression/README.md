@@ -197,3 +197,56 @@ Map UI. LButton and wheel events are rejected. Destination expansion, reverse
 conflict guards, UI, localizations, real live bridge tests and physical
 Windows acceptance remain feature-completion gates. Do not run these synthetic
 projects or copy their sources into a personal project.
+
+### S05-M2 mouse feature delta
+
+The original RC3 reference is unchanged. `expected_s05m2_delta.json` explicitly
+records the proposed feature-specific before/after hashes for the DATA payload,
+HTML envelope and strict HTML in each of the six preview fixtures. New mouse
+eligibility, device-scoped editor controls, badge rendering and localized
+strings intentionally change these fields. The six summary hashes and all three
+generated script hashes must still match RC3. Review the delta separately at
+qualification; never regenerate it in the test runner.
+
+The authenticated native remap endpoint accepts a mouse-specific request with
+`control_id`, `mouse_id`, `mouse_layout_hash`, the existing source/Main hashes,
+`layout_only` and `target`. RButton, MButton, XButton1 and XButton2 are eligible
+only when the selected layout and source ownership permit them. Primary click
+and wheel events are excluded as new remap sources and destinations. Wheel
+events remain ordinary hotkeys. The shared editor offers profile-derived
+keyboard targets (including literals and keypad modes), named mouse buttons,
+and supported modifier compounds. Keyboard destination policy is shared across
+source devices: Space, Enter, Tab and lock keys remain valid when compatible.
+Pause is not a supported destination. Primary click and wheel events remain
+excluded from new native remaps; existing records remain readable and removable.
+Keyboard-to-mouse remaps use explicit native down/up events with a repeat guard.
+A logical destination may be used as a hotkey prefix; actual source ownership,
+legacy projections, overlapping scopes and shared-destination guards remain.
+The visual layer editor accepts eligible mouse controls, following their active
+logical remap when present. Destination picking uses the shipped standard mouse
+layout; layer-source picking uses the actual active mouse layout through a
+separate graphical button. Both use the keyboard picker status palette, the
+existing mouse icon and SVG geometry. Mouse destination selection is single-button
+only; the existing compound modifier contract does not include mouse chords.
+Mouse layers use the keyboard Map layer palette and legend. Successful remap
+writes preserve the tab.
+
+New HTTP and generated-document browser contracts exercise both AHK families,
+including primary click protection, all wheel directions, stale writes, reverse
+source conflicts, global/scoped records, localized guards and persisted badges.
+The live bridge checks mouse save, same-URL reload, tab preservation and removal.
+For successful writes followed by removal, compare all project files except the
+intentional activity timestamp update; validate the activity metadata separately.
+Rejected requests still require exact whole-project equality. The expanded
+contracts cover keyboard-to-mouse writes, real hotkey writers with logical
+prefixes, mouse visual-layer creation, restored keyboard destinations (including
+MButton to Space), picker colors, route preview and layer legend. Native AHK
+validation is simulated;
+qualify actual press, hold, click, drag, modifier state, prefix hotkeys and
+release on a disposable Windows project before use in personal projects.
+
+The native remap browser contract also checks Escape on the shared editor and
+both nested destination pickers, preserving the previous draft on picker
+cancellation and refusing to dismiss an in-flight write. The visual-layer
+contract checks both localized empty-selection prompts, mutually exclusive
+keyboard/mouse labels, cancellation and detail-origin preselection.

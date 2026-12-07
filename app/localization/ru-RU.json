@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Другая операция уже выполняется.",
   "ui.layout_delete.failed": "Не удалось удалить раскладку.",
   "ui.layout_delete.done": "Раскладка удалена.",
-  "ui.native_remap.title": "Переназначить клавишу"
+  "ui.native_remap.title": "Переназначить клавишу",
+  "ui.native_remap.source_disabled.primary": "Основная кнопка защищена от случайной потери функции щелчка.",
+  "ui.native_remap.source_disabled.wheel": "События колеса не имеют обычной фазы отпускания кнопки.",
+  "ui.native_remap.keyboard_buttons": "Клавиши клавиатуры",
+  "ui.layer.choose_keyboard_button": "Выберите клавишу клавиатуры…",
+  "ui.layer.choose_mouse_button": "Выберите кнопку мыши…",
+  "ui.native_remap.mouse_destination": "Кнопки мыши",
+  "ui.native_remap.mouse_layout_only": "Ограничить выбранной раскладкой мыши",
+  "ui.native_remap.mouse_scope_restart": "Перезапустите Main после смены раскладки мыши, если автоматический перезапуск не включён.",
+  "ui.native_remap.mouse_scope_select": "Выберите раскладку мыши для переназначения, зависящего от раскладки.",
+  "ui.native_remap.mouse_scope_blocked": "В другой области есть конфликтующее переназначение. Если возможно, выберите область раскладки мыши."
 }

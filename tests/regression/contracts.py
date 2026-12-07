@@ -39,6 +39,24 @@ def files(root):
             for p in root.rglob('*') if p.is_file()}
 
 
+def assert_restored_project(test, root, before, previous_activity, pid):
+    """Compare every project file except the intentional activity timestamp."""
+    from datetime import datetime
+    relative='.map/last_modified.json'
+    current=json.loads((root/relative).read_text('utf-8'))
+    test.assertEqual(set(current), {'project_id','modified_at'})
+    test.assertEqual(current['project_id'], pid)
+    test.assertEqual(previous_activity['project_id'], pid)
+    stamp=datetime.fromisoformat(current['modified_at'])
+    old_stamp=datetime.fromisoformat(previous_activity['modified_at'])
+    test.assertIsNotNone(stamp.tzinfo)
+    test.assertGreaterEqual(stamp, old_stamp)
+    after=files(root)
+    test.assertIn(relative,before)
+    test.assertEqual({k:v for k,v in after.items() if k!=relative},
+                     {k:v for k,v in before.items() if k!=relative})
+
+
 @contextmanager
 def disposable():
     with tempfile.TemporaryDirectory(prefix='ahkmap-regression-') as td:
@@ -73,6 +91,21 @@ def add_layouts(root):
     active = root / 'Hardware/[Local]/active.ini'
     active.parent.mkdir(exist_ok=True)
     active.write_bytes(b'[Devices]\nkeyboard=Laptop\nmouse=Mouse\n')
+
+
+def mouse_request(data, target, control='rbutton', scoped=True):
+    state=data['native_remap_state']
+    return dict(control_id=control,target=target,layout_only=scoped,main_hash=state['main_hash'],
+                source_hash=state['source_hash'],mouse_id=data['active_devices']['mouse'],mouse_layout_hash=data['mouse_layout_hash'])
+
+
+def extend_mouse_fixture(root):
+    model=json.loads((ROOT/'app/defaults/layouts/Mice/standard-4-buttons.json').read_text('utf-8'))
+    model.pop('template',None);model.update(id='Mouse',name='Mouse',created_from_template='standard-4-buttons')
+    for i, direction in enumerate(('Left','Right')):
+        model['controls'].append(dict(id='wheel-'+direction.lower(),input='Wheel'+direction,label='Wheel '+direction,x=450,y=i*75,w=90,h=65))
+    model['controls'].append(dict(id='firmware',input='',label='Firmware',x=450,y=150,w=90,h=65,configurable=False))
+    (root/'Hardware/Layouts/Mice/Mouse.json').write_text(json.dumps(model,ensure_ascii=False),encoding='utf-8')
 
 
 def configure(root, family, legacy=False):
@@ -589,6 +622,16 @@ class Contracts(unittest.TestCase):
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))
+        # Feature delta is explicit; RC3 reference and all unrelated fields
+        # remain immutable. Review these exact differences at the M2 gate.
+        delta=json.loads(EXPECTED.with_name('expected_s05m2_delta.json').read_text('utf-8'))
+        self.assertEqual(set(delta['previews']),set(expected['previews']))
+        for name,fields in delta['previews'].items():
+            self.assertEqual(set(fields),{'data_sha256','html_envelope_sha256','strict_html_sha256'})
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
         self.assertEqual(set(actual), set(expected))
         for group in ('previews', 'generated_scripts'):
             self.assertEqual(set(actual[group]), set(expected[group]), group)
@@ -760,13 +803,27 @@ class Contracts(unittest.TestCase):
                         with self.assertRaises(TransactionError):rem.parse(edited,family)
                 for invalid in [mouse(button,'F14') for button in ('LButton','WheelUp','WheelDown','WheelLeft','WheelRight')]:
                     with self.assertRaises(TransactionError):rem.render([invalid],family)
-                for target in ('LButton','WheelDown','F12','F25','F14\n#Include bad'):
+                for target in ('WheelUp','WheelDown','WheelLeft','WheelRight','F25','Pause','F14\n#Include bad'):
                     with self.assertRaises(TransactionError):rem.render([mouse('RButton',target)],family)
                 for conflict in ([keyboard, mouse('MButton','F14','Mouse')],
                                  [row('F14','End','Laptop'), mouse('RButton','F14','Mouse')],
                                  [mouse('RButton','F14'), mouse('RButton','F15','Mouse')],
                                  [mouse('RButton','F14','Mouse'), mouse('MButton','F14','mouse')]):
                     with self.assertRaises(TransactionError):rem.render(conflict,family)
+                for target in ('a','Numpad1','F13','Shift','Space','Enter','NumpadEnter','Tab','CapsLock','NumLock','ScrollLock','RButton'):
+                    if target=='RButton':continue
+                    rows=[mouse('RButton',target)]
+                    self.assertEqual(rem.parse(rem.render(rows,family),family),rows)
+                # Previously saved primary-click destinations remain readable.
+                old=[mouse('RButton','LButton')]
+                self.assertEqual(rem.parse(rem.render(old,family),family),old)
+                keyboard_mouse=row('F1','RButton','Laptop')
+                raw=rem.render([keyboard_mouse],family)
+                self.assertEqual(rem.parse(raw,family),[keyboard_mouse])
+                self.assertIn(b'GetKeyState("RButton")',raw)
+                self.assertIn(b'{RButton DownR}',raw);self.assertIn(b'{RButton Up}',raw)
+                with self.assertRaises(TransactionError):rem.render([keyboard_mouse,mouse('RButton','F14')],family)
+                with self.assertRaises(TransactionError):rem.render([keyboard_mouse,row('F2','RButton')],family)
                 self.assertTrue(rem.overlaps(keyboard,mouse('RButton','F15','Desktop')))
                 self.assertTrue(rem.overlaps(keyboard,mouse('RButton','F15','Laptop')))
                 self.assertFalse(rem.overlaps(mouse('RButton','F14','Mouse'),mouse('RButton','F15','Other')))
@@ -856,6 +913,126 @@ class Contracts(unittest.TestCase):
                 self.assertEqual((root/rem.MAIN).read_bytes().count(rem.INCLUDE.encode('ascii')),1)
                 before_ahk={k:v for k,v in before.items() if k.startswith('AHK/') and k!=rem.MAIN}
                 self.assertEqual({k:v for k,v in files(root).items() if k in before_ahk},before_ahk)
+
+    def test_mouse_remap_http_and_reverse_conflicts(self):
+        from core.project_transactions import commit_validated
+        for family in ('v1','v2'):
+            with self.subTest(family=family),live_shell(family) as fixture:
+                pid,root,_,other_root,origin,url=fixture
+                extend_mouse_fixture(root);other_before=files(other_root)
+                headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'}
+                endpoint=url+'projects/native-remap-write'
+                def submit(req,code=200):
+                    body=json.dumps(dict(req,id=pid)).encode()
+                    call=Request(endpoint,data=body,headers=headers)
+                    if code==200:
+                        with urlopen(call,timeout=90) as response:self.assertTrue(json.load(response)['ok'])
+                    else:
+                        before=files(root)
+                        with self.assertRaises(HTTPError) as err:urlopen(call,timeout=90)
+                        with err.exception as response:self.assertEqual(response.code,code)
+                        self.assertEqual(files(root),before)
+                _,data,_,_=preview(pid);mouse=data['native_remap_state']['mouse']
+                self.assertEqual(set(mouse['eligible']),{'rbutton','mbutton','xbutton1','xbutton2'})
+                self.assertEqual(mouse['source_reasons']['lbutton'],'primary')
+                for name in ('wheel-up','wheel-down','wheel-left','wheel-right'):
+                    self.assertEqual(mouse['source_reasons'][name],'wheel')
+                for name in ('lbutton','wheel-up','wheel-down','wheel-left','wheel-right','firmware'):
+                    submit(mouse_request(data,'F14',name),400)
+                for target in ('WheelUp','WheelDown','WheelLeft','WheelRight','LButton','Pause'):
+                    submit(mouse_request(data,target),400)
+                    submit(remap_request(data,target),400)
+                self.assertIn('a',mouse['targets']);self.assertIn('Numpad1',mouse['targets'])
+                for target in ('Space','Enter','NumpadEnter','Tab','CapsLock','NumLock','ScrollLock'):
+                    self.assertIn(target,mouse['eligible']['mbutton']['targets'])
+                    self.assertIn(target,data['native_remap_state']['targets'])
+                # Destination policy is not the physical-source blacklist.
+                submit(mouse_request(data,'Space','mbutton',scoped=False))
+                self.assertIn(b'{Space DownR}',(root/rem.SOURCE).read_bytes())
+                self.assertIn(b'{Space Up}',(root/rem.SOURCE).read_bytes())
+                _,data,_,_=preview(pid);submit(mouse_request(data,'','mbutton',scoped=False))
+                _,data,_,_=preview(pid)
+                self.assertIn('RButton',data['native_remap_state']['targets'])
+                req=mouse_request(data,'F12',scoped=False)
+                submit(req);submit(req,400)
+                src=root/rem.SOURCE
+                self.assertEqual(rem.parse(src.read_bytes(),family),[dict(device='mouse',physical='rbutton',source='RButton',target='F12')])
+                # Reverse writes must not silently intercept a managed source.
+                path='AHK/Apps/Reverse.AHK';before=files(root)
+                with self.assertRaisesRegex(TransactionError,'native mouse remap conflicts'):
+                    commit_validated(pid,{path:b'~*vk02 Up::return\n'},{path:None},lambda stage:None)
+                self.assertEqual(files(root),before)
+                # A logical destination may be used as a prefix after the remap.
+                # The actual source, including a VK spelling, remains protected.
+                code=b'F12 & p::MsgBox, Example\n' if family=='v1' else b'F12 & p::MsgBox("Example")\n'
+                commit_validated(pid,{path:code},{path:None},lambda stage:None)
+                _,data,_,_=preview(pid)
+                self.assertIn('F12',data['native_remap_state']['mouse']['eligible']['rbutton']['scoped_targets'])
+                # Old LButton destination records can be removed, but the new
+                # editor and write API no longer create them.
+                _,data,_,_=preview(pid);submit(mouse_request(data,'MButton',scoped=True))
+                records=rem.parse(src.read_bytes(),family)
+                self.assertEqual(records,[dict(device='mouse',physical='rbutton',source='RButton',target='MButton',mouse_id='Mouse')])
+                self.assertIn(b'{MButton DownR}',src.read_bytes());self.assertIn(b'{MButton Up}',src.read_bytes())
+                _,data,_,_=preview(pid);submit(mouse_request(data,''))
+                self.assertEqual(rem.parse(src.read_bytes(),family),[])
+                self.assertEqual(files(other_root),other_before)
+                print(f'Mouse HTTP writes {family}: guarded sources/destinations, reverse conflict, stale, global/scoped, restore PASS',flush=True)
+
+    def test_unified_remaps_and_mouse_layers(self):
+        import time
+        from core.visual_layers import read_visual_layers, write_visual_layer
+        from core.v1_hotkey_operations import add_static_hotkey
+        from core.v2_file_hotkeys import write_file_hotkey
+        from legacy_hotkey import compressed
+        from unittest.mock import patch
+        from core import v2_file_hotkeys
+        for family in ('v1','v2'):
+            with self.subTest(family=family),live_shell(family) as fixture:
+                pid,root,_,other_root,origin,url=fixture
+                extend_mouse_fixture(root);other_before=files(other_root)
+                headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'}
+                def submit(action,req):
+                    call=Request(url+'projects/'+action,data=json.dumps(dict(req,id=pid)).encode(),headers=headers)
+                    with urlopen(call,timeout=90) as response:self.assertTrue(json.load(response)['ok'])
+                _,data,_,_=preview(pid);submit('native-remap-write',remap_request(data,'RButton'))
+                stable=files(root);activity=json.loads((root/'.map/last_modified.json').read_text('utf-8'))
+                _,data,_,_=preview(pid);state=data['native_remap_state']
+                self.assertEqual(state['active_rows'][0]['native_target'],'RButton')
+                self.assertNotIn('rbutton',state['mouse']['eligible'])
+                submit('native-remap-write',mouse_request(data,'F13','mbutton'))
+                # Ensure the activity timestamp really changes, not a same-second coincidence.
+                time.sleep(1.05)
+                _,data,_,_=preview(pid);submit('native-remap-write',mouse_request(data,'','mbutton'))
+                assert_restored_project(self,root,stable,activity,pid)
+                self.assertNotEqual(files(root)['.map/last_modified.json'],stable['.map/last_modified.json'])
+                _,data,_,_=preview(pid);submit('native-remap-write',remap_request(data,''))
+                _,data,_,_=preview(pid);submit('native-remap-write',mouse_request(data,'F13'))
+                # Real existing hotkey writer, not a direct text-only simulation.
+                rel='AHK/Hotkeys/Example.ahk';source=root/rel
+                main=root/rem.MAIN
+                source.write_text('; Example\n',encoding='utf-8')
+                main.write_bytes(main.read_bytes()+b'\n#Include %A_ScriptDir%\\Hotkeys\\Example.ahk\n')
+                if family=='v1':
+                    add_static_hotkey(pid,source=rel,context='Global',source_file_hash=digest(source.read_bytes()),encoded_payload=compressed('F13 & p::MsgBox, Example'),action_name='',interpreter=Path('mock'))
+                else:
+                    with patch.object(v2_file_hotkeys,'validate_v2_staged_main',return_value=None):
+                        write_file_hotkey(pid,op='add',main_sha256=digest(main.read_bytes()),source=rel,source_sha256=digest(source.read_bytes()),folder=None,filename=None,include=True,context='Global',code='F13 & p::{\n    MsgBox("Example")\n}')
+                self.assertIn(b'F13 & p::',source.read_bytes())
+                # Visual metadata may follow the logical destination, or a
+                # direct compatible mouse button. No AHK source is modified.
+                for control,trigger,name in [('rbutton','F13','Navigation'),('mbutton','MButton','Mouse direct')]:
+                    current=read_visual_layers(pid);before_ahk=files(root/'AHK')
+                    request={'op':'create','token':current['token'],'layer_id':None,'name':name,'physical_id':None,'control_id':control,'trigger':trigger}
+                    submit('visual-layer-write',request)
+                    self.assertEqual(files(root/'AHK'),before_ahk)
+                    self.assertIn(trigger,[x['trigger'] for x in read_visual_layers(pid)['rows']])
+                for control,trigger in [('lbutton','LButton'),('wheel-up','WheelUp')]:
+                    current=read_visual_layers(pid);before=files(root)
+                    with self.assertRaises(Exception):write_visual_layer(pid,{'op':'create','token':current['token'],'layer_id':None,'name':'Denied','physical_id':None,'control_id':control,'trigger':trigger})
+                    self.assertEqual(files(root),before)
+                self.assertEqual(files(other_root),other_before)
+                print(f'Unified remaps {family}: keyboard-to-mouse, exact restoration, destination prefix, mouse layers PASS',flush=True)
 
     def test_runner_terminal_colors(self):
         from run import color_enabled, status_text

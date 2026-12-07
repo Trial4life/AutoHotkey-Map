@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "Ein Vorgang läuft bereits.",
   "ui.layout_delete.failed": "Das Layout konnte nicht gelöscht werden.",
   "ui.layout_delete.done": "Layout gelöscht.",
-  "ui.native_remap.title": "Taste neu zuweisen"
+  "ui.native_remap.title": "Taste neu zuweisen",
+  "ui.native_remap.source_disabled.primary": "Der Primärklick ist vor versehentlichem Verlust geschützt.",
+  "ui.native_remap.source_disabled.wheel": "Mausradereignisse haben keine normale Loslassphase.",
+  "ui.native_remap.keyboard_buttons": "Tastaturtasten",
+  "ui.layer.choose_keyboard_button": "Wähle eine Tastaturtaste…",
+  "ui.layer.choose_mouse_button": "Wähle eine Maustaste…",
+  "ui.native_remap.mouse_destination": "Maustasten",
+  "ui.native_remap.mouse_layout_only": "Auf das ausgewählte Mauslayout beschränken",
+  "ui.native_remap.mouse_scope_restart": "Main nach dem Wechsel des Mauslayouts neu starten, sofern der automatische Neustart nicht aktiviert ist.",
+  "ui.native_remap.mouse_scope_select": "Für eine layoutspezifische Neubelegung ein Mauslayout auswählen.",
+  "ui.native_remap.mouse_scope_blocked": "Eine Neubelegung in einem anderen Geltungsbereich steht im Konflikt. Falls verfügbar, das Mauslayout als Geltungsbereich auswählen."
 }

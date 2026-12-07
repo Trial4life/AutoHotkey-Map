@@ -668,5 +668,15 @@
   "ui.layout_delete.busy": "已有操作正在进行。",
   "ui.layout_delete.failed": "无法删除布局。",
   "ui.layout_delete.done": "布局已删除。",
-  "ui.native_remap.title": "重新映射按键"
+  "ui.native_remap.title": "重新映射按键",
+  "ui.native_remap.source_disabled.primary": "主键单击受到保护，以防意外失效。",
+  "ui.native_remap.source_disabled.wheel": "滚轮事件没有普通按钮的释放阶段。",
+  "ui.native_remap.keyboard_buttons": "键盘按键",
+  "ui.layer.choose_keyboard_button": "选择一个键盘按键…",
+  "ui.layer.choose_mouse_button": "选择一个鼠标按钮…",
+  "ui.native_remap.mouse_destination": "鼠标按钮",
+  "ui.native_remap.mouse_layout_only": "仅限所选鼠标布局",
+  "ui.native_remap.mouse_scope_restart": "如果未启用自动重启，请在切换鼠标布局后重新启动 Main。",
+  "ui.native_remap.mouse_scope_select": "请选择鼠标布局以使用特定于布局的重映射。",
+  "ui.native_remap.mouse_scope_blocked": "其他作用域存在冲突的重映射。如果可用，请选择鼠标布局作用域。"
 }
