@@ -10,7 +10,7 @@ Use a trusted editor/interpreter and keep the local service local. Do not expose
 
 Please report suspected vulnerabilities privately through GitHub's [private vulnerability reporting](https://github.com/Trial4life/AutoHotkey-Map/security/advisories) feature (Report a vulnerability). If the option is unavailable, do not publish exploit details or sensitive attachments in a public issue; use a private contact route if one is available.
 
-Include the affected version, Windows and interpreter versions, minimal reproducible steps, impact and a sanitized proof of concept. Do not send real credentials, personal project archives or destructive scripts. Give the maintainer a reasonable opportunity to investigate and coordinate disclosure. There is no promised response time or bounty.
+Include the affected version and release tag or ZIP checksum (or source commit), Windows and interpreter versions, minimal reproducible steps, impact and a sanitized proof of concept. Do not send real credentials, personal project archives or destructive scripts. Give the maintainer a reasonable opportunity to investigate and coordinate disclosure. There is no promised response time or bounty.
 
 ## Supported versions
 

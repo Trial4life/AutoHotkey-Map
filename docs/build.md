@@ -3,7 +3,7 @@
 The repository is the source of truth. The Windows x64 portable ZIP contains the
 application plus the pinned CPython embeddable runtime, not the build tools or
 user data. The build uses standard-library Python on the build machine, not on the user's PC. CI validates Python 3.10.11 on Windows and 3.13.5 on Linux.
-No pip packages are needed.
+No pip packages are needed for acquisition or building; the browser tests require Playwright.
 
 ## 1. Acquire the runtime
 
@@ -18,16 +18,16 @@ its SHA-256 against `build/python-runtime.json`, checks the exact archive
 inventory and every file hash, then creates `runtime/python/`. The original
 license is preserved and the project's pinned `ORIGIN.txt` is added. It never
 executes the archive or overwrites a runtime directory. For an offline build,
-download the [official archive](https://www.python.org/downloads/release/python-31410/)
+download the [official archive](https://www.python.org/downloads/release/python-31411/)
 on a connected machine, then run:
 
 ```powershell
-python -B build/acquire_runtime.py --archive "C:\Downloads\python-3.14.10-embed-amd64.zip"
+python -B build/acquire_runtime.py --archive "C:\Downloads\python-3.14.11-embed-amd64.zip"
 ```
 
 If `runtime/python/` already exists, choose a new directory with `--destination`
 and use `--runtime-dir` below. No automatic upgrade or fallback to a different
-Python version is performed. The official CPython 3.14.10 archive was verified against its published SHA-256,
+Python version is performed. The official CPython 3.14.11 archive was verified against its published SHA-256,
 and every original member is preserved unchanged. The only added file is the
 project provenance record `ORIGIN.txt`.
 
@@ -41,7 +41,7 @@ To use another verified runtime, add `--runtime-dir "C:\path\to\python"`.
 Every runtime file is rechecked before packaging. The build uses a file-level
 allowlist, refuses unknown application files, and excludes local data, Git,
 private test tooling and build files. The six allowlisted user guides and ten explicitly allowlisted PNG screenshots are included for offline reading. `build/portable-README.md` supplies the portable root `README.md`; the repository README, separate screenshot gallery page, contributor and architecture documentation stay in the source checkout. It will not overwrite an existing ZIP.
-The example is a test build, not a published release. Build from the matching release tag for reproducible source and payload hashes. Choose the final release filename only during release qualification.
+The example is a test build, not a published release. Build from the exact qualified source commit and pinned runtime; after publication, use the matching release tag. The release filename and tag identify the prerelease, not an internal version alone. Verify the actual distributed ZIP against its published checksum. Review upstream runtime security and license changes before freezing release inputs.
 
 ZIP entries use DEFLATE level 9, fixed timestamps, sorted paths and fixed file
 permissions. Byte-identical output is expected with identical inputs and the

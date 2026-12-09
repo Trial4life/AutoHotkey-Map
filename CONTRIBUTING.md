@@ -4,7 +4,7 @@ Thanks for your interest in AutoHotkey Map. The project is intended to keep nati
 
 ## Issues
 
-Use [GitHub Issues](https://github.com/Trial4life/AutoHotkey-Map/issues) for non-security reports. Provide a minimal, reproducible example with the version of AutoHotkey Map, Windows architecture, interpreter family/version, steps, expected result and actual result. Remove personal names, script paths, private code and hotstrings, secrets and session URLs from attachments. For security-sensitive issues, use [SECURITY.md](SECURITY.md).
+Use [GitHub Issues](https://github.com/Trial4life/AutoHotkey-Map/issues) for non-security reports. Provide a minimal, reproducible example with the version of AutoHotkey Map and release tag or ZIP checksum (or source commit for a development build), Windows architecture, interpreter family/version, steps, expected result and actual result. Remove personal names, script paths, private code and hotstrings, secrets and session URLs from attachments. For security-sensitive issues, use [SECURITY.md](SECURITY.md).
 
 ## Development
 

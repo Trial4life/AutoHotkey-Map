@@ -1,4 +1,4 @@
-"""Synthetic RC3 behavior contracts; no native AHK execution or user data."""
+"""Synthetic release regression contracts; no native AHK execution or user data."""
 from contextlib import contextmanager, ExitStack
 from copy import deepcopy
 from hashlib import sha256
@@ -26,7 +26,7 @@ from core.project_transactions import TransactionError, hotstring_base, hotstrin
 from core.v1_active_devices import choose_active_device
 from shell_core import LocalServer
 
-EXPECTED = Path(__file__).with_name('expected_rc3.json')
+EXPECTED = Path(__file__).with_name('expected_rc4.json')
 LAYER = {'id': '00000000-0000-4000-8000-000000000001', 'name': 'Navigation', 'trigger': 'F14'}
 
 
@@ -622,81 +622,8 @@ class Contracts(unittest.TestCase):
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))
-        # Feature delta is explicit; RC3 reference and all unrelated fields
-        # remain immutable. Review these exact differences at the M2 gate.
-        delta=json.loads(EXPECTED.with_name('expected_s05m2_delta.json').read_text('utf-8'))
-        self.assertEqual(set(delta['previews']),set(expected['previews']))
-        for name,fields in delta['previews'].items():
-            self.assertEqual(set(fields),{'data_sha256','html_envelope_sha256','strict_html_sha256'})
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # S05-UI is a separate reviewed presentation delta on top of the
-        # already-qualified M2 feature delta; neither earlier reference changes.
-        ui_delta=json.loads(EXPECTED.with_name('expected_s05ui_delta.json').read_text('utf-8'))
-        self.assertEqual(set(ui_delta['previews']),set(expected['previews']))
-        for name,fields in ui_delta['previews'].items():
-            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # S07 Fix adds a separately reviewed UI delta; keep RC3 and both
-        # qualified S05 deltas byte-identical and require exact predecessors.
-        fix_delta=json.loads(EXPECTED.with_name('expected_s07fix_delta.json').read_text('utf-8'))
-        self.assertEqual(set(fix_delta['previews']),set(expected['previews']))
-        for name,fields in fix_delta['previews'].items():
-            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # Shared logical eligibility intentionally changes DATA only in the
-        # configured/legacy fixtures; immutable earlier reference chain.
-        logical_delta=json.loads(EXPECTED.with_name('expected_s07fix2_delta.json').read_text('utf-8'))
-        self.assertEqual(set(logical_delta['previews']),set(expected['previews']))
-        for name,fields in logical_delta['previews'].items():
-            keys={'html_envelope_sha256','strict_html_sha256'}
-            if not name.endswith('-blank'):keys.add('data_sha256')
-            self.assertEqual(set(fields),keys)
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # S07 Fix3 changes only diagnostic metadata and picker presentation.
-        # Preserve the exact predecessor hashes and the existing eligibility.
-        reason_delta=json.loads(EXPECTED.with_name('expected_s07fix3_delta.json').read_text('utf-8'))
-        self.assertEqual(set(reason_delta['previews']),set(expected['previews']))
-        for name,fields in reason_delta['previews'].items():
-            keys={'html_envelope_sha256','strict_html_sha256'}
-            if not name.endswith('-blank'):keys.add('data_sha256')
-            self.assertEqual(set(fields),keys)
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # S07 Fix4 unifies destination eligibility and corrects direct aliases.
-        # Only the reviewed target metadata and localized picker HTML differ.
-        policy_delta=json.loads(EXPECTED.with_name('expected_s07fix4_delta.json').read_text('utf-8'))
-        self.assertEqual(set(policy_delta['previews']),set(expected['previews']))
-        for name,fields in policy_delta['previews'].items():
-            keys={'html_envelope_sha256','strict_html_sha256'}
-            if not name.endswith('-blank'):keys.add('data_sha256')
-            self.assertEqual(set(fields),keys)
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
-        # S07 Fix5: logical visual-layer source inventory and reviewed UI only.
-        layer_delta=json.loads(EXPECTED.with_name('expected_s07fix5_delta.json').read_text('utf-8'))
-        self.assertEqual(set(layer_delta['previews']),set(expected['previews']))
-        for name,fields in layer_delta['previews'].items():
-            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
-            for field,pair in fields.items():
-                self.assertEqual(pair['before'],expected['previews'][name][field])
-                self.assertNotEqual(pair['before'],pair['after'])
-                expected['previews'][name][field]=pair['after']
+        # RC4 reference is the exact fold of the reviewed RC3 feature deltas.
+        # Never regenerate it from a failing candidate.
         self.assertEqual(set(actual), set(expected))
         for group in ('previews', 'generated_scripts'):
             self.assertEqual(set(actual[group]), set(expected[group]), group)

@@ -68,6 +68,7 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 ![Hardware configurator showing a key and its AHK input](images/05-hardware.png)
 
 - Geometry, label, emitted AHK input and modifier role are distinct. Adding a key to the drawing does not make the hardware emit it or program firmware.
+- Each layout control has its own ID. Keyboard physical IDs identify profile positions and character overrides; mouse controls do not need that keyboard-profile property. Multiple controls may declare the same logical AHK input. That does not create independent remaps or layers for each control.
 - Choose an input profile matching the physical keyboard and OS configuration, independently of the UI language.
 - Custom character keys may have native Base, Shift, AltGr and Shift+AltGr values. These profile values are separate from AHK overrides. Some keys can be marked non-configurable for AHK editing.
 - Windows, Apple and Linux modifier legend styles are visual choices, not OS support claims.
@@ -97,7 +98,7 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 
 Reassignment replaces the source's ordinary behavior, including other modifier combinations. Different sources may share a compatible keyboard-class destination, including a modifier combination, regardless of the originating tab. They are alternative inputs, not a simultaneous-hold mechanism: the first release may release the shared output. Native mouse-button destinations retain exclusive ownership in overlapping scopes. The picker protects actual remap sources, reserved or incompatible inputs, chains and cycles. Combination mode selects only supported modifiers, not arbitrary shortcuts. A visual layer alone does not block a remap; existing hotkeys or outputs on the source can.
 
-A mouse that emits F13–F24 sends keyboard-class inputs, not distinct native mouse buttons. The managed remap editor accepts supported logical sources from either layout, including Help and Sleep. Multiple controls in one or both layouts can represent the same input: saving, editing or restoring one remap affects all matching controls and the same native AHK rule. Sleep is hardware-dependent and may not emit an interceptable press/release; check AutoHotkey KeyHistory and test on Windows. The source must have a supported AHK identity and normal release semantics. Unknown names, unqualified raw VK/SC codes, protected sources and occupied inputs are not accepted. The layer-creation editor applies the same visual-layer trigger rules across both devices; native hotkey editing and remap eligibility are separate. Disabled details actions explain their current restriction in a tooltip.
+A mouse that emits F13–F24 sends keyboard-class inputs, not distinct native mouse buttons. The managed remap editor accepts supported logical sources from either layout, including Help and Sleep. Multiple controls in one or both layouts can represent the same input: saving, editing or restoring a remap affects all matching controls in its active scope and the same native AHK rule. This does not distinguish physical devices or override another non-overlapping layout rule. Sleep is hardware-dependent and may not emit an interceptable press/release; check AutoHotkey KeyHistory and test on Windows. The source must have a supported AHK identity and normal release semantics. Unknown names, unqualified raw VK/SC codes, protected sources and occupied inputs are not accepted. The layer-creation editor applies the same visual-layer trigger rules across both devices; native hotkey editing and remap eligibility are separate. Disabled details actions explain their current restriction in a tooltip.
 
 ### Layout-specific remapping
 
@@ -125,7 +126,7 @@ To maintain a shared project on multiple PCs, use your own synchronization tool 
 ![Hotkey editor with native v2 combination and source destination](images/03-hotkey-editor.png)
 
 - **Global** applies without an application filter. Application contexts use native AHK window conditions; choose an existing context or an open application. Test the match in the intended window.
-- New contexts and files are provisional until save; the writer inserts context sections where safe. When adding, choose an eligible existing file in Hotkeys or Apps even if **+ New…** is initially selected. Existing destinations remain fixed when editing where necessary. Supported global fallbacks and more-specific conditions can coexist.
+- New contexts and files are provisional until save; the writer inserts context sections where safe. When adding, choose an eligible existing file in Hotkeys or Apps, or explicitly select the Category and Context in **+ New…** mode. The upper browse category remains unchanged until that choice is made. Existing destinations remain fixed when editing where necessary. Supported global fallbacks and more-specific conditions can coexist.
 - Enter copies leading indentation, not full code formatting. The writer validates and preserves unrelated source where supported.
 - For unsupported or protected source, use a trusted external editor and Refresh. See [Compatibility](ahk-compatibility.md).
 

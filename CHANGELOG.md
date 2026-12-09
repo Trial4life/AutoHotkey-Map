@@ -1,25 +1,25 @@
 # Changelog
 
-## Unreleased — next 1.0.0 release candidate
-
-- Unified managed remap sources across keyboard and mouse layouts, including shared logical input representations and Help/Sleep. Preserve the originating layout scope when editing aliases, and restore the active tab only once after writes.
+## 1.0.0-RC4 — consolidation and release qualification
 
 ### Added and improved
 
+- Unified managed remap sources across keyboard and mouse layouts, including shared logical input representations and Help/Sleep. Preserve the originating layout scope when editing aliases.
 - Apply the same destination and scope policy to remaps from either tab. Allow alternative sources to share compatible keyboard-class outputs, including modifiers, and distinguish occupied sources from exclusive native mouse-button outputs. Avoid false navigation/numpad conflicts when adding a shared layout representation.
-
-- Unified native keyboard and mouse remapping: compatible cross-device destinations, independent global or selected-device-layout scopes, graphical destination pickers and mouse-based visual layer triggers. Primary click and wheel events are excluded from native remapping. Existing wheel hotkeys remain supported.
+- Global or selected-device-layout scopes, graphical destination pickers and logical visual-layer triggers are available from either device tab. Primary click and wheel events are excluded from native remapping and layer triggers. Existing wheel hotkeys remain supported.
 - Consistent remap details, scope descriptions, Escape dismissal, device-tab restoration and localized picker controls. Remap indicators stay in the main Map rather than hardware configurators.
 - New-file Category controls preserve the initial filter and require explicit destination selection.
 - Restored v2 context inventory compatibility with managed native-remap and custom-output includes.
+- Unified visual-layer trigger eligibility across keyboard and mouse layouts; one logical trigger can have multiple visual representations, including mouse-only inputs.
+- New projects in both interpreter families use the same standard directory structure without redundant README guides; existing project files are preserved.
 
 ### Maintenance and validation
 
 - Separated embedded frontend and helper sources, parser, renderer and standalone builder; extracted keyboard and mouse editor fragments. Reduced selected late HTML rewrites without replacing the native AHK execution model.
 - Added synthetic regression coverage, explicit reviewed output deltas, strict Python source compilation and Windows/Linux CI. Live browser contracts cover authenticated remap and context flows. Native Windows acceptance remains a separate gate.
-- Preserved the original corrected RC3 golden reference and pinned CPython runtime. Updated documentation for the next candidate.
+- Consolidated the corrected RC3 golden reference and seven approved deltas into one active RC4 reference; historical references remain in Git and release evidence. Strengthened byte-exact portable snapshot recovery and archive round-trip coverage. Updated public and test documentation. Updated the pinned Windows x64 CPython embeddable runtime to 3.14.11, preserving the original upstream files and license.
 
-Back up projects before upgrading. Earlier versions cannot be assumed to edit new mouse remap records. No release or schema migration is implied by this entry.
+Back up projects before upgrading. Earlier versions cannot be assumed to edit new mouse remap records. The project schema and internal application version are unchanged; RC4 is a prerelease, not the stable 1.0.0 release.
 
 ## 1.0.0-RC3 — layout-specific remapping
 

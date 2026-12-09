@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in this development checkout.
+> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in the RC4 candidate.
 
 [Home](../README.md) · [User guide](user-guide.md)
 

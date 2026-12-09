@@ -18,9 +18,9 @@ AutoHotkey Map helps you find what your shortcuts do, edit supported bindings an
 
 [First-shortcut tutorial](docs/getting-started.md#a-safe-first-shortcut) · [Screenshot gallery](docs/screenshots.md)
 
-**Release status:** RC3 is the public prerelease at the time of this documentation update. This development checkout describes the next release candidate, including changes not in RC3. For an older download, use the documentation shipped with that release. Screenshots are historical captures; labels and controls may differ.
+**Release status:** This source tree describes 1.0.0 RC4 (tag `v1.0.0-rc.4` when published), a prerelease, not the stable 1.0.0 release. Check Releases for available packages and use the documentation shipped with your download. Screenshots are historical captures; labels and controls may differ.
 
-## Features in the development checkout
+## Features
 
 - Browse and edit supported hotkeys, hotstrings and character outputs by key, layer or application context.
 - Customize keyboard and mouse layouts and use visual layers to organize logical inputs.
@@ -30,7 +30,7 @@ AutoHotkey Map helps you find what your shortcuts do, edit supported bindings an
 
 ## Limits and safety
 
-The Map uses static analysis and bounded source writers; not every valid AHK construct can be displayed or edited. Layouts describe logical inputs, not physical-device detection or firmware. Test real shortcut and remap behavior on Windows. AHK scripts run with your permissions: review sources before Play. The Map is not a security sandbox or a full AHK IDE. Closing the tab does not stop Main; use **Exit** for managed shutdown. Back up `data/` before updates.
+The Map uses static analysis and bounded source writers; not every valid AHK construct can be displayed or edited. Layouts describe logical inputs, not physical-device detection or firmware. Test real shortcut and remap behavior on Windows. AHK scripts run with your permissions: review sources before Play. The Map is not a security sandbox or a full AHK IDE. Closing the tab does not stop Main; use **Exit** for managed shutdown. Back up `data/` before updates and follow the [clean upgrade procedure](docs/backup-and-recovery.md#update-or-move-the-portable).
 
 ## Documentation
 
