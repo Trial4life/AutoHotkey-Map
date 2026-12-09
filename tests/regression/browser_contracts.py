@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import time
 import unittest
+from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 from contracts import (ROOT, disposable, project, add_layouts, preview,
                        rem, remap_request, simulated_ahk, files,
@@ -66,6 +67,7 @@ def assert_preview_document_replaced(frame):
 class BrowserContracts(unittest.TestCase):
     def test_live_native_remap_bridge(self):
         """Real shell, sandboxed preview, HTTP handler and source transaction."""
+        from core import v2_file_hotkeys
         with sync_playwright() as pw:
             options = {'headless': True}
             if os.environ.get('AHKMAP_CHROMIUM'):
@@ -73,8 +75,15 @@ class BrowserContracts(unittest.TestCase):
             browser = pw.chromium.launch(**options)
             try:
                 for family in ('v1', 'v2'):
-                    with self.subTest(family=family), live_shell(family) as fixture:
+                    # The v2 file writer imports the validator directly; the
+                    # existing simulated_ahk fixture patches only its module.
+                    with self.subTest(family=family), live_shell(family) as fixture, patch.object(v2_file_hotkeys, 'validate_v2_staged_main', return_value=None):
                         pid, root, other_id, other_root, _, url = fixture
+                        # A real, included and editable static mouse hotkey.
+                        hotkey_source=root/'AHK/Hotkeys/DeleteMouse.ahk'
+                        hotkey_source.write_bytes(b'MButton::MsgBox, Example\n' if family=='v1' else b'MButton::{\n    MsgBox("Example")\n}\n')
+                        main=root/rem.MAIN
+                        main.write_bytes(main.read_bytes()+b'\n#Include %A_ScriptDir%\\Hotkeys\\DeleteMouse.ahk\n')
                         other_before = files(other_root)
                         page = browser.new_page(viewport={'width': 1360, 'height': 1000})
                         page.set_default_timeout(20000)
@@ -195,6 +204,26 @@ class BrowserContracts(unittest.TestCase):
                             self.assertEqual(files(other_root), other_before)
                             self.assertEqual(errors, [])
                             activity=json.loads((root/'.map/last_modified.json').read_text('utf-8'))
+                            # A keyboard remap left a tab-restoration hint on the
+                            # old shell. Deletion in Mouse must not reuse it.
+                            frame.evaluate("setMapTab('mouse')")
+                            frame.locator('#mouseGrid .mouseName').get_by_text('MButton',exact=True).click()
+                            expect(frame.locator('#detail .hotkeyDeleteButton')).to_have_count(1)
+                            frame.locator('#detail .hotkeyDeleteButton').click()
+                            mark_preview_document(frame);previous_loads=frame_load_count(iframe)
+                            def is_delete(response):
+                                return response.request.method=='POST' and response.url.endswith(('/projects/hotkey-write','/projects/v2-static-hotkey-write','/projects/v2-file-hotkey-write'))
+                            with page.expect_response(is_delete,timeout=90000) as deleted, \
+                                 page.expect_response(is_preview,timeout=90000) as reloaded:
+                                frame.locator('#hotkeyDeleteConfirm').click()
+                            self.assertEqual(deleted.value.status,200);self.assertTrue(deleted.value.json()['ok'])
+                            assert_preview_policy(reloaded.value)
+                            frame=wait_for_frame_load(iframe,previous_loads);assert_preview_document_replaced(frame)
+                            wait_for_js_state(frame,"()=>currentMapTab==='mouse'")
+                            self.assertNotIn(b'MButton::',hotkey_source.read_bytes())
+                            self.assertFalse(frame.evaluate("()=>DATA.entries.some(e=>e.source?.endsWith('DeleteMouse.ahk')&&e.kind==='hotkey')"))
+                            self.assertEqual(files(other_root),other_before)
+                            after=files(root);activity=json.loads((root/'.map/last_modified.json').read_text('utf-8'))
                             # Same authenticated bridge with mouse-specific identity.
                             frame.evaluate("setMapTab('mouse')")
                             frame.locator('#mouseGrid .mouseName').filter(has_text='RButton').click()
@@ -523,6 +552,84 @@ class BrowserContracts(unittest.TestCase):
                         finally:page.close()
             finally:browser.close()
 
+    def test_visual_layer_logical_inputs(self):
+        """Real generated details, mouse picker, shared sources and reload."""
+        from core.visual_layers import write_visual_layer
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root);extend_mouse_fixture(root)
+                        path=root/'Hardware/Layouts/Keyboards/Laptop.json';keys=json.loads(path.read_bytes())
+                        keys['keys'].append(dict(id='f18',physical_id='Custom.f18',input='F18',label='F18',x=0,y=8,w=1,h=1))
+                        path.write_text(json.dumps(keys),encoding='utf-8')
+                        path=root/'Hardware/Layouts/Mice/Mouse.json';mouse=json.loads(path.read_bytes())
+                        for i,(ident,src) in enumerate((('f18','F18'),('f18-alt','F18'),('f17','F17'),('tab-alias','Tab'))):
+                            mouse['controls'].append(dict(id=ident,input=src,label=ident,x=i*100,y=300,w=90,h=50))
+                        path.write_text(json.dumps(mouse),encoding='utf-8')
+                        html,_,_,_=preview(pid);before=files(root/'AHK')
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            page.evaluate("setMapTab('mouse');window.layerWrites=[];addEventListener('message',e=>{if(e.data?.action==='visual-layer-write')layerWrites.push(e.data.params)})")
+                            page.locator('#mouseGrid .mouseName').get_by_text('f18',exact=True).click()
+                            expect(page.locator('#detailCreateLayer')).to_be_enabled()
+                            page.locator('#detailCreateLayer').click()
+                            expect(page.locator('#visualLayerMouseSourceLabel')).to_have_text('F18')
+                            page.locator('#visualLayerName').fill('Navigation')
+                            page.locator('#visualLayerMousePick').click()
+                            grid=page.locator('#visualLayerPickerMouse')
+                            for ident in ('f18','f18-alt','f17'):
+                                expect(grid.locator(f'g[data-control-id="{ident}"]')).to_have_attribute('data-status','available')
+                            for ident in ('lbutton','wheel-up','tab-alias'):
+                                expect(grid.locator(f'g[data-control-id="{ident}"]')).to_be_disabled()
+                            grid.locator('g[data-control-id="f18-alt"]').click()
+                            page.locator('#visualLayerConfirm').click()
+                            wait_for_js_state(page,'()=>layerWrites.length===1')
+                            req=page.evaluate('layerWrites[0]');req.pop('request_id')
+                            self.assertEqual(req['control_id'],'f18-alt');self.assertEqual(req['trigger'],'F18')
+                            state=write_visual_layer(pid,req)
+                            page.evaluate('(state)=>visualLayerFinish(state)',state)
+                            self.assertEqual(page.evaluate("visualLayerItems('F18').length"),3)
+                            self.assertTrue(page.evaluate("visualLayerItems('F18').every(item=>visualLayerStatus(item)==='inuse')"))
+                            page.evaluate("setMapTab('mouse');activeModifiers.clear();selectedKey=null;rerender()")
+                            page.locator('#mouseGrid .mouseName').get_by_text('f18',exact=True).click()
+                            self.assertTrue(page.evaluate("activeModifiers.has('F18')"))
+                            page.evaluate("setMapTab('keyboard')")
+                            self.assertEqual(page.evaluate("currentAhkLhs('p')"),'F18 & p')
+                            # Create a second, mouse-only layer and regenerate
+                            # from the real metadata, restoring the view state.
+                            page.evaluate("setMapTab('mouse');activeModifiers.clear();selectedKey='F17';rerender()")
+                            page.locator('#detailCreateLayer').click()
+                            page.locator('#visualLayerName').fill('Mouse only')
+                            page.locator('#visualLayerConfirm').click()
+                            wait_for_js_state(page,'()=>layerWrites.length===2')
+                            req=page.evaluate('layerWrites[1]');req.pop('request_id')
+                            state=write_visual_layer(pid,req)
+                            page.evaluate('(state)=>visualLayerFinish(state)',state)
+                            self.assertEqual(page.evaluate("visualLayerItems('F17').length"),1)
+                            html,_,_,_=preview(pid)
+                            from urllib.parse import quote
+                            fresh=browser.new_page(viewport={'width':1360,'height':1000})
+                            fresh.on('pageerror',lambda error:errors.append(str(error)))
+                            try:
+                                state_hash=quote(json.dumps(dict(tab='mouse',modifiers=['F17'],allLayers=False)),safe='')
+                                fresh.goto('about:blank#ahkmap-view-state='+state_hash)
+                                fresh.set_content(html,wait_until='load')
+                                self.assertTrue(fresh.evaluate("activeModifiers.has('F17')"))
+                                self.assertEqual(fresh.evaluate("currentMapTab"),'mouse')
+                                self.assertEqual(fresh.evaluate("currentAhkLhs('p')"),'F17 & p')
+                            finally:fresh.close()
+                            self.assertEqual(files(root/'AHK'),before)
+                            self.assertEqual(errors,[])
+                            print(f'Logical layer UI {family}: shared/duplicate picker, real metadata writes, mouse-only selection reload PASS',flush=True)
+                        finally:page.close()
+            finally:browser.close()
+
     def test_mouse_configurator_draft_lifecycle(self):
         """Exercise the extracted editor without submitting a layout write."""
         with sync_playwright() as pw:
@@ -568,6 +675,14 @@ class BrowserContracts(unittest.TestCase):
                             self.assertIsNone(page.evaluate('mouseCfgState'))
                             page.evaluate('openMouseConfigurator()')
                             self.assertEqual(page.evaluate('JSON.stringify(mouseCfgState)'), initial)
+                            # Real configurator duplicate action: identical AHK input, distinct ID.
+                            page.evaluate("mouseCfgSelected=new Set(['rbutton']);mouseCfgDraw()")
+                            page.locator('#mouseCfgDuplicate').click()
+                            self.assertEqual(page.evaluate("mouseCfgState.controls.filter(c=>normKey(c.input)==='rbutton').length"),2)
+                            self.assertEqual(page.evaluate('mouseCfgValidate(mouseCfgState)'), '')
+                            expect(page.locator('#mouseCfgInputWarning')).to_have_text('')
+                            # ID duplication is still invalid (case insensitive).
+                            self.assertTrue(page.evaluate("()=>{const d=mouseCfgClone(mouseCfgState);d.controls.at(-1).id='RBUTTON';return !!mouseCfgValidate(d)}"))
                             self.assertEqual(errors, [])
                         finally:
                             page.close()
@@ -575,6 +690,200 @@ class BrowserContracts(unittest.TestCase):
                         print(f'Mouse configurator draft lifecycle {family}: PASS', flush=True)
             finally:
                 browser.close()
+
+    def test_native_remap_destination_reasons(self):
+        """Both origin tabs share destination policy, including modifier combinations."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        for file,field in (('Keyboards/Laptop.json','keys'),('Mice/Mouse.json','controls')):
+                            path=root/'Hardware/Layouts'/file;layout=json.loads(path.read_bytes())
+                            item=dict(id='shared-f18',input='F18',label='F18',x=0,y=220 if field=='controls' else 8,w=70 if field=='controls' else 1,h=60 if field=='controls' else 1)
+                            if field=='keys':
+                                item['physical_id']='Custom.shared-f18';layout['input_profile']='windows-it'
+                            layout[field].append(item)
+                            if field=='controls':
+                                layout[field].append(dict(id='shared-home',input='Home',label='Home',x=80,y=220,w=70,h=60))
+                            else:
+                                layout[field].append(dict(id='shared-rbutton',physical_id='Custom.shared-rbutton',input='RButton',label='RButton',x=1,y=8,w=1,h=1))
+                            path.write_text(json.dumps(layout),encoding='utf-8')
+                        rows=[dict(physical='End',source='End',target='F14',keyboard_id='Desktop'),dict(physical='F24',source='F24',target='Shift+AltGr'),dict(physical='F11',source='F11',target='F14'),dict(physical='F10',source='F10',target='MButton')]
+                        (root/rem.SOURCE).write_bytes(rem.render(rows,family))
+                        main=root/rem.MAIN;main.write_bytes(main.read_bytes()+b'\n'+rem.INCLUDE.encode()+b'\n')
+                        meta=root/'project.json';value=json.loads(meta.read_bytes());value['visual_layers']=[dict(id='00000000-0000-4000-8000-000000000001',name='Navigation',trigger='F14')];meta.write_text(json.dumps(value),encoding='utf-8')
+                        html,data,_,_=preview(pid);before=files(root)
+                        self.assertCountEqual(data['native_remap_state']['rows'],rows)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            for lang in ('it-IT','en-US'):
+                                catalog=json.loads((ROOT/'app/localization'/f'{lang}.json').read_text('utf-8'))
+                                page.evaluate('(lang)=>setGeneralSettings({language:lang})',lang)
+                                for device in ('keyboard','mouse'):
+                                    page.evaluate("device=>{setMapTab(device);openVirtualInputModal((device==='mouse'?DATA.mouse_layout.controls:DATA.keyboard_layout.keys).find(k=>k.id==='shared-f18'))}",device)
+                                    for scoped in (False,True):
+                                        page.locator('#nativeRemapLayoutOnly').set_checked(scoped)
+                                        opts=page.locator('#nativeRemapFKeys')
+                                        for key,reason in [('F18','source_key'),('F24','already_remapped')]:
+                                            option=opts.locator(f'option[value="{key}"]');expect(option).to_be_disabled();expect(option).to_have_attribute('title',catalog['ui.native_remap.'+reason])
+                                        f14=opts.locator('option[value="F14"]')
+                                        self.assertIn('Navigation',f14.inner_text())
+                                        expect(f14).to_be_enabled();self.assertIsNone(f14.get_attribute('title'))
+                                        expect(opts.locator('option[value="F15"]')).to_be_enabled()
+                                        self.assertEqual(opts.locator('option[title="'+catalog['ui.native_remap.source_key']+'"]').count(),1)
+                                        page.locator('#nativeRemapPick').click()
+                                        page.locator('#nativeRemapMulti').uncheck()
+                                        grid=page.locator('#nativeRemapKeyboard')
+                                        expect(grid.locator('g[data-target="F11"]')).to_have_attribute('aria-disabled','true')
+                                        self.assertIn(catalog['ui.native_remap.already_remapped'],grid.locator('g[data-target="F11"] title').text_content())
+                                        end=grid.locator('g[data-target="End"]')
+                                        if device=='keyboard' and scoped:
+                                            expect(end).to_be_enabled()
+                                        else:
+                                            expect(end).to_have_attribute('aria-disabled','true')
+                                            self.assertIn(catalog['ui.native_remap.already_remapped_other_layout'],end.locator('title').text_content())
+                                        for key in ('LShift','AltGr','Numpad1','Enter'):
+                                            expect(grid.locator(f'g[data-target="{key}"]')).to_be_enabled()
+                                        page.locator('#nativeRemapMulti').check()
+                                        expect(grid.locator('g[data-target="a"]')).to_have_attribute('aria-disabled','true')
+                                        grid.locator('g[data-target="LShift"]').click()
+                                        grid.locator('g[data-target="AltGr"]').click()
+                                        expect(page.locator('#nativeRemapPickerConfirm')).to_be_enabled()
+                                        page.locator('#nativeRemapPickerConfirm').click()
+                                        expect(page.locator('#virtualInputTarget')).to_have_value('Shift+AltGr')
+                                        page.locator('#nativeRemapMousePick').click()
+                                        mousegrid=page.locator('#nativeRemapMouseGrid')
+                                        expect(mousegrid.locator('g[data-target="MButton"]')).to_have_attribute('data-status','incompatible')
+                                        self.assertIn(catalog['ui.native_remap.destination_in_use'],mousegrid.locator('g[data-target="MButton"] title').text_content())
+                                        expect(mousegrid.locator('g[data-target="RButton"]')).to_have_attribute('data-status','available')
+                                        page.keyboard.press('Escape')
+                                    page.keyboard.press('Escape')
+                            # Graphical pickers must also recognize a logical
+                            # source when it was opened from the opposite tab.
+                            for device in ('keyboard','mouse'):
+                                page.evaluate("device=>{setMapTab(device);openVirtualInputModal((device==='mouse'?DATA.mouse_layout.controls:DATA.keyboard_layout.keys).find(k=>k.input==='Home'))}",device)
+                                page.locator('#nativeRemapPick').click()
+                                grid=page.locator('#nativeRemapKeyboard')
+                                expect(grid.locator('g[data-target="Home"]')).to_have_class('newLayerKey neutral')
+                                expect(grid.locator('g[data-target="F1"]')).to_be_enabled()
+                                expect(grid.locator('g.neutral')).to_have_count(1)
+                                page.keyboard.press('Escape');page.keyboard.press('Escape')
+                                page.evaluate("device=>{setMapTab(device);openVirtualInputModal((device==='mouse'?DATA.mouse_layout.controls:DATA.keyboard_layout.keys).find(k=>k.input==='RButton'))}",device)
+                                page.locator('#nativeRemapMousePick').click()
+                                grid=page.locator('#nativeRemapMouseGrid')
+                                expect(grid.locator('g[data-target="RButton"]')).to_have_attribute('data-status','neutral')
+                                expect(grid.locator('g[data-status="neutral"]')).to_have_count(1)
+                                page.keyboard.press('Escape');page.keyboard.press('Escape')
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Native remap destination reasons {family}: both tabs, shared F14 and modifier destination, source and scope reasons, native mouse output guard PASS',flush=True)
+            finally:browser.close()
+
+    def test_shared_logical_remap_projection(self):
+        """All alias badges and original scope in the real generated UI."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        for file,field in (('Keyboards/Laptop.json','keys'),('Mice/Mouse.json','controls')):
+                            path=root/'Hardware/Layouts'/file;layout=json.loads(path.read_bytes())
+                            for i,src in enumerate(('F17','F17','Help','Sleep','InvalidInput')):
+                                item=dict(id=f'new{i}',input=src,label=f'New {i}',x=i*80 if field=='controls' else i,y=220 if field=='controls' else 8,w=70 if field=='controls' else 1,h=60 if field=='controls' else 1)
+                                if field=='keys':item['physical_id']=f'Custom.new{i}'
+                                layout[field].append(item)
+                            path.write_text(json.dumps(layout),encoding='utf-8')
+                        _,data,_,_=preview(pid)
+                        rem.write_mouse(pid,mouse_request(data,'F14','new0'),interpreter=Path('mock'))
+                        html,data,_,_=preview(pid);before=files(root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            page.evaluate("setMapTab('keyboard')")
+                            expect(page.locator('#keyboard .ahkmapVirtualIndicator')).to_have_count(2)
+                            page.evaluate("openVirtualInputModal(DATA.keyboard_layout.keys.find(k=>k.physical_id==='Custom.new1'))")
+                            expect(page.locator('#virtualInputModal')).to_be_visible()
+                            expect(page.locator('#nativeRemapLayoutOnly')).to_be_checked()
+                            expect(page.locator('#nativeRemapScopeId')).to_have_text('Mouse')
+                            expect(page.locator('#nativeRemapFKeys')).to_have_value('F14')
+                            page.keyboard.press('Escape')
+                            page.evaluate("setMapTab('mouse')")
+                            expect(page.locator('#mouseGrid .mouseNativeRemapBadge')).to_have_count(2)
+                            for loc in sorted((ROOT/'app/localization').glob('*.json')):
+                                catalog=json.loads(loc.read_text('utf-8'))
+                                page.evaluate('(loc)=>setGeneralSettings({language:loc})',loc.stem)
+                                page.evaluate("renderDetail([],'InvalidInput')")
+                                expect(page.locator('#detail button[disabled][title]').filter(has_text=catalog['ui.virtual_input.reassign'])).to_have_attribute('title',catalog['ui.native_remap.source_disabled.unsupported'])
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Shared logical remap projection {family}: duplicate badges and originating scope PASS',flush=True)
+            finally:browser.close()
+
+    def test_layer_disabled_reasons(self):
+        """Actual generated details and all localized create-layer reasons."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root);extend_mouse_fixture(root)
+                        path=root/'Hardware/Layouts/Mice/Mouse.json';mouse=json.loads(path.read_bytes())
+                        mouse['controls'] += [dict(id='f18',input='F18',label='F18',x=0,y=0,w=20,h=20),dict(id='mbutton-alt',input='MButton',label='Duplicate middle',x=0,y=0,w=20,h=20)]
+                        path.write_text(json.dumps(mouse),encoding='utf-8')
+                        html,_,_,_=preview(pid);before=files(root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            for loc in sorted((ROOT/'app/localization').glob('*.json')):
+                                catalog=json.loads(loc.read_text('utf-8'))
+                                page.evaluate('(loc)=>setGeneralSettings({language:loc})',loc.stem)
+                                for device,control,reason in [('mouse','LButton','primary'),('mouse','WheelUp','wheel'),('keyboard','Tab','modifier')]:
+                                    page.evaluate("([device,control])=>{setMapTab(device);renderDetail([],control)}",[device,control])
+                                    button=page.locator('#detailCreateLayer');expected=catalog['ui.layer.create_disabled.'+reason]
+                                    expect(button).to_be_disabled();expect(button).to_have_attribute('title',expected)
+                                    expect(button.locator('..')).to_have_attribute('title',expected)
+                                    expect(button.locator('..')).to_have_attribute('tabindex','0')
+                                for reason in ('readonly','incompatible','inuse','pending','not_writable','limit','no_selection'):
+                                    result=page.evaluate(r"""reason=>{
+                                        const key=DATA.keyboard_layout.keys.find(k=>k.input==='Y');
+                                        const state=DATA.visual_layer_state,oldRows=state.rows,oldToken=state.token,oldPending=visualLayerPending;
+                                        let item=key;
+                                        try{
+                                            if(reason==='readonly')item={...key,configurable:false};
+                                            if(reason==='incompatible')item={...key,input:'X'.repeat(81)};
+                                            if(reason==='inuse')state.rows=[{id:'probe',name:'Probe',trigger:'Y'}];
+                                            if(reason==='pending')visualLayerPending={};
+                                            if(reason==='not_writable')state.token=null;
+                                            if(reason==='limit')state.rows=Array.from({length:256},()=>({}));
+                                            if(reason==='no_selection')item=null;
+                                            const host=document.createElement('div');host.innerHTML=visualLayerCreateButton(item);
+                                            return [visualLayerCreateReason(item),host.querySelector('button').disabled,host.firstElementChild.title];
+                                        }finally{state.rows=oldRows;state.token=oldToken;visualLayerPending=oldPending;}
+                                    }""",reason)
+                                    self.assertEqual(result,[reason,True,catalog['ui.layer.create_disabled.'+reason]])
+                                for device,control in [('keyboard','Y'),('mouse','F18'),('mouse','MButton')]:
+                                    page.evaluate("([device,control])=>{setMapTab(device);renderDetail([],control)}",[device,control])
+                                    expect(page.locator('#detailCreateLayer')).to_be_enabled()
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Layer disabled reasons {family}: all 11 locales PASS',flush=True)
+            finally:browser.close()
 
     def test_keyboard_configurator_draft_lifecycle(self):
         """Exercise the extracted editor without submitting a layout write."""

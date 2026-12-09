@@ -86,10 +86,11 @@ def inject_visual_layers(html, pid):
 def _eligible(data, physical_id, current, rows, *, control_id=None):
     editor = data.get('keymap_editor') or {}
     if control_id is not None:
-        from core.native_remaps import _mouse_source
         controls = (data.get('mouse_layout') or {}).get('controls', [])
-        matches = [c for c in controls if c.get('id') == control_id]
-        if len(matches) != 1 or not _mouse_source(matches[0], controls):
+        # A layer is keyed by its effective logical input, not a physical
+        # control. Only the graphical selection ID must be unambiguous.
+        matches = [c for c in controls if str(c.get('id', '')).casefold() == control_id.casefold()]
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', control_id) or len(matches) != 1 or matches[0].get('id') != control_id:
             raise ProjectError('Visual layer key unavailable')
         item = matches[0]
         source = item.get('input') or ''

@@ -66,7 +66,8 @@ python -B build/test_packaging.py
 ```
 
 The smoke test checks the clean portable with disposable v1/v2 projects, including
-rendering, export/import and snapshots; it never executes AHK. The packaging
+rendering, byte-exact export/import and snapshot restore, recovery backups,
+stale-preview rejection and private-state isolation; it never executes AHK. The packaging
 regression checks the archive verifier and failure paths without network access.
 Real Windows interpreter, launch and hardware testing is separate. Never use a
 personal installation for validation.

@@ -285,10 +285,6 @@ def _create_base(name, family, *, archive_source=None, tray_tooltip=None):
             raw = (TEMPLATES / family / source).read_bytes()
             (stage / target).write_bytes(raw)
         if family == 'v1':
-            guides = TEMPLATES / 'v1' / 'guides'
-            for folder in ('Hotkeys', 'Apps', 'Lib'):
-                shutil.copyfile(guides / f'{folder}.md', stage / 'AHK' / folder / 'README.md')
-            shutil.copyfile(guides / 'Resources.md', stage / 'Resources' / 'README.md')
             shutil.copyfile(ENGINE_V1, stage/'AHK/_runtime/Keymaps.ahk')
             value = {'state':'installed','relative_path':'AHK/_runtime/Keymaps.ahk',
                      'revision':'v1-native-output',

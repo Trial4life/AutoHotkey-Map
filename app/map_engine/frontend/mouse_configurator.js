@@ -60,8 +60,6 @@ function mouseCfgInspector(){
   const previous=(MOUSE_LAYOUT.controls||[]).find(c=>c.id===item.id);
   const warns=[];
   if(!nonConfigurable&&previous&&previous.input!==item.input)warns.push(`Input originale: ${previous.input}. Le associazioni mostrate nella Map potrebbero cambiare.`);
-  const duplicates=item.input?mouseCfgState.controls.filter(c=>c.id!==item.id&&String(c.input).toLowerCase()===String(item.input).toLowerCase()):[];
-  if(!nonConfigurable&&duplicates.length)warns.push(`Input duplicato con ${duplicates.map(c=>c.label||c.id).join(', ')}.`);
   mouseCfgEl('mouseCfgInputWarning').textContent=warns.join(' ');
 }
 function mouseCfgDraw(){
@@ -196,8 +194,8 @@ function mouseCfgEnd(){
 }
 function mouseCfgUndoAction(){if(!mouseCfgUndo.length||mouseCfgBusy)return;const indices=mouseCfgState.controls.map((c,i)=>mouseCfgSelected.has(c.id)?i:-1).filter(i=>i>=0);mouseCfgRedo.push(mouseCfgClone(mouseCfgState));mouseCfgState=mouseCfgUndo.pop();mouseCfgSelected=new Set(indices.map(i=>mouseCfgState.controls[i]?.id).filter(Boolean));mouseCfgDraw()}
 function mouseCfgRedoAction(){if(!mouseCfgRedo.length||mouseCfgBusy)return;const indices=mouseCfgState.controls.map((c,i)=>mouseCfgSelected.has(c.id)?i:-1).filter(i=>i>=0);mouseCfgUndo.push(mouseCfgClone(mouseCfgState));mouseCfgState=mouseCfgRedo.pop();mouseCfgSelected=new Set(indices.map(i=>mouseCfgState.controls[i]?.id).filter(Boolean));mouseCfgDraw()}
-function mouseCfgAdd(){mouseCfgMutate(()=>{const id=mouseCfgUniqueId('nuovo'),geo=mouseCfgBounds(),item={id,input:'F18',label:'Nuovo',x:mouseCfgRound(Math.max(0,geo.w-125)),y:mouseCfgRound(Math.max(0,geo.h-69)),w:120,h:64,_editor_draft:true};mouseCfgState.controls.push(item);mouseCfgSelected=new Set([id])});mouseCfgStatus('Controllo aggiunto · assegna un input AHK univoco prima di salvare.');}
-function mouseCfgDuplicate(){const rows=mouseCfgSelectedControls();if(!rows.length)return;mouseCfgMutate(()=>{const ids=[];for(const item of rows){const copy=mouseCfgClone(item);copy.id=mouseCfgUniqueId(draftKeySlug(copy.label||copy.input,'mouse-key'));copy._editor_draft=true;delete copy._editor_manual_id;copy.x=Math.min(mouseCfgBounds().w-copy.w,Math.max(0,copy.x+mouseCfgSnapValue*2));copy.y=Math.min(mouseCfgBounds().h-copy.h,Math.max(0,copy.y+mouseCfgSnapValue*2));mouseCfgState.controls.push(copy);ids.push(copy.id)}mouseCfgSelected=new Set(ids)});mouseCfgStatus('Copia creata · verifica gli input duplicati prima di salvare.');}
+function mouseCfgAdd(){mouseCfgMutate(()=>{const id=mouseCfgUniqueId('nuovo'),geo=mouseCfgBounds(),item={id,input:'F18',label:'Nuovo',x:mouseCfgRound(Math.max(0,geo.w-125)),y:mouseCfgRound(Math.max(0,geo.h-69)),w:120,h:64,_editor_draft:true};mouseCfgState.controls.push(item);mouseCfgSelected=new Set([id])});mouseCfgStatus(t('ui.mouse.control_added'));}
+function mouseCfgDuplicate(){const rows=mouseCfgSelectedControls();if(!rows.length)return;mouseCfgMutate(()=>{const ids=[];for(const item of rows){const copy=mouseCfgClone(item);copy.id=mouseCfgUniqueId(draftKeySlug(copy.label||copy.input,'mouse-key'));copy._editor_draft=true;delete copy._editor_manual_id;copy.x=Math.min(mouseCfgBounds().w-copy.w,Math.max(0,copy.x+mouseCfgSnapValue*2));copy.y=Math.min(mouseCfgBounds().h-copy.h,Math.max(0,copy.y+mouseCfgSnapValue*2));mouseCfgState.controls.push(copy);ids.push(copy.id)}mouseCfgSelected=new Set(ids)});mouseCfgStatus(t('ui.mouse.control_duplicated'));}
 function mouseCfgDelete(){if(!mouseCfgSelected.size)return;mouseCfgMutate(()=>{mouseCfgState.controls=mouseCfgState.controls.filter(c=>!mouseCfgSelected.has(c.id));mouseCfgSelected.clear()})}
 function mouseCfgCopy(){mouseCfgClipboard=mouseCfgSelectedControls().map(mouseCfgClone)}
 function mouseCfgPaste(){if(!mouseCfgClipboard.length)return;mouseCfgMutate(()=>{const ids=[];for(const item of mouseCfgClipboard){const copy=mouseCfgClone(item);copy.id=mouseCfgUniqueId(draftKeySlug(copy.label||copy.input,'mouse-key'));copy._editor_draft=true;delete copy._editor_manual_id;copy.x=Math.max(0,Math.min(mouseCfgBounds().w-copy.w,copy.x+mouseCfgSnapValue*2));copy.y=Math.max(0,Math.min(mouseCfgBounds().h-copy.h,copy.y+mouseCfgSnapValue*2));mouseCfgState.controls.push(copy);ids.push(copy.id)}mouseCfgSelected=new Set(ids)})}
@@ -211,17 +209,13 @@ function mouseCfgValidate(data){
  if(!Array.isArray(data.controls)||!data.controls.length)return 'Il layout deve contenere almeno un controllo.';
  const geo=data.geometry||{},w=Number(geo.canvas_width),h=Number(geo.canvas_height);
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<50||h<50||w>5000||h>5000)return 'Dimensioni del canvas non valide.';
- const ids=new Set(),inputs=new Set();
+ const ids=new Set();
  for(const c of data.controls){
    if(c.configurable!==undefined&&typeof c.configurable!=='boolean')return `${c.id}: configurabilità non valida.`;
    if(c.firmware_note!==undefined&&(typeof c.firmware_note!=='string'||c.firmware_note.length>500))return `${c.id}: tooltip non valido (massimo 500 caratteri).`;
    if(!c.id||ids.has(String(c.id).toLowerCase()))return 'ID controllo duplicato o mancante.';
    ids.add(String(c.id).toLowerCase());
    if(typeof c.input!=='string'||(c.input!==''&&!/^[A-Za-z0-9_]+$/.test(c.input)))return `Input AHK non valido: ${c.label||c.id}.`;
-   if(c.input){
-     if(inputs.has(c.input.toLowerCase()))return `Input AHK duplicato: ${c.input}.`;
-     inputs.add(c.input.toLowerCase());
-   }
    if(!['x','y','w','h'].every(f=>Number.isInteger(c[f])))return `Coordinate di ${c.id}: servono pixel interi.`;
    if(c.x<0||c.y<0||c.w<10||c.h<10||c.x+c.w>w||c.y+c.h>h)return `${c.label||c.id}: controllo fuori dal canvas.`;
  }

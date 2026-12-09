@@ -67,8 +67,7 @@ on test failure); it does not publish releases or upload user projects. A failed
 runtime download, browser installation or missing required result is not a PASS.
 Compare payload manifests rather than assuming byte-identical ZIPs across
 unqualified Python/zlib versions. Native AHK and functional acceptance remain
-separate Windows gates. The workflow requires a first successful hosted run to
-establish hosted-environment qualification.
+separate Windows gates. Both hosted jobs must pass for the candidate commit.
 
 ## Contracts
 
@@ -81,17 +80,18 @@ establish hosted-environment qualification.
 | `legacy_hotstring.py` | v1 Base writer, shared hotstring source transformations, stale/duplicate edits, rollback and isolation |
 | `legacy_keymap.py` | v1 output writer, shared output edit contract, BOM/CRLF and unchanged Chr/comment assignments, named layers |
 | `legacy_transactions.py` | Hash guards, missing validator, rejected commit, crash recovery, path isolation |
-| `build/test_packaging.py`, `build/smoke_test.py` | Existing packaging tests and clean candidate portable smoke |
+| `build/test_packaging.py`, `build/smoke_test.py` | Packaging tests and clean candidate portable smoke, including byte-exact snapshot restore, automatic recovery backup, stale/confirmation rejection and export/import isolation |
 
 Interpreter checks in writer tests are simulated explicitly. They do not prove
-AHK syntax validity or runtime behavior. Three browser tests load generated HTML as a standalone document. A fourth test
-opens the real local shell and sandboxed preview, exercises the native keyboard
-remap bridge and observes actual HTTP requests and source changes. The test
-requires Chromium navigation to loopback; a browser policy blocking localhost
-is a failed prerequisite, not a passing or skipped test. HTTP auth and write
-checks also run independently using real local Python HTTP requests. Coverage
-is limited to this bridge; native Windows AHK execution and other writer
-bridges remain separate gates. Localization parity checks keys, not
+AHK syntax validity or runtime behavior. Generated-document browser contracts
+exercise rendered HTML, including remap, layer, hardware and editor behavior.
+Live contracts open the real local shell and sandboxed preview, exercise keyboard
+and mouse remap writes and the v2 context picker, and observe actual HTTP
+requests. They require Chromium navigation to loopback; a browser policy
+blocking localhost is a failed prerequisite, not a passing or skipped test. HTTP
+auth and write checks also run independently using real local Python HTTP
+requests. Native Windows AHK execution and untested writer bridges remain
+separate gates. Localization parity checks keys, not
 translation quality. These are targeted regressions, not a full security audit.
 
 ## Golden hashes
@@ -255,9 +255,10 @@ keyboard/mouse labels, cancellation and detail-origin preselection.
 
 `test_ui_new_file_category` exercises both AHK families with real linked
 Hotkeys and Apps files, the disabled upper Category and Context in new-file
-mode, the actual Hotkeys default in both selectors on entry (including from
-Apps), lower Category changes, busy/unbusy and localization transitions,
-save eligibility and return to existing files.
+mode, preservation of the upper browse category on entry (including from Apps),
+initially unselected lower Category and Context prompts, explicit lower Category
+selection, busy/unbusy and localization transitions, save eligibility and return
+to existing files (final behavior qualified in S05-UI Fix2).
 `test_ui_scoped_details_and_hardware_drafts` uses actual parsed global and
 layout-scoped keyboard and mouse remaps; checks the compact scope descriptions
 and checkbox wording in all 11 languages, action/description separation at
@@ -292,3 +293,41 @@ remain equal to the previous baseline.
   covers modal lifecycle independently. Hosted CI and Windows acceptance are
   required for the live path; native Windows window enumeration is not tested
   by synthetic fixtures.
+
+## S07 release qualification
+
+The existing portable smoke group additionally checks a real stopped-project
+snapshot restore and project archive round trip for each AHK family. It uses
+disposable projects, a changed Main, an added resource and a removed binary
+resource. The test compares complete archive-scope bytes, checks that a stale
+preview or missing confirmation cannot change project or registry files, and
+verifies the pre-restore recovery snapshot and preserved private `.map` state.
+Import must assign an independent ID and name while preserving all other
+project files and metadata except the creation timestamp; private state and
+snapshot history must not be copied. These are storage-layer contracts, not
+proof of Windows process stop/restart, live snapshot UI behavior or native AHK
+execution. The ten strict runner groups, Golden Master, approved feature/UI
+deltas and terminal status behavior are unchanged.
+
+### S07 Fix — shared device input diagnostics and clean templates
+
+`test_shared_mouse_layout_inputs` originally covered the conservative shared-source policy; S07 Fix2 deliberately supersedes those assertions with one logical rule across duplicate keyboard and mouse controls. Actual layout Save accepts shared logical mouse inputs with distinct IDs. Loss of the last managed mouse source is still refused without project mutation. S07 Fix5 supersedes the former exclusion of duplicate mouse inputs from visual-layer creation; one logical trigger can have multiple representations. Native interpreter calls are simulated; layout parsing and transaction guards are real. The configurator draft lifecycle now verifies duplicate creation and retained unique ID validation. `test_layer_disabled_reasons` checks generated disabled-button tooltips and focusable wrappers in all 11 languages, including read-only input, primary click, wheel, reserved modifier, incompatible/occupied input, unavailable/pending state, the layer count limit and absent selection.
+
+The original RC3 reference and both qualified S05 delta files remain immutable. `expected_s07fix_delta.json` records only the 12 intentionally changed HTML hashes in the original fixtures, with exact predecessor hashes. DATA, summaries and generated scripts remain unchanged for those fixtures. The new clean portable smoke requires both project families to create the same five directories without generated README guides and exercises preservation of an existing project README through the snapshot/archive round trip.
+
+### S07 Fix2 — logical native remap identity and tab restoration
+
+The shared-input contract covers both families, cross-tab create/edit/restore, one rule for duplicated F17, mouse-origin F18 with preserved scope, inactive overlapping scopes, stale hashes, reverse VK conflicts, Help/Sleep and protected/unknown inputs. It also checks native mouse-button duplicates and safe layout edits. `test_shared_logical_remap_projection` exercises the generated UI and original scope controls in Chromium. The live native-remap bridge deletes a real included mouse hotkey after a keyboard remap and asserts that Mouse stays selected. Native interpreter calls remain simulated; actual Windows input and release behavior require acceptance. The RC3 and earlier approved references remain immutable; `expected_s07fix2_delta.json` records the separately reviewed logical eligibility and HTML changes.
+
+
+### S07 Fix3 — destination explanations
+
+`test_native_remap_destination_reasons` checks both AutoHotkey families with a shared logical F18 source, an inactive keyboard-layout rule targeting a visual layer (F14), and an existing global F24 remap. In Italian and English, the F-key dropdown distinguishes the actual source, a scope conflict, an existing remap and an available target, for both global and layout-specific mode. The graphical keyboard and mouse pickers identify the actual logical source regardless of origin tab; conservative VK conflict aliases are not presented as the same source. Existing eligibility, writer guards, scope semantics and layer metadata are unchanged. `expected_s07fix3_delta.json` records only the reviewed diagnostic DATA and picker HTML changes; prior references remain immutable.
+
+## S07 Fix4 — shared destination policy
+
+The previous mouse-origin shared-destination guard is superseded for keyboard-class outputs. Both origin tabs use the same target policy and retain scope-aware source, chain, cycle, legacy and exclusive native mouse-button output checks. The expanded destination-reason browser contract covers both families and both origin tabs, alternative F14 and Shift+AltGr destinations, the actual source, inactive layout ownership, modifier-only combination mode and the graphical pickers. `test_native_remap_shared_destinations_and_end` exercises actual staged writes and layout alias saves in both orders, with a distinct Numpad1 hotkey and genuine End/VK/scan conflict checks. Native AHK validation is simulated; physical Windows input and release behavior require acceptance. `expected_s07fix4_delta.json` records the separately reviewed eligibility and diagnostic changes without modifying earlier references.
+
+### S07 Fix5 — logical visual layers
+
+Visual layer creation, source inventory and restored filters use both active layouts without a mouse-button whitelist. Repeated inputs are alternative visual representations of one metadata record, not independent hooks. Primary click, wheel events, non-configurable controls, reserved triggers and existing layer ownership remain protected. The new both-family backend contract exercises metadata creation, duplicate and stale rejection, rename, native prefix writes and deletion without mutating AHK during layer operations. The generated-document Browser contract exercises actual mouse details, duplicated F18 picker controls, a mouse-only F17 layer and filter restoration. Native interpreter validation is simulated in the writer tests; Windows press/release acceptance remains separate. `expected_s07fix5_delta.json` records only the reviewed HTML changes; prior references are immutable.

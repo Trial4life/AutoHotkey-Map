@@ -78,7 +78,7 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 
 - Standard layers include Shift, AltGr, Shift+AltGr, Ctrl, Alt and Win. The four native character-output maps are Base, Shift, AltGr and Shift+AltGr.
 - Select an eligible keyboard key or mouse button and choose **Create layer** to name its logical input. The New layer dialog has separate keyboard and mouse trigger pickers; the latter uses the active mouse layout. Open **Layers…** from either the Keyboard or Mouse tab to review the same layers, triggers, source keys and counts.
-- A visual layer is metadata, not a new execution engine. Removing it does not itself delete all native hotkeys; review separate destructive actions and confirmations.
+- Layer trigger eligibility is independent of the originating layout: F18 emitted by a mouse and F18 on a keyboard can represent the same layer, as can duplicate controls. Primary click, wheel events, standard modifiers and other reserved triggers remain protected. A visual layer is metadata, not a new execution engine. Removing it does not itself delete all native hotkeys; review separate destructive actions and confirmations.
 
 ![Layer manager showing F14 with alternative F9 and F14 sources](images/09-layer-manager.png)
 
@@ -93,9 +93,11 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 
 1. Select the physical source and choose **Reassign key**.
 2. Pick one allowed logical destination using the keyboard or mouse controls. The keyboard picker shows a full keyboard and the mouse destination picker uses a standard template. Eligible keyboard inputs and RButton, MButton, XButton1 and XButton2 can be used as sources or compatible destinations; LButton and wheel events are excluded from native remapping. The actual picker applies additional ownership and compatibility checks. Optionally limit the remap to the selected keyboard or mouse layout. Read the warning before saving.
-3. Test the input and release behavior on Windows. Use the same control to restore the original input.
+3. Test the input and release behavior on Windows. Use any matching control to restore the original input.
 
-Reassignment replaces the source's ordinary behavior, including other modifier combinations. Simultaneous presses from multiple sources toward the same logical input are not supported. The picker blocks reserved, occupied or incompatible inputs, chains and cycles. A visual layer alone does not block a remap; existing hotkeys or outputs on the source can.
+Reassignment replaces the source's ordinary behavior, including other modifier combinations. Different sources may share a compatible keyboard-class destination, including a modifier combination, regardless of the originating tab. They are alternative inputs, not a simultaneous-hold mechanism: the first release may release the shared output. Native mouse-button destinations retain exclusive ownership in overlapping scopes. The picker protects actual remap sources, reserved or incompatible inputs, chains and cycles. Combination mode selects only supported modifiers, not arbitrary shortcuts. A visual layer alone does not block a remap; existing hotkeys or outputs on the source can.
+
+A mouse that emits F13–F24 sends keyboard-class inputs, not distinct native mouse buttons. The managed remap editor accepts supported logical sources from either layout, including Help and Sleep. Multiple controls in one or both layouts can represent the same input: saving, editing or restoring one remap affects all matching controls and the same native AHK rule. Sleep is hardware-dependent and may not emit an interceptable press/release; check AutoHotkey KeyHistory and test on Windows. The source must have a supported AHK identity and normal release semantics. Unknown names, unqualified raw VK/SC codes, protected sources and occupied inputs are not accepted. The layer-creation editor applies the same visual-layer trigger rules across both devices; native hotkey editing and remap eligibility are separate. Disabled details actions explain their current restriction in a tooltip.
 
 ### Layout-specific remapping
 
@@ -106,7 +108,7 @@ Choose **Limit to the selected keyboard layout** or the corresponding mouse opti
 | End | F14 | Lenovo ThinkPad L15 (`Lenovo-ThinkPad-L15`) |
 | End | F15 | Another keyboard layout |
 
-A global `End` remap would overlap these variants and is refused. The existing source eligibility and no-chain/no-cycle rules still apply. To edit or restore a scoped remap, select its layout and open the same key's remap editor; the other layouts are unaffected. Remove the scoped remaps before deleting their layout. The Map shows the remaps applicable to the selected layout, not all other layouts at once. Existing global remaps retain their behavior. The scope belongs to native remaps only, not hotkeys, hotstrings, outputs or visual layers.
+A global `End` remap would overlap these variants and is refused. The existing source eligibility and no-chain/no-cycle rules still apply. To edit or restore a scoped remap, select its original layout and open any matching key or mouse control. Editing from the other tab preserves the rule’s original scope kind. Remove the scoped remaps before deleting their layout. The Map shows the remaps applicable to the selected layout, not all other layouts at once. Existing global remaps retain their behavior. The scope belongs to native remaps only, not hotkeys, hotstrings, outputs or visual layers.
 
 The runtime reads the relevant keyboard and mouse IDs from `Hardware/[Local]/active.ini` for the remap session. Restart Main after changing the selected layout; the Map-managed automatic restart preference can apply successful changes. If you launch Main independently, stop and restart it yourself. Do not change layouts or restart while holding remapped keys. Missing local selection leaves layout-specific rules inactive; explicitly select a layout in the Map. The selection refers to a Map layout, not the physical device that emitted a keystroke. Multiple attached keyboards or mice can be affected by the active rule. A mouse can activate a logical keyboard prefix (for example RButton remapped to F13 for `F13 & p`); test actual hold/release and shortcut behavior. No extra driver is used.
 

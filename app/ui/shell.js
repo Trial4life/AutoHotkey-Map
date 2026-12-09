@@ -1304,8 +1304,10 @@ if(projectSelectionPending){
    if(!previewProject)return;
    resetMapLoadWatchdog();
    sendMapPreferences();
-   if(pendingLayoutTab && $('preview-frame').contentWindow)
+   if(pendingLayoutTab && $('preview-frame').contentWindow){
      $('preview-frame').contentWindow.postMessage({app:'AutoHotkeyMap',action:'restore-tab',tab:pendingLayoutTab},'*');
+     pendingLayoutTab=null; // one-shot: never override a later hotkey reload
+   }
    if(pendingLayoutEdit && $('preview-frame').contentWindow){
      $('preview-frame').contentWindow.postMessage({app:'AutoHotkeyMap',action:'restore-device-editor',kind:pendingLayoutEdit},'*');
      pendingLayoutEdit=null; // one-shot: no surprise modal on later refresh

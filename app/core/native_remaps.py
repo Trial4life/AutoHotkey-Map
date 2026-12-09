@@ -34,7 +34,18 @@ def literal(value):
 # The supported alphabet is derived from shipped input profiles, not a hardcoded punctuation list.
 # Custom one-character profile inputs are admitted by the same validation rule.
 def valid_source(value):
-    return value in SOURCES.values() or literal(value)
+    return value in SOURCES.values() or literal(value) and value.casefold() not in EXCLUDED
+
+
+def logical_source(value):
+    """Canonical source name, independent of graphical device. Unknown code is never emitted."""
+    value=str(value or '')
+    token=value.casefold()
+    if token in EXCLUDED or token in DESTINATION_EXCLUDED:return None
+    numpad=next((k for k in NUMPAD_SOURCE if token in (k.casefold(),NUMPAD_OFF.get(k,k).casefold())),None)
+    if numpad:return NUMPAD_SOURCE[numpad]
+    token={'escape':'esc','bs':'backspace','del':'delete','ins':'insert','prior':'pgup','next':'pgdn'}.get(token,token)
+    return SOURCES.get(token) or (value.lower() if literal(value.lower()) else None)
 
 def valid_target(value):
     return value in TARGETS or value in MOUSE_BUTTONS or literal(value) or bool(compound_keys(value))
@@ -79,7 +90,7 @@ def remap_lines(src,target,family, *, legacy_fkeys=False, mouse=False):
     # Use the same explicit event contract as compound modifier remaps.
     # Preserve the keyboard's native shorthand for arbitrary literal glyphs.
     # Explicit event pairs are used for named destinations and F-key prefixes.
-    if not keys and ((mouse and not literal(target)) or target in MOUSE_BUTTONS or (not legacy_fkeys and re.fullmatch(r'F(?:[1-9]|1[0-9]|2[0-4])',target))):
+    if not keys and ((src in MOUSE_SOURCES and not literal(target)) or target in MOUSE_BUTTONS or (not legacy_fkeys and re.fullmatch(r'F(?:[1-9]|1[0-9]|2[0-4])',target))):
         keys=(GENERIC_TARGETS.get(target,target),)
     if not keys:
         return [f'{lhs}::{ahk_glyph(GENERIC_TARGETS.get(target,target))}\n']
@@ -88,7 +99,7 @@ def remap_lines(src,target,family, *, legacy_fkeys=False, mouse=False):
     def line(header,sequence):
         if family=='v1':return f'{header}::SendEvent, {sequence}\n'
         return f'{header}::SendEvent("{sequence}")\n'
-    if not mouse and target in MOUSE_BUTTONS:
+    if src not in MOUSE_SOURCES and target in MOUSE_BUTTONS:
         # A keyboard auto-repeat must not generate repeated mouse clicks.
         if family=='v1':
             first=f'*{lhs}::\n    if not GetKeyState("{target}")\n        SendEvent, {down}\n    return\n'
@@ -109,13 +120,16 @@ TARGETS=tuple(dict.fromkeys([*STANDARD_MODIFIER_TARGETS,*GENERIC_TARGETS,*ALTGR_
 # Literal keyboard inputs with an ordinary down/up contract. Character keys
 # are admitted only after checking actual project hotkeys/outputs and layout.
 SOURCES={s.casefold():s for s in (*VIRTUAL_SOURCES, 'Esc','Backspace', *'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') if s.casefold() not in EXCLUDED}
-SOURCES.update({s.casefold():s for s in (*CHAR_SC.values(),*NUMPAD_SOURCE.values())})
+SOURCES.update({s.casefold():s for s in (*CHAR_SC.values(),*NUMPAD_SOURCE.values(), 'Help','Sleep','RButton','MButton','XButton1','XButton2')})
 # Physical aliases of the navigation and function keys (including VK forms).
 NAMED_SC=dict(zip(('home','end','pgup','pgdn','insert','delete','up','down','left','right','esc','backspace','appskey'),('147','14f','149','151','152','153','148','150','14b','14d','001','00e','15d')))
 NAMED_VK=dict(zip(('home','end','pgup','pgdn','insert','delete','up','down','left','right','esc','backspace','appskey'),('24','23','21','22','2d','2e','26','28','25','27','1b','08','5d')))
 NAMED_SC.update({f'f{i}':f'{(0x3a+i if i<=10 else 0x57+i-11 if i<=12 else 0x64+i-13 if i<=23 else 0x76):03x}' for i in range(1,25)})
 NAMED_VK.update({f'f{i}':f'{0x6f+i:02x}' for i in range(1,25)})
+# Win32 VK identities of the remaining documented named input events.
+NAMED_VK.update(dict(zip(('browser_back','browser_forward','browser_refresh','browser_stop','browser_search','browser_favorites','browser_home','volume_mute','volume_down','volume_up','media_next','media_prev','media_stop','media_play_pause','launch_mail','launch_media','launch_app1','launch_app2'),(f'{n:02x}' for n in range(0xa6,0xb8)))))
 
+@lru_cache(maxsize=4096)
 def equivalent(token):
     value=token.casefold();out={value}
     for name,sc in NUMPAD_SOURCE.items():
@@ -123,17 +137,17 @@ def equivalent(token):
         if value in group:out|=group
     for name,sc in NAMED_SC.items():
         if value in {name,'sc'+sc}:out|={name,'sc'+sc}
-    return out
+    return frozenset(out)
 
 def source_identity(item,base=None):
     phys=item.get('physical_id');src=str(item.get('input') or '')
-    if src.casefold() in EXCLUDED or item.get('configurable') is False:return None
+    if src.casefold() in EXCLUDED|DESTINATION_EXCLUDED or item.get('configurable') is False:return None
     numpad=next((k for k in NUMPAD_SOURCE if k.casefold()==src.casefold()),None)
     if numpad:return NUMPAD_SOURCE[numpad]
     if phys in CHAR_SC:
         value=str(base or src).lower()
         return value if literal(value) else None
-    return SOURCES.get(src.casefold())
+    return logical_source(src)
 
 def native_base(item,layout,profile):
     phys=item.get('physical_id');base=(profile.get('keys',{}).get(phys) or {}).get('base',item.get('input',''))
@@ -187,10 +201,11 @@ def valid_mouse_target(target):
 
 @lru_cache(maxsize=4096)
 def mouse_equivalent(token):
-    """Conservative named/VK/scan equivalence for mouse-related conflicts.
+    """Direct named/VK/scan aliases for source-header conflict checks.
 
-    Keep historical keyboard-only equivalence unchanged. A generic modifier
-    is conservatively considered to overlap either side of that family.
+    A shared VK does not make two named physical inputs equivalent (e.g.
+    End and NumpadEnd). A bare VK header can still match either input.
+    Generic modifier aliases remain conservative.
     """
     parts=compound_keys(token)
     if parts:
@@ -198,37 +213,47 @@ def mouse_equivalent(token):
     aliases=[{name.casefold(),vk} for name,vk in MOUSE_VK.items()]
     aliases.extend({key, f'vk{ord(key.upper()):02x}'} for key in 'abcdefghijklmnopqrstuvwxyz0123456789')
     aliases.extend({CHAR_SC[phys].casefold(),vk.casefold()} for phys,vk in LEGACY_HOTKEY_VK.items())
+    aliases.extend({name,'vk'+vk} for name,vk in NAMED_VK.items())
     aliases.extend({name,'sc'+scan,'vk'+NAMED_VK[name]} for name,scan in NAMED_SC.items() if name in NAMED_VK)
     aliases.extend({name.casefold(),'vk'+vk,'sc'+NUMPAD_SC[name]} for name,vk in NUMPAD_VK.items())
     aliases.extend({name.casefold(),NUMPAD_OFF[name].casefold(),'vk'+vk,'sc'+NUMPAD_SC[name]} for name,vk in NUMPAD_OFF_VK.items())
-    aliases.extend(({'esc','escape'}, {'pgup','prior'}, {'pgdn','next'}, {'delete','del'}, {'insert','ins'}, {'backspace','bs'},
-                    {'space','vk20','sc039'}, {'tab','vk09','sc00f'}, {'enter','return','numpadenter','vk0d','sc01c','sc11c'},
+    aliases.extend(({'help','vk2f'}, {'sleep','vk5f','sc15f'}, {'esc','escape'}, {'pgup','prior'}, {'pgdn','next'}, {'delete','del'}, {'insert','ins'}, {'backspace','bs'},
+                    {'space','vk20','sc039'}, {'tab','vk09','sc00f'}, {'enter','return','vk0d','sc01c'}, {'numpadenter','vk0d','sc11c'},
                     {'capslock','vk14','sc03a'}, {'numlock','vk90','sc145'}, {'scrolllock','vk91','sc046'}, {'printscreen','vk2c','sc137'},
                     {'ctrl','control','lctrl','rctrl','lcontrol','rcontrol','vk11','vka2','vka3','sc01d','sc11d'},
                     {'shift','lshift','rshift','vk10','vka0','vka1','sc02a','sc036'},
                     {'alt','lalt','ralt','vk12','vka4','vka5','sc038','sc138'},
                     {'win','lwin','rwin','vk5b','vk5c','sc15b','sc15c'}))
     result=equivalent(token)
-    # One physical identity may be represented by several named aliases.
-    while True:
-        expanded=result.union(*(group for group in aliases if result&group))
-        if expanded==result:return frozenset(result)
-        result=expanded
+    return result.union(*(group for group in aliases if result&group))
+
+
+@lru_cache(maxsize=4096)
+def record_tokens(token):
+    # Canonical managed records do not contain raw VK sources/destinations.
+    # Keep physical names/scans, not shared VKs, when comparing two records.
+    return frozenset(t for t in mouse_equivalent(token) if not re.fullmatch(r'vk[0-9a-f]{2}',t))
+
+
+def _exclusive_destination(target):
+    # Keep the qualified native mouse-button output guard: held button
+    # state and keyboard auto-repeat/click handling are not interchangeable.
+    return target in MOUSE_BUTTONS
 
 
 def _pair_conflict(a,b):
     if not overlaps(a,b):return None
-    eq=mouse_equivalent if mouse_related(a) or mouse_related(b) else equivalent
+    eq=record_tokens
     if eq(a['source'])&eq(b['source']):return 'Native remap sources overlap in a device layout'
     if eq(a['source'])&eq(b['target']) or eq(b['source'])&eq(a['target']):
         return 'Native remap chains or cycles are not supported'
-    if (mouse_related(a) or mouse_related(b)) and eq(a['target'])&eq(b['target']):
+    if (_exclusive_destination(a['target']) or _exclusive_destination(b['target'])) and eq(a['target'])&eq(b['target']):
         return 'Native mouse remap destination overlaps another remap'
     return None
 
 
 def mouse_related(a):
-    return device(a)=='mouse' or a.get('target') in MOUSE_BUTTONS
+    return device(a)=='mouse' or a.get('source') in MOUSE_BUTTONS or a.get('target') in MOUSE_BUTTONS
 
 def device(a):
     return a.get('device', 'keyboard')
@@ -284,12 +309,11 @@ def render(records,family, *, legacy_fkeys=False):
         if not all(isinstance(v,str) for v in (phys,src,target,ident)) or (ident and not ID.fullmatch(ident)) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys):
             raise TransactionError('Invalid native remap identity')
         if kind=='mouse':
-            if src not in MOUSE_SOURCES or not valid_mouse_target(target):
+            if not valid_source(src) or not valid_mouse_target(target):
                 raise TransactionError('Unsupported native mouse remap')
         elif not valid_source(src) or not valid_target(target):
             raise TransactionError('Invalid native remap identity')
-        eq=mouse_equivalent if mouse_related(a) else equivalent
-        if eq(src)&eq(target):raise TransactionError('Native remap chains or cycles are not supported')
+        if record_tokens(src)&record_tokens(target):raise TransactionError('Native remap chains or cycles are not supported')
     for i,a in enumerate(records):
         for b in records[i+1:]:
             conflict=_pair_conflict(a,b)
@@ -372,6 +396,7 @@ def key_tokens(item,base=None):
                 # Plain navigation VKs may also match the NumLock-off position.
                 tokens.add('vk'+code)
     # A named VK and the actual physical character may differ on custom layouts.
+    if identity in ('Help','Sleep',*MOUSE_SOURCES):tokens.update(mouse_equivalent(identity))
     if src=='esc':tokens.add('escape')
     if src=='pgup':tokens.add('prior')
     if src=='pgdn':tokens.add('next')
@@ -401,25 +426,62 @@ def _legacy_targets(data,legacy):
     editor=data.get('keymap_editor') or {}
     return {str(a.get('target','')).casefold() for a in legacy}|{str(b.get('trigger','')).casefold() for b in editor.get('custom_bindings',[])}|{str(b.get('trigger','')).casefold() for b in editor.get('standard_projections',[])}
 
-def _mouse_source(item,controls):
-    ident=item.get('id');source=next((k for k in MOUSE_SOURCES if k.casefold()==str(item.get('input','')).casefold()),None)
-    if not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',ident) or not source or item.get('configurable') is False:
+def _remap_mouse_source(item,controls):
+    ident=item.get('id')
+    if not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',ident) or item.get('configurable') is False:
         return None
-    if sum(c.get('id')==ident for c in controls)!=1 or sum(str(c.get('input','')).casefold()==source.casefold() for c in controls)!=1:
-        return None
-    return source
+    if sum(str(c.get('id','')).casefold()==ident.casefold() for c in controls)!=1:return None
+    return logical_source(item.get('input'))
 
 
-def _mouse_reserved(data,legacy):
+def _record_for(kind,phys,source,prior,layout_id=None):
+    # The owner device controls scope/serialization, never the clicked alias.
+    # Preserve the physical marker of existing canonical records.
+    if prior:
+        kind=device(prior);phys=prior['physical'];source=prior['source']
+    result={'physical':phys,'source':source}
+    if kind=='mouse':result['device']='mouse'
+    if layout_id:result[kind+'_id']=layout_id
+    return result
+
+
+def _owner_selection(kind,prior,selected,data):
+    owner=device(prior) if prior else kind
+    ident=str(data.get('active_devices',{}).get(owner,''))
+    ready=bool(ident and ID.fullmatch(ident) and selected[owner].casefold()==ident.casefold())
+    return owner,ident,ready
+
+
+def _set_owner(info,prior,kind,selected,data):
+    owner,ident,ready=_owner_selection(kind,prior,selected,data)
+    if prior and owner!=kind:
+        info.update(owner_record=prior,scope_kind=owner,scope_id=ident,scope_ready=ready)
+    elif prior:
+        info['owner_source']=prior['source']
+    return ident,ready
+
+
+def _prior_record(rows,info,kind,selected):
+    if not info:return None
+    if 'owner_record' in info:
+        return next((a for a in rows if a==info['owner_record'] and effective(a,selected[device(a)])),None)
+    return next((a for a in rows if device(a)==kind and a['source']==info.get('owner_source') and effective(a,selected[kind])),None)
+
+
+def _reserved_destination_inputs(data,legacy):
     editor=data.get('keymap_editor') or {}
     values={str(a.get(k,'')) for a in legacy for k in ('source','target')}
     values.update(str(b.get('trigger','')) for b in editor.get('standard_projections',[]))
     values.update(str(b.get('trigger','')) for b in editor.get('custom_bindings',[]) if not str(b.get('map','')).startswith('Keymaps_Custom_'))
-    return set().union(*(mouse_equivalent(t) for t in values))
+    return values
+
+
+def _mouse_reserved(data,legacy):
+    return set().union(*(record_tokens(t) for t in _reserved_destination_inputs(data,legacy)))
 
 
 def _mouse_target_reserved(target,headers,reserved):
-    tokens=mouse_equivalent(target)
+    tokens=record_tokens(target)
     # Like keyboard remaps, a native mouse remap can feed a logical prefix.
     # The source button itself must still be free of existing hotkeys.
     return bool(tokens&reserved)
@@ -430,7 +492,52 @@ def destination_choices(data, keyboard):
     return [t for t in choices if valid_target(t) and t.casefold() not in DESTINATION_EXCLUDED and not (t=='RAlt' and right_alt_is_altgr(data))]
 
 
-def mouse_projection(root,data,rows,headers,legacy):
+def _profile_record_tokens(data):
+    # The active profile links punctuation/character inputs to their old scan
+    # records. Compare explicit logical identities, not transitive shared VKs.
+    profile=data.get('input_profile') or {};active=data.get('keyboard_layout') or {}
+    groups=[]
+    for phys,scan in CHAR_SC.items():
+        value=native_base({'physical_id':phys},active,profile)
+        if value:groups.append(record_tokens(scan)|record_tokens(value))
+    @lru_cache(maxsize=4096)
+    def identities(token):
+        result=record_tokens(token)
+        return result.union(*(group for group in groups if result&group))
+    return identities
+
+
+def _target_catalog(data,keyboard,legacy,identities):
+    # One destination alphabet and legacy ownership policy for both editors.
+    reserved=set().union(*(identities(t) for t in _reserved_destination_inputs(data,legacy)))
+    choices=destination_choices(data,keyboard)
+    choices.extend(k for k,v in GENERIC_TARGETS.items() if v in choices)
+    choices=list(dict.fromkeys([*choices,*compound_choices(choices)]))
+    return [t for t in choices if not identities(t)&reserved]
+
+
+def _project_targets(info,kind,physical,prior,selected,data,rows,choices,identities):
+    owner_id,owner_ready=_set_owner(info,prior,kind,selected,data)
+    source=identities(info['source']);source_available=info['can_set']
+    for mode in ('global','scoped'):
+        available=[]
+        if source_available and (mode=='global' or owner_ready):
+            record=_record_for(kind,physical,info['source'],prior,owner_id if mode=='scoped' else None)
+            others=[a for a in rows if a is not prior and overlaps(record,a)]
+            used=set().union(*(identities(a['source']) for a in others))
+            incoming=set().union(*(identities(a['target']) for a in others))
+            # Sources must be disjoint; no chains/cycles. Alternative sources
+            # may emit the same keyboard-class destination, including modifiers.
+            if not source&(used|incoming):
+                exclusive=set().union(*(identities(a['target']) for a in others if _exclusive_destination(a['target'])))
+                available=[t for t in choices if not identities(t)&(source|used|exclusive)]
+        info[mode+'_targets']=available
+        info[mode+'_can_set']=bool(available)
+    info['targets']=list(dict.fromkeys(info['global_targets']+info['scoped_targets']))
+    info['can_set']=bool(info['targets'])
+
+
+def mouse_projection(root,data,rows,headers,legacy,choices,identities):
     state={'scope_ready':False,'targets':[], 'eligible':{},'active_rows':[], 'source_reasons':{}}
     ident=str(data.get('active_devices',{}).get('mouse',''))
     controls=(data.get('mouse_layout') or {}).get('controls',[])
@@ -443,50 +550,38 @@ def mouse_projection(root,data,rows,headers,legacy):
             actual_controls=actual.get('controls',[])
         else:actual_controls=controls
         path=_path(root,ACTIVE_REL)
-        selected=_previous_state(path.read_bytes() if path.is_file() else None)['mouse']
-        state['scope_ready']=bool(selected and selected.casefold()==ident.casefold())
-        reserved=_mouse_reserved(data,legacy)
-        source_reserved=reserved.union(*(mouse_equivalent(str(b.get('trigger',''))) for b in (data.get('keymap_editor') or {}).get('custom_bindings',[])))
-        base_choices=destination_choices(data,target_keyboard(data))
-        base_choices.extend(k for k,v in GENERIC_TARGETS.items() if v in base_choices)
-        choices=list(dict.fromkeys([*base_choices,*compound_choices(base_choices)]))
-        # Avoid repeatedly expanding the modifier/scan aliases for every row.
-        groups=[]
-        profile=data.get('input_profile') or {};active=data.get('keyboard_layout') or {}
-        for phys,scan in CHAR_SC.items():
-            value=native_base({'physical_id':phys},active,profile)
-            if value:groups.append(mouse_equivalent(scan)|mouse_equivalent(value))
-        def eq(token):
-            result=mouse_equivalent(token)
-            return result.union(*(group for group in groups if result&group))
-        state['targets']=[t for t in choices if not eq(t)&reserved]
+        selected=_previous_state(path.read_bytes() if path.is_file() else None)
+        state['scope_ready']=bool(selected['mouse'] and selected['mouse'].casefold()==ident.casefold())
+        reserved=set().union(*(identities(t) for t in _reserved_destination_inputs(data,legacy)))
+        source_reserved=reserved.union(*(identities(str(b.get('trigger',''))) for b in (data.get('keymap_editor') or {}).get('custom_bindings',[])))
+        state['targets']=choices
         for item in actual_controls:
-            control_id=item.get('id');src=_mouse_source(item,actual_controls)
+            control_id=item.get('id');src=_remap_mouse_source(item,actual_controls)
             if not src:
                 value=str(item.get('input','')).casefold()
-                if isinstance(control_id,str):state['source_reasons'][control_id]='primary' if value=='lbutton' else 'wheel' if value in ('wheelup','wheeldown','wheelleft','wheelright') else 'unavailable'
+                if isinstance(control_id,str):
+                    if item.get('configurable') is False or not value:reason='unavailable'
+                    elif value=='lbutton':reason='primary'
+                    elif value in ('wheelup','wheeldown','wheelleft','wheelright'):reason='wheel'
+                    else:reason='protected' if value in EXCLUDED else 'unsupported'
+                    state['source_reasons'][control_id]=reason
                 continue
-            prior=next((a for a in rows if device(a)=='mouse' and a['source']==src and effective(a,selected)),None)
+            matches=[a for a in rows if effective(a,selected[device(a)]) and equivalent(src)&equivalent(a['source'])]
+            if len(matches)>1:
+                state['source_reasons'][control_id]='duplicate';continue
+            prior=matches[0] if matches else None
             if prior:
-                state['active_rows'].append({**prior,'physical':control_id,'source':src,'target':target_label(prior['target'],data,target_keyboard(data)),'native_target':prior['target'],'display_source':item.get('label') or src})
-            tokens=eq(src)
-            blocked='reserved' if tokens&source_reserved else 'hotkey' if any(_uses(h,tokens) for h in headers) else None
+                state['active_rows'].append({**prior,'physical':control_id,'source':str(item.get('input','')),'target':target_label(prior['target'],data,target_keyboard(data)),'native_target':prior['target'],'display_source':item.get('label') or src})
+            logical=identities(src)
+            # Retain exact bare VK/header guards, without turning a shared VK
+            # into a named-key alias. Also honor the active character profile.
+            tokens=set().union(*(mouse_equivalent(t) for t in logical))
+            editor=data.get('keymap_editor') or {}
+            managed=set().union(*(identities(str(k)) for values in (editor.get('outputs') or {}).values() for k,v in values.items() if v))
+            blocked='reserved' if logical&source_reserved else 'output' if logical&managed else 'hotkey' if any(_uses(h,tokens) for h in headers) else None
             if blocked:state['source_reasons'][control_id]=blocked
-            info={'source':src,'can_set':False,'global_can_set':False,'scoped_can_set':False,'global_targets':[],'scoped_targets':[],'targets':[]}
-            if prior:info['owner_source']=src
-            for mode in ('global','scoped'):
-                if blocked or (mode=='scoped' and not state['scope_ready']):continue
-                record={'device':'mouse','physical':control_id,'source':src}
-                if mode=='scoped':record['mouse_id']=ident
-                others=[a for a in rows if a is not prior and overlaps(record,a)]
-                # With a mouse record involved, use the same conservative
-                # identity rules as render; choices are only an affordance.
-                if any(tokens&(eq(a['source'])|eq(a['target'])) for a in others):continue
-                used=set().union(*(eq(a['source'])|eq(a['target']) for a in others))
-                available=[t for t in state['targets'] if not eq(t)&(tokens|used)]
-                info[mode+'_targets']=available;info[mode+'_can_set']=bool(available)
-            info['targets']=list(dict.fromkeys(info['global_targets']+info['scoped_targets']))
-            info['can_set']=bool(info['targets'])
+            info={'source':prior['source'] if prior else src,'can_set':not blocked}
+            _project_targets(info,'mouse',control_id,prior,selected,data,rows,choices,identities)
             if info['can_set'] or prior:state['eligible'][control_id]=info
             else:state['source_reasons'].setdefault(control_id,'remap')
         return state
@@ -497,16 +592,28 @@ def mouse_projection(root,data,rows,headers,legacy):
 def guard_mouse_stage(stage):
     """Reject reverse source/layout conflicts on the existing transaction path.
 
-    Only projects with canonical mouse records take this path; no new
-    restrictions on keyboard-only projects. Return hashes of inspected files
+    Protect mouse-origin and shared logical inputs on the same path.
+    Unrelated keyboard-only rules retain their existing contract. Return hashes of inspected files
     so the caller can pin them during validation and commit.
     """
     path=_path(stage,SOURCE)
     if not path.is_file():return {}
+    raw=path.read_bytes()
+    markers=re.findall(rb'(?m)^; @AHKMAP-NATIVE-(MOUSE-)?REMAP: \S+ (\S+) (\S+)',raw)
+    if not markers:return {}
+    layouts=[];layout_pins={}
+    for path in (stage/'Hardware/Layouts/Mice').glob('*.json'):
+        rel=path.relative_to(stage).as_posix();blob=_path(stage,rel).read_bytes();layout_pins[rel]=sha256(blob)
+        layouts.append(json.loads(blob.decode('utf-8-sig')))
+    shared=set().union(*(record_tokens(src) for layout in layouts for c in layout.get('controls',[])
+                         if (src:=_remap_mouse_source(c,layout.get('controls',[])))))
+    def guarded(a):
+        return mouse_related(a) or bool(record_tokens(a['source'])&shared) or a['source'] in ('Help','Sleep')
+    if not any(guarded({'device':'mouse' if mouse else 'keyboard','source':src.decode('utf-8'),'target':target.decode('utf-8')}) for mouse,src,target in markers):return {}
     main=_path(stage,MAIN).read_bytes()
     family='v2' if re.search(rb'(?im)^#Requires\s+AutoHotkey\s+v2(?:\.\d+)?\s*$',main.removeprefix(b'\xef\xbb\xbf')) else 'v1'
     _,_,blob,records=_inspect_root(stage,family)
-    mouse_rows=[a for a in records if mouse_related(a)]
+    mouse_rows=[a for a in records if guarded(a)]
     if not mouse_rows:return {}
     with _builder_contract() as parser:
         headers,pins=v1_headers(stage,parser,exclude=(SOURCE,))
@@ -520,30 +627,27 @@ def guard_mouse_stage(stage):
                 if not match:raise TransactionError('Unrecognized layer binding')
                 if match['prefix']==match['layer']+' & ':
                     destination=custom_prefixes if match['variable'].startswith('Keymaps_Custom_') else reserved
-                    destination.update(mouse_equivalent(match['layer']))
+                    destination.update(record_tokens(match['layer']))
             for alias in parser.parse_virtual_inputs(lines):
-                reserved.update(mouse_equivalent(alias['source']));reserved.update(mouse_equivalent(alias['target']))
+                reserved.update(record_tokens(alias['source']));reserved.update(record_tokens(alias['target']))
         elif family=='v2':
             from core import v2_custom_layers, v2_standard_modifiers, v2_virtual_inputs
             for module,parse_fn in ((v2_custom_layers,v2_custom_layers.parse_v2_custom_layers),(v2_standard_modifiers,v2_standard_modifiers.parse_v2_modifiers)):
                 owned=_path(stage,module.SOURCE)
                 if owned.is_file():
                     for target in parse_fn(owned.read_bytes()):
-                        (custom_prefixes if module is v2_custom_layers else reserved).update(mouse_equivalent(target))
+                        (custom_prefixes if module is v2_custom_layers else reserved).update(record_tokens(target))
             owned=_path(stage,v2_virtual_inputs.SOURCE)
             if owned.is_file():
                 for alias in v2_virtual_inputs.parse_v2_virtual_source(owned.read_bytes()):
-                    reserved.update(mouse_equivalent(alias['source']));reserved.update(mouse_equivalent(alias['target']))
-    layouts=[]
-    for path in (stage/'Hardware/Layouts/Mice').glob('*.json'):
-        rel=path.relative_to(stage).as_posix();raw=_path(stage,rel).read_bytes();pins[rel]=sha256(raw)
-        layouts.append(json.loads(raw.decode('utf-8-sig')))
+                    reserved.update(record_tokens(alias['source']));reserved.update(record_tokens(alias['target']))
+    pins.update(layout_pins)
     for record in mouse_rows:
         tokens=mouse_equivalent(record['source'])
-        if tokens&(reserved|custom_prefixes) or any(_uses(h,tokens) for h in headers) or _mouse_target_reserved(record['target'],headers,reserved):
+        if record_tokens(record['source'])&(reserved|custom_prefixes) or any(_uses(h,tokens) for h in headers) or _mouse_target_reserved(record['target'],headers,reserved):
             raise TransactionError('Existing native mouse remap conflicts with proposed source changes')
         candidates=[layout for layout in layouts if not scope(record) or str(layout.get('id','')).casefold()==scope(record)]
-        if device(record)=='mouse' and not any(any(_mouse_source(c,layout.get('controls',[]))==record['source'] for c in layout.get('controls',[])) for layout in candidates):
+        if device(record)=='mouse' and not any(any((_remap_mouse_source(c,layout.get('controls',[])) or '').casefold()==record['source'].casefold() for c in layout.get('controls',[])) for layout in candidates):
             raise TransactionError('Keep a configurable mouse source for each native remap; remove the remap first')
     pins[SOURCE]=sha256(blob)
     return pins
@@ -561,30 +665,16 @@ def projection(pid,data):
         with _builder_contract() as parser:headers,_=v1_headers(root,parser,exclude=(SOURCE,))
         keys=(data.get('keyboard_layout') or {}).get('keys',[])
         active_path=_path(root,ACTIVE_REL)
-        selected=_previous_state(active_path.read_bytes() if active_path.is_file() else None)['keyboard']
+        selected=_previous_state(active_path.read_bytes() if active_path.is_file() else None)
         layout_id=str(data.get('active_devices',{}).get('keyboard',''))
-        scope_ready=bool(selected and selected.casefold()==layout_id.casefold() and ID.fullmatch(layout_id))
-        mouse_rows=[a for a in rows if device(a)=='mouse']
-        keyboard_rows=[a for a in rows if device(a)=='keyboard']
-        applicable=[a for a in keyboard_rows if effective(a,selected)]
-        inactive=[a for a in keyboard_rows if a not in applicable]
-        all_aliases=legacy+applicable
+        scope_ready=bool(selected['keyboard'] and selected['keyboard'].casefold()==layout_id.casefold() and ID.fullmatch(layout_id))
+        applicable=[a for a in rows if effective(a,selected[device(a)])]
         profile=data.get('input_profile') or {};native_keys=profile.get('keys') or {}
         active=data.get('keyboard_layout') or {}
         keyboard=target_keyboard(data)
-        # Only the active profile defines which named character shares a scan.
-        # Do not allow a chain through two spellings of one keyboard input.
-        char_groups=[]
-        for phys,scan in CHAR_SC.items():
-            value=native_base({'physical_id':phys},active,profile)
-            if isinstance(value,str) and value:char_groups.append({scan.casefold(),value.casefold()})
-        def identities(token):
-            result=equivalent(token)
-            return result.union(*(group for group in char_groups if result&group))
-        used=set().union(*(identities(a['source']) for a in all_aliases));dest=set().union(*(identities(a['target']) for a in all_aliases))
-        # Every mouse scope may coexist with the selected keyboard scope.
-        mouse_reserved=set().union(*(mouse_equivalent(a['target'])|mouse_equivalent(a['source']) for a in mouse_rows))
-        used.update(mouse_reserved);dest.update(mouse_reserved)
+        identities=_profile_record_tokens(data)
+        choices=_target_catalog(data,keyboard,legacy,identities)
+        legacy_sources=set().union(*(identities(a['source']) for a in legacy))
         source_ids={k.get('physical_id'):source_identity(k,native_base(k,active,profile)) for k in keys}
         # Resolve the saved source by AHK identity in the current layout, not
         # by the position where the remap was originally created. Old scans
@@ -598,8 +688,8 @@ def projection(pid,data):
         mapped={};ambiguous=set()
         for a in applicable:
             candidates=[k for k in keys if matches_source(k,a['source'])]
-            if len(candidates)==1:
-                phys=candidates[0]['physical_id']
+            for candidate in candidates:
+                phys=candidate['physical_id']
                 if phys in ambiguous:continue
                 if phys in mapped:
                     # A new input profile can make a saved literal and an old
@@ -614,18 +704,7 @@ def projection(pid,data):
         # metadata remain intact. Real hotkeys/outputs still reserve inputs.
         managed_keys={str(k).casefold() for values in (editor.get('outputs') or {}).values() for k,v in values.items() if v}
         entries=[e for e in data.get('entries',[]) if e.get('kind')=='hotkey' and str(e.get('source','')).replace('\\','/').casefold()!=SOURCE.casefold()]
-        # Mouse layout source identities must not be intercepted by a keyboard alias.
-        mouse=set()
-        for path in (root/'Hardware/Layouts/Mice').glob('*.json'):
-            mouse.update(str(c.get('input','')).casefold() for c in json.loads(_path(root,path.relative_to(root).as_posix()).read_text(encoding='utf-8-sig')).get('controls',[]) if isinstance(c,dict))
         eligible={};source_reasons={};owned=mapped;legacy_phys={a['physical'] for a in legacy}
-        # A custom legacy layer is a legitimate destination, not a source.
-        # Only named custom bindings qualify here: standard replicas and
-        # targets of pre-existing legacy remaps still need separate migration.
-        # Do not change source eligibility or the legacy runtime.
-        legacy_blocked={str(a.get('target','')).casefold() for a in legacy}
-        legacy_blocked|={str(b.get('trigger','')).casefold() for b in editor.get('standard_projections',[])}
-        legacy_blocked|={str(b.get('trigger','')).casefold() for b in editor.get('custom_bindings',[]) if not str(b.get('map','')).startswith('Keymaps_Custom_')}
         for item in keys:
             phys=item.get('physical_id');src=str(item.get('input') or '').casefold();base=native_base(item,active,profile)
             tokens=key_tokens(item,base);identity=source_ids.get(phys)
@@ -634,56 +713,84 @@ def projection(pid,data):
                 glyphs=dict(native_keys.get(phys) or {})
                 if (data.get('keyboard_layout') or {}).get('input_profile_mode')=='custom':glyphs.update((data.get('keyboard_layout') or {}).get('input_overrides',{}).get(phys) or {})
                 tokens.update(str(v).casefold() for v in glyphs.values() if isinstance(v,str) and len(v)==1)
-            if not isinstance(phys,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or phys in legacy_phys or phys in ambiguous or not identity or src in EXCLUDED or item.get('configurable') is False:continue
-            if sum(source_ids.get(k.get('physical_id'))==identity for k in keys)!=1:
-                source_reasons[phys]='unavailable';continue
+            if not isinstance(phys,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',phys) or phys in legacy_phys or phys in ambiguous or item.get('configurable') is False:continue
+            if not identity:
+                if src=='lbutton':source_reasons[phys]='primary'
+                elif src in DESTINATION_EXCLUDED:source_reasons[phys]='wheel'
+                elif src:source_reasons[phys]='protected' if src in EXCLUDED else 'unsupported'
+                continue
             if phys in owned:
                 # Preserve old scan-based and uppercase records without rewriting.
                 if matches_source(item,owned[phys]['source']):eligible[phys]={'source':owned[phys]['source'],'can_set':False,'owner_source':owned[phys]['source']}
                 else:continue
             reason=None
-            if tokens&dest or (mouse_rows and mouse_equivalent(identity)&mouse_reserved) or (identities(identity)&used and phys not in owned):reason='remap'
-            elif tokens&(occupied|mouse):reason='reserved'
+            prior=owned.get(phys)
+            if tokens&occupied or identities(identity)&legacy_sources:reason='reserved'
             elif tokens&managed_keys:reason='output'
             elif any(_uses(h,tokens) for h in headers) or any(tokens&{str(e.get('key','')).casefold(),*(str(m).casefold() for m in e.get('modifiers',[])),*(str(m).casefold() for m in e.get('held_keys',[]))} or _uses(e.get('raw',''),tokens) for e in entries):reason='hotkey'
             if reason:source_reasons[phys]=reason
             else:eligible[phys]={'source':owned[phys]['source'] if phys in owned else identity,'can_set':True,**({'owner_source':owned[phys]['source']} if phys in owned else {})}
-        # Named custom layers do not reserve the destination. The existing
-        # AHK declarations and runtime are not migrated or rewritten.
-        # The keypad already represents the physical positions. NumLock-off
-        # variants remain readable in old records, but are not new choices.
-        choices=destination_choices(data,keyboard)
-        targets=[t for t in choices if not identities(t)&(used|legacy_blocked) and not (mouse_rows and mouse_equivalent(t)&mouse_reserved)]
-        # Presentation only: the existing target list is still authoritative.
+        # Broad list used by the modal; the per-source, per-scope choices
+        # from _project_targets are the authoritative write affordance.
+        used=legacy_sources.union(*(identities(a['source']) for a in applicable))
+        exclusive=set().union(*(identities(a['target']) for a in applicable if _exclusive_destination(a['target'])))
+        targets=[t for t in choices if not identities(t)&(used|exclusive)]
         target_reasons={t:('remapped' if identities(t)&used else 'incompatible')
-                        for t in choices if t not in targets}
-        targets.extend(k for k,v in GENERIC_TARGETS.items() if v in targets)
-        targets=list(dict.fromkeys([*targets,*compound_choices(targets)]))
-        if mouse_rows:targets=[t for t in targets if not mouse_equivalent(t)&mouse_reserved]
-        inactive_sources=set().union(*(identities(a['source']) for a in inactive))
-        inactive_targets=set().union(*(identities(a['target']) for a in inactive))
-        for phys,info in eligible.items():
+                        for t in destination_choices(data,keyboard) if t not in targets}
+        for phys,info in list(eligible.items()):
             prior=owned.get(phys)
-            info['targets']=[t for t in targets if not identities(t)&identities(info['source'])]
-            info['global_can_set']=info['can_set'] and not bool(identities(info['source'])&(inactive_sources|inactive_targets))
-            info['global_targets']=[t for t in info['targets'] if not identities(t)&inactive_sources] if info['global_can_set'] else []
-            info['scoped_can_set']=info['can_set'] and scope_ready
-            info['scoped_targets']=info['targets'] if info['scoped_can_set'] else []
-            # Cross-device destination ownership applies in either direction,
-            # including compound aliases and inactive but overlapping scopes.
-            for mode in ('global','scoped'):
-                def allowed_target(target):
-                    record={'physical':phys,'source':info['source'],'target':target}
-                    if mode=='scoped':record['keyboard_id']=layout_id
-                    return not any((mouse_related(record) or mouse_related(other)) and _pair_conflict(record,other) for other in rows if other is not prior)
-                info[mode+'_targets']=[t for t in info[mode+'_targets'] if allowed_target(t)]
-            info['targets']=list(dict.fromkeys(info['global_targets']+info['scoped_targets']))
+            _project_targets(info,'keyboard',phys,prior,selected,data,rows,choices,identities)
+            if not info['can_set'] and not prior:
+                source_reasons.setdefault(phys,'remap');del eligible[phys]
         active_rows=[]
         for phys,a in mapped.items():
             if phys in legacy_phys:continue
             item=next(k for k in keys if k.get('physical_id')==phys)
             active_rows.append({**a,'physical':phys,'source':str(item.get('input','')),'target':target_label(a['target'],data,keyboard),'native_target':a['target'],'display_source':native_base(item,active,profile) or str(item.get('input',''))})
-        return {'writable':True,'scope_ready':scope_ready,'rows':rows,'active_rows':active_rows,'ambiguous_physical':sorted(ambiguous),'eligible':eligible,'source_reasons':source_reasons,'targets':targets,'target_reasons':target_reasons,'target_keyboard':keyboard,'target_mouse':json.loads((Path(__file__).resolve().parents[1]/'defaults/layouts/Mice/standard-4-buttons.json').read_text(encoding='utf-8-sig')),'legacy_physical':list(legacy_phys),'main_hash':sha256(main),'source_hash':sha256(blob) if blob is not None else None,'mouse':mouse_projection(root,data,rows,headers,legacy)}
+        mouse_state=mouse_projection(root,data,rows,headers,legacy,choices,identities)
+        # An existing rule is editable from every active graphical alias, with
+        # precisely the same choices as its original scope (when represented).
+        for local,owner,kind in ((eligible,mouse_state['eligible'],'mouse'),(mouse_state['eligible'],eligible,'keyboard')):
+            for info in local.values():
+                prior=info.get('owner_record')
+                if prior and device(prior)==kind:
+                    original=next((v for v in owner.values() if 'owner_record' not in v and v.get('owner_source')==prior['source']),None)
+                    if original:
+                        for field in ('can_set','global_can_set','scoped_can_set','global_targets','scoped_targets','targets'):
+                            info[field]=original[field]
+        # Destination explanations are derived after owner projection, never
+        # inferred from a missing choice. They cannot change write eligibility.
+        # Only the single destinations shown by the pickers need explanations.
+        display_targets=destination_choices(data,keyboard)
+        for kind,state in (('keyboard',{'eligible':eligible,'target_reasons':target_reasons}),('mouse',mouse_state)):
+            for phys,info in state['eligible'].items():
+                prior=_prior_record(rows,info,kind,selected)
+                owner,owner_id,_=_owner_selection(kind,prior,selected,data)
+                eq=identities
+                # Direct identities include profile aliases, not transitive
+                # shared VKs (Home and Numpad7 remain distinct).
+                source_tokens=identities(info['source'])
+                for mode,alternate in (('global','scoped'),('scoped','global')):
+                    allowed=set(info[mode+'_targets']);other_allowed=set(info[alternate+'_targets'])
+                    record=_record_for(kind,phys,info['source'],prior,owner_id if mode=='scoped' else None)
+                    others=[a for a in rows if a is not prior and overlaps(record,a)]
+                    reasons={}
+                    for target in display_targets:
+                        if target in allowed:continue
+                        tokens=eq(target)
+                        if tokens&source_tokens:reason='source_key'
+                        else:
+                            conflicts=[a for a in others if tokens&eq(a['source'])]
+                            if conflicts:
+                                reason='already_remapped_other_layout' if all(not effective(a,selected[device(a)]) for a in conflicts) else 'already_remapped'
+                            elif any(_exclusive_destination(a['target']) and tokens&eq(a['target']) for a in others):
+                                reason='destination_in_use'
+                            elif target in other_allowed:reason='scope_conflict'
+                            elif state.get('target_reasons',{}).get(target)=='remapped':reason='already_remapped'
+                            else:reason='incompatible'
+                        reasons[target]=reason
+                    info[mode+'_target_reasons']=reasons
+        return {'writable':True,'scope_ready':scope_ready,'rows':rows,'active_rows':active_rows,'ambiguous_physical':sorted(ambiguous),'eligible':eligible,'source_reasons':source_reasons,'targets':targets,'target_reasons':target_reasons,'target_keyboard':keyboard,'target_mouse':json.loads((Path(__file__).resolve().parents[1]/'defaults/layouts/Mice/standard-4-buttons.json').read_text(encoding='utf-8-sig')),'legacy_physical':list(legacy_phys),'main_hash':sha256(main),'source_hash':sha256(blob) if blob is not None else None,'mouse':mouse_state}
     except (OSError,ValueError,TypeError,KeyError,TransactionError):
         return empty
 
@@ -705,16 +812,36 @@ def write(pid,request,interpreter=None):
     phys=request['physical_id'];target=request['target']
     if not isinstance(phys,str) or not isinstance(target,str):raise TransactionError('Invalid native remap request')
     eligible=state['eligible'].get(phys)
-    prior=next((a for a in rows if device(a)=='keyboard' and eligible and a['source']==eligible.get('owner_source') and effective(a,request['keyboard_id'])),None)
+    path=_path(root,ACTIVE_REL);selected=_previous_state(path.read_bytes() if path.is_file() else None)
+    prior=_prior_record(rows,eligible,'keyboard',selected)
+    if eligible and ('owner_record' in eligible or 'owner_source' in eligible) and not prior:raise TransactionError('Native remap changed; reopen Map')
     mode='scoped' if layout_only else 'global'
     if not eligible or (target and (not eligible[mode+'_can_set'] or target not in eligible[mode+'_targets'])) or (not target and not prior):raise TransactionError('Native remap source or target unavailable for this layout scope')
     new=[a for a in rows if a is not prior]
     if target:
-        record={'physical':prior['physical'] if prior else phys,'source':eligible['source'],'target':target}
-        if layout_only:record['keyboard_id']=request['keyboard_id']
+        owner_id,ready=_owner_selection('keyboard',prior,selected,data)[1:]
+        if layout_only and not ready:raise TransactionError('Native remap scope unavailable')
+        record={**_record_for('keyboard',phys,eligible['source'],prior,owner_id if layout_only else None),'target':target}
         new.append(record)
     return _commit_remaps(pid,family,main,blob,rows,new,before,
-                          {layout_rel:request['keyboard_layout_hash'],ACTIVE_REL:active_hash},interpreter)
+                          _selection_pins(root,data,{layout_rel:request['keyboard_layout_hash'],ACTIVE_REL:active_hash},prior,'keyboard'),interpreter,preserve_legacy=bool(prior and device(prior)=='mouse'))
+
+
+def _selection_pins(root,data,deps,prior,kind):
+    path=_path(root,ACTIVE_REL);raw=path.read_bytes() if path.is_file() else None
+    if (sha256(raw) if raw is not None else None)!=deps[ACTIVE_REL]:
+        raise TransactionError('Active layout changed; reopen Map')
+    if prior and device(prior)!=kind:
+        owner=device(prior);ident=data.get('active_devices',{}).get(owner)
+        if owner=='keyboard':
+            digest=data.get('keymap_editor',{}).get('keyboard_layout_hash')
+            _,rel,active_hash=_active_keyboard(root,ident,digest)
+            deps[rel]=digest
+        else:
+            _,owner_deps=_active_mouse(root,ident,data.get('mouse_layout_hash'),False)
+            active_hash=owner_deps.pop(ACTIVE_REL);deps.update(owner_deps)
+        if active_hash!=deps[ACTIVE_REL]:raise TransactionError('Active layout changed; reopen Map')
+    return deps
 
 
 def _source_pins(root):
@@ -785,12 +912,12 @@ def write_mouse(pid,request,interpreter=None):
     if not isinstance(control_id,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',control_id) or not isinstance(target,str) or (target and not valid_mouse_target(target)):
         raise TransactionError('Unsupported native mouse remap')
     root=_root_for_id(pid)
-    layout,deps=_active_mouse(root,request['mouse_id'],request['mouse_layout_hash'],request['layout_only'])
+    layout,deps=_active_mouse(root,request['mouse_id'],request['mouse_layout_hash'],False)
     controls=layout.get('controls',[])
     matches=[c for c in controls if c.get('id')==control_id]
     if len(matches)!=1:raise TransactionError('Mouse control unavailable')
-    item=matches[0];src=next((k for k in MOUSE_SOURCES if k.casefold()==str(item.get('input','')).casefold()),None)
-    if not src or item.get('configurable') is False or sum(str(c.get('input','')).casefold()==src.casefold() for c in controls)!=1:
+    item=matches[0];src=_remap_mouse_source(item,controls)
+    if not src:
         raise TransactionError('Mouse control unavailable')
     before=_source_pins(root)
     if request['main_hash']!=before.get(MAIN) or request['source_hash']!=before.get(SOURCE):
@@ -803,23 +930,25 @@ def write_mouse(pid,request,interpreter=None):
     if request['mouse_id']!=data.get('active_devices',{}).get('mouse') or request['mouse_layout_hash']!=data.get('mouse_layout_hash'):
         raise TransactionError('Active mouse changed; reopen Map')
     state=data['native_remap_state'].get('mouse',{})
-    if target:
-        legacy=[a for a in (data.get('keymap_editor') or {}).get('virtual_inputs',[]) if 'native_target' not in a]
-        if mouse_equivalent(target)&_mouse_reserved(data,legacy) or state.get('source_reasons',{}).get(control_id) in ('reserved','hotkey'):
-            raise TransactionError('Mouse source or destination reserved by existing project inputs')
     info=state.get('eligible',{}).get(control_id)
-    selected=_previous_state(_path(root,ACTIVE_REL).read_bytes() if _path(root,ACTIVE_REL).is_file() else None)['mouse']
-    prior=next((a for a in rows if device(a)=='mouse' and a['source']==src and effective(a,selected)),None)
+    if target and not (info and info.get('scope_kind')=='keyboard'):
+        legacy=[a for a in (data.get('keymap_editor') or {}).get('virtual_inputs',[]) if 'native_target' not in a]
+        if record_tokens(target)&_mouse_reserved(data,legacy) or state.get('source_reasons',{}).get(control_id) in ('reserved','hotkey'):
+            raise TransactionError('Mouse source or destination reserved by existing project inputs')
+    selected=_previous_state(_path(root,ACTIVE_REL).read_bytes() if _path(root,ACTIVE_REL).is_file() else None)
+    prior=_prior_record(rows,info,'mouse',selected)
+    if info and ('owner_record' in info or 'owner_source' in info) and not prior:raise TransactionError('Native remap changed; reopen Map')
     mode='scoped' if request['layout_only'] else 'global'
     if not info or (target and (not info[mode+'_can_set'] or target not in info[mode+'_targets'])) or (not target and not prior):
         raise TransactionError('Native mouse remap source or target unavailable for this layout scope')
     new=[a for a in rows if a is not prior]
     if target:
         if _source_pins(root)!=before:raise TransactionError('Native remap source changed; reopen Map')
-        record={'device':'mouse','physical':prior['physical'] if prior else control_id,'source':src,'target':target}
-        if request['layout_only']:record['mouse_id']=request['mouse_id']
+        owner_id,ready=_owner_selection('mouse',prior,selected,data)[1:]
+        if request['layout_only'] and not ready:raise TransactionError('Native remap scope unavailable')
+        record={**_record_for('mouse',control_id,info['source'],prior,owner_id if request['layout_only'] else None),'target':target}
         new.append(record)
-    return _commit_remaps(pid,family,main,blob,rows,new,before,deps,interpreter,preserve_legacy=True)
+    return _commit_remaps(pid,family,main,blob,rows,new,before,_selection_pins(root,data,deps,prior,'mouse'),interpreter,preserve_legacy=True)
 
 
 def inject(html,pid):
@@ -869,7 +998,7 @@ function nativeRemapItemId(item){return nativeMouseItem(item)?item.id:item?.phys
 function nativeRemapForItem(item){return item&&nativeStateForItem(item)?.active_rows?.find(a=>a.physical===nativeRemapItemId(item)&&normKey(a.source)===normKey(item.input));}
 function nativeRemapForKey(key){const item=currentMapTab==='mouse'?mouseLayoutItem(key)||keyboardLayoutItem(key):keyboardLayoutItem(key)||mouseLayoutItem(key);return nativeRemapForItem(item);}
 function nativeRemapHotkeyTarget(key){const a=nativeRemapForKey(key);if(!a)return key;const target=a.native_target;return (target===';'||target==='`')?'`'+target:target;}
-function nativeRemapIsTrigger(key){const a=nativeRemapForKey(key);return Boolean(a&&modifierDefForItem(a.device==='mouse'?mouseLayoutItem(key):keyboardLayoutItem(key),key));}
+function nativeRemapIsTrigger(key){const item=currentMapTab==='mouse'?mouseLayoutItem(key)||keyboardLayoutItem(key):keyboardLayoutItem(key)||mouseLayoutItem(key);return Boolean(nativeRemapForItem(item)&&modifierDefForItem(item,key));}
 function canReassignVirtualInput(item){
   if(nativeMouseItem(item))return Boolean(DATA.native_remap_state?.mouse?.eligible?.[item.id]);
   if(item&&!DATA.native_remap_state?.legacy_physical?.includes(item.physical_id))return Boolean(DATA.native_remap_state?.eligible?.[item.physical_id]);''')
@@ -935,7 +1064,41 @@ function toggleModifierKey(item,inputValue=''){""")
     one("    for(const family of ['Ctrl','Shift','Alt','Win'])if(availableFamilySides(family).length)valid.add(family);", """    for(const family of ['Ctrl','Shift','Alt','Win'])if(availableFamilySides(family).length)valid.add(family);
     for(const token of [...valid])if(nativeCompoundParts(token).length){valid.delete(token);for(const part of nativeCompoundParts(token)){valid.add(part);if(modifierFamily(part))valid.add(modifierFamily(part));}}""")
     one("const visualLayerExcluded=new Set(['ctrl'", "const visualLayerExcluded=new Set(['shift+altgr','ctrl'")
-    one('if(visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical)))', "if((nativeMouseItem(item)&&(!['rbutton','mbutton','xbutton1','xbutton2'].includes(normalize(source))||DATA.mouse_layout.controls.filter(c=>normKey(c.input)===normalize(source)).length!==1))||nativeModifierParts(nativeRemapForItem(item)?.native_target).length||visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical))||['lbutton','wheelup','wheeldown','wheelleft','wheelright'].includes(normalize(logical)))")
+    one('function visualLayerStatus(item){', 'function visualLayerBlockReason(item){')
+    one("if(visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical)))return 'incompatible';", """const src=normalize(source);
+  if(src==='lbutton')return 'primary';
+  if(['wheelup','wheeldown','wheelleft','wheelright'].includes(src))return 'wheel';
+  if(nativeMouseItem(item)){
+    if(typeof item.id!=='string'||!/^[A-Za-z0-9_.-]{1,80}$/.test(item.id)||DATA.mouse_layout.controls.filter(c=>normKey(c.id)===normKey(item.id)).length!==1)return 'readonly';
+  }else if(!item.physical_id)return 'readonly';
+  if(nativeModifierParts(nativeRemapForItem(item)?.native_target).length||visualLayerExcluded.has(normalize(source))||visualLayerExcluded.has(normalize(logical)))return 'modifier';
+  if(['lbutton','wheelup','wheeldown','wheelleft','wheelright'].includes(normalize(logical)))return 'incompatible';
+  if(!logical||logical.length>80||/[\\x00-\\x1f\\x7f]/.test(logical)||logical!==logical.trim())return 'incompatible';""")
+    one("  return 'available';\n}\nfunction visualLayerToggle", """  return '';
+}
+function visualLayerStatus(item){
+  const reason=visualLayerBlockReason(item);
+  return !reason?'available':reason==='readonly'?'readonly':reason==='inuse'?'inuse':'incompatible';
+}
+function visualLayerCreateReason(item){
+  if(visualLayerPending)return 'pending';
+  if(visualLayerUnknown||!DATA.visual_layer_state?.token)return 'not_writable';
+  if(visualLayerRows().length>=256)return 'limit';
+  if(!item)return 'no_selection';
+  return visualLayerBlockReason(item);
+}
+function visualLayerCreateButton(item){
+  const reason=visualLayerCreateReason(item),label='+ '+esc(t('ui.details.create_layer'));
+  if(!reason)return `<button class="secondaryButton" id="detailCreateLayer" type="button">${label}</button>`;
+  const hint=esc(t('ui.layer.create_disabled.'+reason));
+  return `<span title="${hint}" tabindex="0" aria-label="${hint}" style="display:inline-flex;cursor:not-allowed"><button class="secondaryButton" id="detailCreateLayer" type="button" disabled style="pointer-events:none" title="${hint}">${label}</button></span>`;
+}
+function visualLayerToggle""")
+    # The details button and its hint use the same eligibility result.
+    one('html+=`<button class="secondaryButton" id="detailCreateLayer" type="button" ${item&&visualLayerWritable()&&visualLayerStatus(item)===\'available\'?\'\':\'disabled\'}>+ ${esc(t(\'ui.details.create_layer\'))}</button>`;', 'html+=visualLayerCreateButton(item);')
+    # Keep the manager creation affordance in sync with the metadata row limit.
+    one("add.disabled=!visualLayerWritable();add.removeAttribute('aria-disabled');", "add.disabled=!visualLayerWritable()||visualLayerRows().length>=256;add.removeAttribute('aria-disabled');add.title=add.disabled?t('ui.layer.create_disabled.'+(visualLayerPending?'pending':!visualLayerWritable()?'not_writable':'limit')):'';")
+    one('if(layerManagerBusy||!visualLayerWritable())return;', 'if(layerManagerBusy||!visualLayerWritable()||(!existing&&visualLayerRows().length>=256))return;')
     # Generic family selection must keep the aliased physical key inspectable
     # and retain the restore button, including its first (generic) click.
     one('modifiers.includes(modifierDefForItem(selectedItem,selectedKey)?.token);',
@@ -981,10 +1144,10 @@ function toggleModifierKey(item,inputValue=''){""")
     one('      selectedKey=(selectedKey===input)?null:input;\n      rerender();', '''      if(modifierDefForItem(item,input)){toggleModifierKey(item,input);return;}
       selectedKey=(selectedKey===input)?null:input;
       rerender();''')
-    # Layer source inventory includes approved mouse buttons. Hardware geometry stays separate.
+    # Layer source inventory includes both active layouts. Hardware geometry stays separate.
     one('physical_id:unchanged?null:source?.physical_id,trigger', 'physical_id:unchanged?null:source?.physical_id||null,trigger,...(!unchanged&&nativeMouseItem(source)?{control_id:source.id}:{})')
     one("const item=keyboardLayoutItem(selectedKey);if(item&&visualLayerStatus(item)==='available')", "const item=currentMapTab==='mouse'?mouseLayoutItem(selectedKey):keyboardLayoutItem(selectedKey);if(item&&visualLayerStatus(item)==='available')")
-    one('function visualLayerItems(trigger){return layout.filter(', "function visualLayerItems(trigger){return [...layout,...(DATA.mouse_layout?.controls||[]).filter(item=>['rbutton','mbutton','xbutton1','xbutton2'].includes(normKey(item.input)))].filter(")
+    one('function visualLayerItems(trigger){return layout.filter(', "function visualLayerItems(trigger){return [...layout,...(DATA.mouse_layout?.controls||[])].filter(")
     one("function openVisualLayerPicker(){", """let visualLayerPickerDevice='keyboard';
 function openVisualLayerPicker(){
   visualLayerPickerDevice='keyboard';visualLayerPickerView('keyboard');""")
@@ -998,7 +1161,7 @@ function openVisualLayerPicker(){
     one('const aliases=DATA.native_remap_state?.active_rows||[];', 'const aliases=[...(DATA.native_remap_state?.active_rows||[]),...(DATA.native_remap_state?.mouse?.active_rows||[])];')
     one('const selectedItem=selectedKey?keyboardLayoutItem(selectedKey):null;', "const selectedItem=selectedKey?(currentMapTab==='mouse'?mouseLayoutItem(selectedKey)||keyboardLayoutItem(selectedKey):keyboardLayoutItem(selectedKey)):null;")
     one('const inspected=selectedKey?keyboardLayoutItem(selectedKey):null;', "const inspected=selectedKey?(currentMapTab==='mouse'?mouseLayoutItem(selectedKey)||keyboardLayoutItem(selectedKey):keyboardLayoutItem(selectedKey)):null;")
-    one('const valid=new Set(layout.map(item=>modifierDefForItem(item,layoutItemInput(item))?.token).filter(Boolean));', "const valid=new Set([...layout,...(DATA.mouse_layout?.controls||[]).filter(item=>['rbutton','mbutton','xbutton1','xbutton2'].includes(normKey(item.input)))].map(item=>modifierDefForItem(item,layoutItemInput(item))?.token).filter(Boolean));")
+    one('const valid=new Set(layout.map(item=>modifierDefForItem(item,layoutItemInput(item))?.token).filter(Boolean));', "const valid=new Set([...layout,...(DATA.mouse_layout?.controls||[])].map(item=>modifierDefForItem(item,layoutItemInput(item))?.token).filter(Boolean));")
     one('function keyboardMatches(key, entries){', """function keyboardMatches(key, entries){
   const alias=nativeRemapForKey(key);if(alias)return entries.filter(e=>normKey(e.key)===normKey(alias.target));""")
     one('function entryUsesKey(e,key){', """function entryUsesKey(e,key){
@@ -1067,7 +1230,7 @@ function nativeRemapLayer(target){
 function nativeRemapInfo(){
   const info=nativeStateForItem(virtualInputItem)?.eligible?.[nativeRemapItemId(virtualInputItem)];if(!info)return null;
   const mode=document.getElementById('nativeRemapLayoutOnly').checked?'scoped':'global';
-  return {...info,can_set:info[mode+'_can_set'],targets:info[mode+'_targets']||[]};
+  return {...info,can_set:info[mode+'_can_set'],targets:info[mode+'_targets']||[],target_reasons:info[mode+'_target_reasons']||{}};
 }
 function nativeRemapScopeRefresh(){
   const info=nativeRemapInfo(),state=nativeStateForItem(virtualInputItem),flag=document.getElementById('nativeRemapLayoutOnly');
@@ -1081,7 +1244,7 @@ function nativeRemapScopeRefresh(){
   for(let i=13;i<=24;i++){const key='F'+i,name=nativeRemapLayer(key),disabled=!info?.targets.includes(key),reason=disabled?nativeRemapReason(key,info):'',opt=new Option([key,name?t('ui.layer')+' '+name:'',reason].filter(Boolean).join(' · '),key);opt.disabled=disabled;if(reason)opt.title=reason;fkeys.add(opt);}
   const mouseSelect=document.getElementById('nativeRemapMouseTarget');
   mouseSelect.replaceChildren(new Option(t('ui.reviewed.choose_key'),''));
-  for(const target of ['LButton','RButton','MButton','XButton1','XButton2']){const opt=new Option(target,target);opt.disabled=!info?.targets.includes(target);mouseSelect.add(opt);}
+  for(const target of ['LButton','RButton','MButton','XButton1','XButton2']){const disabled=!info?.targets.includes(target),reason=disabled?nativeRemapReason(target,info):'',opt=new Option([target,reason].filter(Boolean).join(' · '),target);opt.disabled=disabled;if(reason)opt.title=reason;mouseSelect.add(opt);}
   mouseSelect.disabled=!info?.can_set;document.getElementById('nativeRemapMousePick').disabled=!info?.can_set;
   const blocked=!info?.can_set;
   for(const [control,wrapper] of [[fkeys,document.getElementById('nativeRemapFKeysTip')],[document.getElementById('nativeRemapPick'),document.getElementById('nativeRemapPickTip')]]){
@@ -1113,7 +1276,7 @@ function nativeRemapPickerClose(){
   visualLayerToggle('nativeRemapPickerModal',false);visualLayerToggle('virtualInputModal',true);document.getElementById('nativeRemapPick').focus();
 }
 // Mouse selectors share the same SVG shapes, status classes and legend as keyboard pickers.
-function renderMousePicker(svg,controls,statusFor,selectedFor,choose,labelFor){
+function renderMousePicker(svg,controls,statusFor,selectedFor,choose,labelFor,reasonFor=null){
   svg.replaceChildren();
   const minX=controls.length?Math.min(...controls.map(k=>Number(k.x)||0)):0,minY=controls.length?Math.min(...controls.map(k=>Number(k.y)||0)):0;
   const width=controls.length?Math.max(...controls.map(k=>Number(k.x)+Number(k.w)))-minX:100,height=controls.length?Math.max(...controls.map(k=>Number(k.y)+Number(k.h)))-minY:40;
@@ -1126,7 +1289,7 @@ function renderMousePicker(svg,controls,statusFor,selectedFor,choose,labelFor){
     const rect=document.createElementNS(NS,'rect');rect.setAttribute('class','shape');rect.setAttribute('width',w);rect.setAttribute('height',h);rect.setAttribute('rx','9');g.append(rect);
     const text=document.createElementNS(NS,'text');text.setAttribute('x',w/2);text.setAttribute('y',h/2);text.setAttribute('text-anchor','middle');text.setAttribute('dominant-baseline','middle');text.textContent=labelFor(item);g.append(text);
     const messages={available:'ui.static.d7f701bdca',neutral:'ui.native_remap.source_key',incompatible:'ui.reviewed.incompatible',inuse:'ui.reviewed.occupied',readonly:'ui.not_configurable'};
-    const title=document.createElementNS(NS,'title');title.textContent=[labelFor(item),t(messages[status])].join(' · ');g.append(title);g.setAttribute('role','button');g.setAttribute('aria-label',title.textContent);g.setAttribute('aria-disabled',String(!ok));g.setAttribute('aria-pressed',String(selected));
+    const title=document.createElementNS(NS,'title');title.textContent=[labelFor(item),status==='incompatible'&&reasonFor?reasonFor(item):t(messages[status])].join(' · ');g.append(title);g.setAttribute('role','button');g.setAttribute('aria-label',title.textContent);g.setAttribute('aria-disabled',String(!ok));g.setAttribute('aria-pressed',String(selected));
     if(ok){g.setAttribute('tabindex','0');g.onclick=()=>choose(item);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(item);}};}
     svg.append(g);
   }
@@ -1156,9 +1319,9 @@ function nativeRemapMousePickerOpen(){
   nativeMouseDraft=['RButton','MButton','XButton1','XButton2'].includes(selected)&&info.targets.includes(selected)?selected:'';
   const render=()=>{
     const grid=document.getElementById('nativeRemapMouseGrid'),controls=DATA.native_remap_state.target_mouse.controls;
-    renderMousePicker(grid,controls,item=>nativeMouseItem(virtualInputItem)&&normKey(item.input)===normKey(virtualInputItem.input)?'neutral':info.targets.includes(item.input)?'available':'incompatible',item=>nativeMouseDraft===item.input,item=>{
+    renderMousePicker(grid,controls,item=>info.target_reasons?.[item.input]==='source_key'?'neutral':info.targets.includes(item.input)?'available':'incompatible',item=>nativeMouseDraft===item.input,item=>{
       if(!info.targets.includes(item.input))return;nativeMouseDraft=item.input;render();[...grid.querySelectorAll('g[data-target]')].find(el=>el.dataset.target===item.input)?.focus();
-    },item=>item.input.startsWith('XButton')?item.input:item.label||item.input);
+    },item=>item.input.startsWith('XButton')?item.input:item.label||item.input,item=>nativeRemapReason(item.input,info));
     const route=document.getElementById('nativeRemapMousePickerRoute');route.replaceChildren();
     const append=(value,cls)=>{const el=document.createElement('span');el.className=cls;el.textContent=value;route.append(el);};
     append(profileNativeForItem(virtualInputItem)?.base||virtualInputItem?.label||virtualInputItem?.input||'','visualLayerChip');append('→','muted');append(nativeMouseDraft||'—',nativeMouseDraft?'visualLayerChip':'muted');
@@ -1187,10 +1350,8 @@ function nativeRemapPickerOpen(){
   nativeRemapPickerRender();visualLayerToggle('virtualInputModal',false);visualLayerToggle('nativeRemapPickerModal',true);document.getElementById('nativeRemapPickerClose').focus();
 }
 function nativeRemapReason(target,info){
-  const state=nativeStateForItem(virtualInputItem);
-  if(state?.target_reasons?.[target]==='remapped')return t('ui.native_remap.already_remapped');
-  if(state?.targets.includes(target)&&!info?.targets.includes(target))return t(state.eligible?.[nativeRemapItemId(virtualInputItem)]?.targets.includes(target)?'ui.native_remap.scope_conflict':'ui.native_remap.source_key');
-  return t('ui.reviewed.incompatible');
+  const reason=info?.target_reasons?.[target];
+  return t(reason&&reason!=='incompatible'?'ui.native_remap.'+reason:'ui.reviewed.incompatible');
 }
 function nativeRemapPickerRender(){
   const state=DATA.native_remap_state,info=nativeRemapInfo(),kb=state.target_keyboard,geo=kb.geometry,u=geo.unit_px,gap=geo.key_gap_px;
@@ -1219,7 +1380,7 @@ function nativeRemapPickerRender(){
   const selectable=target=>nextDraft(target)!==null;
   const choose=target=>{const next=nextDraft(target);if(next===null)return;nativePickerDraft=next;nativeRemapPickerRender();svg.querySelectorAll('g[data-target]').forEach(g=>{if(g.dataset.target===target)g.focus();});};
   for(const item of kb.keys){
-    const target=item.target,neutral=item.physical_id===virtualInputItem?.physical_id,ok=!neutral&&selectable(target),w=u*Number(item.w||1)-gap,h=u*Number(item.h||1)-gap;
+    const target=item.target,neutral=info.target_reasons?.[target]==='source_key',ok=!neutral&&selectable(target),w=u*Number(item.w||1)-gap,h=u*Number(item.h||1)-gap;
     const g=document.createElementNS(NS,'g');g.dataset.target=target;g.setAttribute('class','newLayerKey '+(neutral?'neutral':ok?'selectable':'blocked incompatible')+(isSelected(target)?' selected':''));
     g.setAttribute('transform',`translate(${geo.start_x_px+Number(item.x||0)*u},${geo.start_y_px+Number(item.y||0)*u})`);
     const shape=document.createElementNS(NS,layoutProp(item,'iso_enter','isoEnter')?'path':'rect');if(shape.tagName.toLowerCase()==='path')shape.setAttribute('d',isoEnterPathD(item,u,gap));else{shape.setAttribute('rx','6');shape.setAttribute('width',w);shape.setAttribute('height',h);}shape.setAttribute('class','shape');g.append(shape);
@@ -1237,20 +1398,20 @@ function nativeRemapPickerRender(){
 function nativeRemapOpen(item,previous){
   const mouse=nativeMouseItem(item),state=nativeStateForItem(item),info=state?.eligible?.[nativeRemapItemId(item)],select=document.getElementById('virtualInputTarget');
   select.replaceChildren();select.add(new Option(t('ui.reviewed.choose_key'),''));
-  for(const target of state.targets){select.add(new Option(target,target));}
+  for(const target of new Set([...state.targets,...(info?.targets||[])])){select.add(new Option(target,target));}
   const old=previous?.native_target||previous?.target||'';
   if(old&&!state.targets.includes(old))select.add(new Option(old,old));
   select.value=old;select.disabled=!info?.can_set;
-  const flag=document.getElementById('nativeRemapLayoutOnly');
-  flag.checked=Boolean(mouse?previous?.mouse_id:previous?.keyboard_id);if(mouse&&!previous&&info?.scoped_can_set&&!info?.global_can_set)flag.checked=true;flag.disabled=!state.scope_ready||!info?.can_set;
-  document.getElementById('nativeRemapScopeUnavailable').hidden=!!state.scope_ready;
-  const id=DATA.active_devices[mouse?'mouse':'keyboard'];
-  const device=DATA.device_catalog?.[mouse?'mice':'keyboards']?.find(k=>k.id===id);
+  const flag=document.getElementById('nativeRemapLayoutOnly'),scopeMouse=(info?.scope_kind||(mouse?'mouse':'keyboard'))==='mouse',scopeReady=info?.scope_ready??state.scope_ready;
+  flag.checked=Boolean(previous?.mouse_id||previous?.keyboard_id);if(mouse&&!previous&&info?.scoped_can_set&&!info?.global_can_set)flag.checked=true;flag.disabled=!scopeReady||!info?.can_set;
+  document.getElementById('nativeRemapScopeUnavailable').hidden=!!scopeReady;
+  const id=info?.scope_id||DATA.active_devices[scopeMouse?'mouse':'keyboard'];
+  const device=DATA.device_catalog?.[scopeMouse?'mice':'keyboards']?.find(k=>k.id===id);
   document.getElementById('nativeRemapMouseTargetRow').hidden=false;
   const scopeLabel=document.querySelector('label[for="nativeRemapLayoutOnly"]'),scopeText=scopeLabel.querySelector('span');
-  scopeText.dataset.i18n=mouse?'ui.native_remap.mouse_layout_only':'ui.native_remap.layout_only';scopeText.textContent=t(scopeText.dataset.i18n);
-  for(const el of [scopeLabel,flag,document.getElementById('nativeRemapScopeName'),document.getElementById('nativeRemapScopeId')]){el.dataset.i18nTitle=mouse?'ui.native_remap.mouse_scope_restart':'ui.native_remap.scope_restart';el.title=t(el.dataset.i18nTitle);}
-  const unavailable=document.getElementById('nativeRemapScopeUnavailable');unavailable.dataset.i18n=mouse?'ui.native_remap.mouse_scope_select':'ui.native_remap.scope_select';unavailable.textContent=t(unavailable.dataset.i18n);
+  scopeText.dataset.i18n=scopeMouse?'ui.native_remap.mouse_layout_only':'ui.native_remap.layout_only';scopeText.textContent=t(scopeText.dataset.i18n);
+  for(const el of [scopeLabel,flag,document.getElementById('nativeRemapScopeName'),document.getElementById('nativeRemapScopeId')]){el.dataset.i18nTitle=scopeMouse?'ui.native_remap.mouse_scope_restart':'ui.native_remap.scope_restart';el.title=t(el.dataset.i18nTitle);}
+  const unavailable=document.getElementById('nativeRemapScopeUnavailable');unavailable.dataset.i18n=scopeMouse?'ui.native_remap.mouse_scope_select':'ui.native_remap.scope_select';unavailable.textContent=t(unavailable.dataset.i18n);
   if(mouse)document.getElementById('virtualInputSubtitle').textContent=t('ui.virtual_input.subtitle',{label:item.label||item.input,physical:item.id,source:item.input});
   document.getElementById('nativeRemapScopeName').textContent=device?.name||id;
   document.getElementById('nativeRemapScopeId').textContent=id;

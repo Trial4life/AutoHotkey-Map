@@ -2,7 +2,11 @@
 
 ## Unreleased — next 1.0.0 release candidate
 
+- Unified managed remap sources across keyboard and mouse layouts, including shared logical input representations and Help/Sleep. Preserve the originating layout scope when editing aliases, and restore the active tab only once after writes.
+
 ### Added and improved
+
+- Apply the same destination and scope policy to remaps from either tab. Allow alternative sources to share compatible keyboard-class outputs, including modifiers, and distinguish occupied sources from exclusive native mouse-button outputs. Avoid false navigation/numpad conflicts when adding a shared layout representation.
 
 - Unified native keyboard and mouse remapping: compatible cross-device destinations, independent global or selected-device-layout scopes, graphical destination pickers and mouse-based visual layer triggers. Primary click and wheel events are excluded from native remapping. Existing wheel hotkeys remain supported.
 - Consistent remap details, scope descriptions, Escape dismissal, device-tab restoration and localized picker controls. Remap indicators stay in the main Map rather than hardware configurators.

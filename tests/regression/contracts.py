@@ -642,6 +642,61 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(pair['before'],expected['previews'][name][field])
                 self.assertNotEqual(pair['before'],pair['after'])
                 expected['previews'][name][field]=pair['after']
+        # S07 Fix adds a separately reviewed UI delta; keep RC3 and both
+        # qualified S05 deltas byte-identical and require exact predecessors.
+        fix_delta=json.loads(EXPECTED.with_name('expected_s07fix_delta.json').read_text('utf-8'))
+        self.assertEqual(set(fix_delta['previews']),set(expected['previews']))
+        for name,fields in fix_delta['previews'].items():
+            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
+        # Shared logical eligibility intentionally changes DATA only in the
+        # configured/legacy fixtures; immutable earlier reference chain.
+        logical_delta=json.loads(EXPECTED.with_name('expected_s07fix2_delta.json').read_text('utf-8'))
+        self.assertEqual(set(logical_delta['previews']),set(expected['previews']))
+        for name,fields in logical_delta['previews'].items():
+            keys={'html_envelope_sha256','strict_html_sha256'}
+            if not name.endswith('-blank'):keys.add('data_sha256')
+            self.assertEqual(set(fields),keys)
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
+        # S07 Fix3 changes only diagnostic metadata and picker presentation.
+        # Preserve the exact predecessor hashes and the existing eligibility.
+        reason_delta=json.loads(EXPECTED.with_name('expected_s07fix3_delta.json').read_text('utf-8'))
+        self.assertEqual(set(reason_delta['previews']),set(expected['previews']))
+        for name,fields in reason_delta['previews'].items():
+            keys={'html_envelope_sha256','strict_html_sha256'}
+            if not name.endswith('-blank'):keys.add('data_sha256')
+            self.assertEqual(set(fields),keys)
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
+        # S07 Fix4 unifies destination eligibility and corrects direct aliases.
+        # Only the reviewed target metadata and localized picker HTML differ.
+        policy_delta=json.loads(EXPECTED.with_name('expected_s07fix4_delta.json').read_text('utf-8'))
+        self.assertEqual(set(policy_delta['previews']),set(expected['previews']))
+        for name,fields in policy_delta['previews'].items():
+            keys={'html_envelope_sha256','strict_html_sha256'}
+            if not name.endswith('-blank'):keys.add('data_sha256')
+            self.assertEqual(set(fields),keys)
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
+        # S07 Fix5: logical visual-layer source inventory and reviewed UI only.
+        layer_delta=json.loads(EXPECTED.with_name('expected_s07fix5_delta.json').read_text('utf-8'))
+        self.assertEqual(set(layer_delta['previews']),set(expected['previews']))
+        for name,fields in layer_delta['previews'].items():
+            self.assertEqual(set(fields),{'html_envelope_sha256','strict_html_sha256'})
+            for field,pair in fields.items():
+                self.assertEqual(pair['before'],expected['previews'][name][field])
+                self.assertNotEqual(pair['before'],pair['after'])
+                expected['previews'][name][field]=pair['after']
         self.assertEqual(set(actual), set(expected))
         for group in ('previews', 'generated_scripts'):
             self.assertEqual(set(actual[group]), set(expected[group]), group)
@@ -815,10 +870,15 @@ class Contracts(unittest.TestCase):
                     with self.assertRaises(TransactionError):rem.render([invalid],family)
                 for target in ('WheelUp','WheelDown','WheelLeft','WheelRight','F25','Pause','F14\n#Include bad'):
                     with self.assertRaises(TransactionError):rem.render([mouse('RButton',target)],family)
-                for conflict in ([keyboard, mouse('MButton','F14','Mouse')],
-                                 [row('F14','End','Laptop'), mouse('RButton','F14','Mouse')],
+                # A keyboard-class destination is not itself an owned source.
+                for alternatives in ([keyboard, mouse('MButton','F14','Mouse')],
+                                     [mouse('RButton','F14','Mouse'), mouse('MButton','F14','mouse')],
+                                     [row('F24','Shift+AltGr'),mouse('XButton1','Shift+AltGr')],
+                                     [row('End','F14'),mouse('RButton','Numpad1')]):
+                    self.assertCountEqual(rem.parse(rem.render(alternatives,family),family),alternatives)
+                for conflict in ([row('F14','End','Laptop'), mouse('RButton','F14','Mouse')],
                                  [mouse('RButton','F14'), mouse('RButton','F15','Mouse')],
-                                 [mouse('RButton','F14','Mouse'), mouse('MButton','F14','mouse')]):
+                                 [row('F11','RButton'), mouse('MButton','RButton')]):
                     with self.assertRaises(TransactionError):rem.render(conflict,family)
                 for target in ('a','Numpad1','F13','Shift','Space','Enter','NumpadEnter','Tab','CapsLock','NumLock','ScrollLock','RButton'):
                     if target=='RButton':continue
@@ -860,7 +920,13 @@ class Contracts(unittest.TestCase):
                 original=rem.render([row('End','F14','Laptop')],family,legacy_fkeys=True)
                 source=root/rem.SOURCE;source.write_bytes(original)
                 _,data,_,_=preview(pid)
-                for bad in (request(data,'F14'),request(data,'F14',scoped=False),request(data,'F15','lbutton'),
+                for scoped in (True,False):
+                    rem.write_mouse(pid,request(data,'F14',scoped=scoped),interpreter=Path('mock'))
+                    self.assertEqual(len(rem.parse(source.read_bytes(),family)),2)
+                    _,data,_,_=preview(pid);rem.write_mouse(pid,request(data,'',scoped=scoped),interpreter=Path('mock'))
+                    self.assertEqual(source.read_bytes(),original)
+                    _,data,_,_=preview(pid)
+                for bad in (request(data,'End'),request(data,'End',scoped=False),request(data,'F15','lbutton'),
                             request(data,'F15','wheel-up'),request(data,'WheelLeft'),request(data,'F15','missing'),
                             dict(request(data,'F15'),mouse_layout_hash='0'*64),dict(request(data,'F15'),mouse_id='Other')):
                     reject(pid,root,bad)
@@ -875,7 +941,7 @@ class Contracts(unittest.TestCase):
                 self.assertIn(b'End::F14',raw);self.assertEqual((root/rem.MAIN).read_bytes(),main_before)
                 reject(pid,root,req)
                 _,data,_,_=preview(pid)
-                self.assertNotIn('F15',data['native_remap_state']['targets'])
+                self.assertIn('F15',data['native_remap_state']['targets'])
                 self.assertEqual([x['native_target'] for x in data['native_remap_state']['active_rows']],['F14'])
                 delete=delete_existing_layout if family=='v1' else v2_hardware_manage.delete_v2_hardware
                 kwargs={'interpreter':Path('mock')} if family=='v1' else {}
@@ -1043,6 +1109,250 @@ class Contracts(unittest.TestCase):
                     self.assertEqual(files(root),before)
                 self.assertEqual(files(other_root),other_before)
                 print(f'Unified remaps {family}: keyboard-to-mouse, exact restoration, destination prefix, mouse layers PASS',flush=True)
+
+    def test_shared_mouse_layout_inputs(self):
+        """One logical remap across all visual aliases; original scope and safety survive."""
+        from core.project_transactions import commit_validated
+        from core.v1_layout_operations import save_existing_layout
+        from core.v2_hardware_save import save_existing_v2_hardware
+        from core import v2_hardware_create
+        from legacy_hotkey import compressed
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk(), patch.object(v2_hardware_create,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family);add_layouts(root)
+                keyfile=root/'Hardware/Layouts/Keyboards/Laptop.json'
+                keys=json.loads(keyfile.read_bytes())
+                mousefile=root/'Hardware/Layouts/Mice/Mouse.json'
+                mouse=json.loads(mousefile.read_bytes())
+                inputs=['F15','F16','F17','F18','f17','Help','Sleep','LButton','WheelUp','Tab','UnknownKey','Media_Play_Pause']
+                for i,src in enumerate(inputs):
+                    keys['keys'].append(dict(id=f'custom{i}',physical_id=f'Custom.custom{i}',input=src,label=src,x=i,y=8))
+                    mouse['controls'].append(dict(id=f'custom{i}',input=src,label=src,x=0,y=i*20,w=20,h=20))
+                keyfile.write_text(json.dumps(keys),encoding='utf-8')
+                first=next(c for c in mouse['controls'] if c['input']=='RButton')
+                mouse['controls'].append({**first,'id':'rbutton-alt','label':'Alternate right click','input':'rbutton'})
+                def save(model):
+                    params=dict(kind='mouse',mode='save',source_id='Mouse',source_hash=digest(mousefile.read_bytes()),payload=compressed(json.dumps(model)))
+                    if family=='v1':
+                        with patch.object(adapter,'validate_v1_stage',side_effect=lambda stage,*a,**kw:(adapter._check_includes(stage),adapter._validate_layouts(stage))):
+                            return save_existing_layout(pid,interpreter=Path('mock'),**params)
+                    return save_existing_v2_hardware(pid,**params)
+                def view():return preview(pid)[1]
+                def keyboard(data,target,i,scoped=False):return rem.write(pid,dict(remap_request(data,target,scoped),physical_id=f'Custom.custom{i}'),interpreter=Path('mock'))
+                def click(data,target,i,scoped=False):return rem.write_mouse(pid,mouse_request(data,target,f'custom{i}',scoped),interpreter=Path('mock'))
+                def record(data,expected,aliases):
+                    state=data['native_remap_state']
+                    self.assertEqual(state['rows'],expected)
+                    for group,ids in ((state,{'Custom.custom'+str(i) for i in aliases}),(state['mouse'],{'custom'+str(i) for i in aliases})):
+                        self.assertEqual({a['physical'] for a in group['active_rows']},ids)
+                        self.assertTrue(all(a['native_target']==expected[0]['target'] for a in group['active_rows']))
+                before_ahk=files(root/'AHK');save(mouse);self.assertEqual(files(root/'AHK'),before_ahk)
+                self.assertEqual(json.loads(mousefile.read_bytes()),mouse)
+                manual=root/'AHK/Apps/ReservedMedia.AHK';manual.write_text('vkB3::return\n',encoding='utf-8')
+                data=view();state=data['native_remap_state']
+                self.assertEqual(state['source_reasons']['Custom.custom11'],'hotkey')
+                self.assertEqual(state['mouse']['source_reasons']['custom11'],'hotkey')
+                self.assertNotIn('Custom.custom11',state['eligible']);self.assertNotIn('custom11',state['mouse']['eligible'])
+                manual.unlink()
+                data=view();state=data['native_remap_state']
+                self.assertTrue(state['eligible']['Custom.custom11']['can_set']);self.assertTrue(state['mouse']['eligible']['custom11']['can_set'])
+                for i in range(7):
+                    self.assertTrue(state['eligible'][f'Custom.custom{i}']['can_set'])
+                    self.assertTrue(state['mouse']['eligible'][f'custom{i}']['can_set'])
+                for i in range(7,11):
+                    self.assertNotIn(f'Custom.custom{i}',state['eligible'])
+                    self.assertNotIn(f'custom{i}',state['mouse']['eligible'])
+                for control in ('rbutton','rbutton-alt'):
+                    self.assertTrue(state['mouse']['eligible'][control]['can_set'])
+                    # Logical layer ownership is checked in the dedicated Fix5 contract.
+                # Global rule originates on keyboard; every duplicate displays it.
+                keyboard(data,'Enter',2);data=view()
+                expected=[dict(physical='Custom.custom2',source='F17',target='Enter')]
+                record(data,expected,(2,4))
+                stale=mouse_request(data,'F13','custom4',False)
+                click(data,'F14',4);data=view();expected[0]['target']='F14';record(data,expected,(2,4))
+                before=files(root)
+                with self.assertRaises(TransactionError):rem.write_mouse(pid,stale,interpreter=Path('mock'))
+                self.assertEqual(files(root),before)
+                # Later source writes cannot conflict via a VK alias.
+                path='AHK/Apps/SharedConflict.ahk'
+                with self.assertRaisesRegex(TransactionError,'native mouse remap conflicts'):
+                    commit_validated(pid,{path:b'~*vk80 Up::return\n'},{path:None},lambda stage:None)
+                self.assertEqual(files(root),before)
+                click(data,'',2);data=view();record(data,[],())
+                # Mouse-origin scoped keyboard-class input, then edit via keyboard.
+                click(data,'MButton',3,True);data=view()
+                expected=[dict(device='mouse',physical='custom3',source='F18',target='MButton',mouse_id='Mouse')]
+                record(data,expected,(3,))
+                self.assertIn(b'GetKeyState("MButton")',(root/rem.SOURCE).read_bytes())
+                self.assertIn(b'{MButton Up}',(root/rem.SOURCE).read_bytes())
+                self.assertEqual(data['native_remap_state']['eligible']['Custom.custom3']['scope_kind'],'mouse')
+                keyboard(data,'F13',3,True);data=view();expected[0]['target']='F13';record(data,expected,(3,))
+                other=deepcopy(mouse);other.update(id='Other',name='Other')
+                (mousefile.parent/'Other.json').write_text(json.dumps(other),encoding='utf-8')
+                select=choose_active_device if family=='v1' else v2_hardware_manage.select_v2_hardware
+                select(pid,kind='mouse',layout_id='Other',expected_id='Mouse')
+                data=view();record(data,expected,())
+                before=files(root)
+                with self.assertRaises(TransactionError):keyboard(data,'F14',3,True)
+                self.assertEqual(files(root),before)
+                select(pid,kind='mouse',layout_id='Mouse',expected_id='Other')
+                data=view();record(data,expected,(3,));keyboard(data,'',3,True);data=view();record(data,[],())
+                # Duplicated native mouse button: one rule; removing an extra
+                # control is safe, removing the last source is still forbidden.
+                rem.write_mouse(pid,mouse_request(data,'F13','rbutton-alt'),interpreter=Path('mock'))
+                data=view();self.assertEqual({a['physical'] for a in data['native_remap_state']['mouse']['active_rows']},{'rbutton','rbutton-alt'})
+                clean=deepcopy(mouse);clean['controls']=[c for c in clean['controls'] if c['id']!='rbutton-alt'];save(clean)
+                before=files(root);lost=deepcopy(clean);lost['controls']=[c for c in lost['controls'] if c['id']!='rbutton']
+                with self.assertRaises(TransactionError):save(lost)
+                self.assertEqual(files(root),before)
+                data=view();rem.write_mouse(pid,mouse_request(data,''),interpreter=Path('mock'))
+                # Known additional source names are accepted, unknown or protected
+                # tokens are not admitted by a permissive text whitelist.
+                for i in (5,6):
+                    data=view();click(data,'F14',i);data=view();self.assertEqual(data['native_remap_state']['rows'][0]['source'],inputs[i]);keyboard(data,'',i)
+                for source in ('LButton','WheelUp','Tab','UnknownKey','vk01','F25','F14\n#Include bad'):
+                    with self.assertRaises(TransactionError):rem.render([dict(device='mouse',physical='bad',source=source,target='F14')],family)
+                print(f'Shared inputs {family}: one logical rule, cross-tab edit/remove, origin scope, stale/overlap/ownership guards, Help/Sleep PASS',flush=True)
+
+    def test_native_remap_shared_destinations_and_end(self):
+        """One target policy in both tabs; End is not Numpad1, but bare VK23 is ambiguous."""
+        from core.project_transactions import commit_validated
+        from core.v1_layout_operations import save_existing_layout
+        from core.v2_hardware_save import save_existing_v2_hardware
+        from core import v2_hardware_create
+        from legacy_hotkey import compressed
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk(), patch.object(v2_hardware_create,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family);add_layouts(root);extend_mouse_fixture(root)
+                for name in ('Laptop','Desktop'):
+                    path=root/f'Hardware/Layouts/Keyboards/{name}.json';layout=json.loads(path.read_bytes());layout['input_profile']='windows-it'
+                    for i,key in enumerate(('F18','F24')):
+                        layout['keys'].append(dict(id='extra-'+key,physical_id='Custom.'+key,input=key,label=key,x=i,y=8,w=1,h=1))
+                    path.write_text(json.dumps(layout),encoding='utf-8')
+                mousefile=root/'Hardware/Layouts/Mice/Mouse.json';mouse=json.loads(mousefile.read_bytes())
+                mouse['controls'].append(dict(id='extra-f18',input='F18',label='F18',x=0,y=220,w=70,h=60))
+                mousefile.write_text(json.dumps(mouse),encoding='utf-8')
+                records=[row('F11','F14'),row('F24','Shift+AltGr'),row('End','F14','Desktop')]
+                source=root/rem.SOURCE;source.write_bytes(rem.render(records,family));original=source.read_bytes()
+                main=root/rem.MAIN;main.write_bytes(main.read_bytes()+b'\n'+rem.INCLUDE.encode()+b'\n')
+                rel='AHK/Apps/Numpad.ahk';hotkey=b'Numpad1::MsgBox, Synthetic\n' if family=='v1' else b'Numpad1::MsgBox("Synthetic")\n'
+                (root/rel).write_bytes(hotkey)
+                main.write_bytes(main.read_bytes()+b'\n#Include %A_ScriptDir%\\Apps\\Numpad.ahk\n')
+                def view():return preview(pid)[1]
+                def save(model):
+                    params=dict(kind='mouse',mode='save',source_id='Mouse',source_hash=digest(mousefile.read_bytes()),payload=compressed(json.dumps(model)))
+                    if family=='v1':
+                        with patch.object(adapter,'validate_v1_stage',side_effect=lambda stage,*a,**kw:(adapter._check_includes(stage),adapter._validate_layouts(stage))):
+                            return save_existing_layout(pid,interpreter=Path('mock'),**params)
+                    return save_existing_v2_hardware(pid,**params)
+                data=view();state=data['native_remap_state'];keyboard=state['eligible']['Custom.F18'];pointer=state['mouse']['eligible']['extra-f18']
+                self.assertEqual(keyboard['global_targets'],pointer['global_targets'])
+                for info in (keyboard,pointer):
+                    for target in ('F14','Shift+AltGr','LShift','AltGr','Numpad1','Enter','RButton'):
+                        self.assertIn(target,info['global_targets'])
+                    for target in ('F11','F18','F24','End'):
+                        self.assertNotIn(target,info['global_targets'])
+                    self.assertEqual(info['global_target_reasons']['End'],'already_remapped_other_layout')
+                    self.assertEqual(info['global_target_reasons']['F24'],'already_remapped')
+                self.assertIn('End',keyboard['scoped_targets']);self.assertNotIn('End',pointer['scoped_targets'])
+                rem.write_mouse(pid,mouse_request(data,'F14','extra-f18',False),interpreter=Path('mock'))
+                self.assertCountEqual(rem.parse(source.read_bytes(),family),records+[dict(device='mouse',physical='extra-f18',source='F18',target='F14')])
+                data=view();self.assertEqual(data['native_remap_state']['eligible']['Custom.F18']['global_targets'],data['native_remap_state']['mouse']['eligible']['extra-f18']['global_targets'])
+                rem.write(pid,dict(remap_request(data,'Shift+AltGr',False),physical_id='Custom.F18'),interpreter=Path('mock'))
+                self.assertIn(b'{LShift DownR}{LCtrl DownR}{RAlt DownR}',source.read_bytes());self.assertIn(b'{RAlt Up}{LCtrl Up}{LShift Up}',source.read_bytes())
+                data=view();rem.write_mouse(pid,mouse_request(data,'','extra-f18',False),interpreter=Path('mock'));self.assertEqual(source.read_bytes(),original)
+                data=view();rem.write_mouse(pid,mouse_request(data,'Shift+AltGr','xbutton1',False),interpreter=Path('mock'))
+                data=view();rem.write_mouse(pid,mouse_request(data,'','xbutton1',False),interpreter=Path('mock'));self.assertEqual(source.read_bytes(),original)
+                # Add a graphical End alias while the scoped rule already exists.
+                mouse['controls'].append(dict(id='extra-end',input='End',label='End',x=80,y=220,w=70,h=60))
+                before_ahk=files(root/'AHK');save(mouse);self.assertEqual(files(root/'AHK'),before_ahk)
+                data=view();self.assertNotIn('extra-end',data['native_remap_state']['mouse']['eligible'])
+                select=choose_active_device if family=='v1' else v2_hardware_manage.select_v2_hardware
+                select(pid,kind='keyboard',layout_id='Desktop',expected_id='Laptop');data=view()
+                self.assertEqual(data['native_remap_state']['mouse']['eligible']['extra-end']['scope_kind'],'keyboard')
+                self.assertEqual(data['native_remap_state']['mouse']['eligible']['extra-end']['scoped_targets'],data['native_remap_state']['eligible']['End']['scoped_targets'])
+                before=files(root)
+                for header in ('End','vk23','sc14F'):
+                    path='AHK/Apps/Conflict.ahk'
+                    with self.assertRaisesRegex(TransactionError,'native mouse remap conflicts'):
+                        commit_validated(pid,{path:(header+'::return\n').encode()},{path:None},lambda stage:None)
+                    self.assertEqual(files(root),before)
+                # Reverse order: alias exists before the keyboard rule is written.
+                rem.write_mouse(pid,mouse_request(data,'','extra-end',True),interpreter=Path('mock'))
+                data=view();rem.write(pid,remap_request(data,'F14',True),interpreter=Path('mock'));self.assertEqual(source.read_bytes(),original)
+                data=view();self.assertTrue(any(a['physical']=='extra-end' and a['native_target']=='F14' for a in data['native_remap_state']['mouse']['active_rows']))
+                self.assertEqual((root/rel).read_bytes(),hotkey)
+                # Existing source/chain and exclusive native button checks remain.
+                for target in ('F11','F24','F18','End'):
+                    before=files(root)
+                    with self.assertRaises(TransactionError):rem.write_mouse(pid,mouse_request(data,target,'extra-f18',False),interpreter=Path('mock'))
+                    self.assertEqual(files(root),before)
+                print(f'Shared destination policy {family}: target parity, alternative keyboard outputs, End alias order, real header/VK guards PASS',flush=True)
+
+    def test_visual_layer_shared_logical_inputs(self):
+        """One metadata-only logical layer from either device, including aliases."""
+        from core.visual_layers import read_visual_layers, write_visual_layer
+        from core.v1_hotkey_operations import add_static_hotkey
+        from core.v2_file_hotkeys import write_file_hotkey
+        from core import v2_file_hotkeys
+        from legacy_hotkey import compressed
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid,root=project(family);add_layouts(root);extend_mouse_fixture(root)
+                keyfile=root/'Hardware/Layouts/Keyboards/Laptop.json'
+                keys=json.loads(keyfile.read_bytes())
+                keys['keys'].append(dict(id='f18',physical_id='Custom.f18',input='F18',label='F18',x=0,y=8,w=1,h=1))
+                keyfile.write_text(json.dumps(keys),encoding='utf-8')
+                mousefile=root/'Hardware/Layouts/Mice/Mouse.json';mouse=json.loads(mousefile.read_bytes())
+                for i,(ident,src,configurable) in enumerate((('f18','F18',True),('f18-alt','F18',True),('f17','F17',True),('end-alias','End',True),('tab-alias','Tab',True),('firmware-f19','F19',False),('f20','F20',True))):
+                    mouse['controls'].append(dict(id=ident,input=src,label=src,x=0,y=300+i*30,w=90,h=25,configurable=configurable))
+                right=next(c for c in mouse['controls'] if c['input']=='RButton')
+                mouse['controls'].append({**right,'id':'rbutton-alt','label':'Alternate right click','x':110,'y':510})
+                mousefile.write_text(json.dumps(mouse),encoding='utf-8')
+                initial=files(root/'AHK');original=read_visual_layers(pid)
+                def request(name,trigger,control=None,physical=None,token=None):
+                    req=dict(op='create',token=token or read_visual_layers(pid)['token'],layer_id=None,name=name,physical_id=physical,trigger=trigger)
+                    if control is not None:req['control_id']=control
+                    return req
+                state=write_visual_layer(pid,request('Navigation','F18',control='f18-alt'))
+                self.assertEqual(len(state['rows']),1)
+                first=state['rows'][0];self.assertEqual(first['trigger'],'F18')
+                self.assertEqual(files(root/'AHK'),initial)
+                for req in (request('Second','F18',control='f18'),request('Second','F18',physical='Custom.f18'),request('Stale','F17',control='f17',token=original['token']),request('Forged','F16',control='f17'),request('Primary','LButton',control='lbutton'),request('Wheel','WheelUp',control='wheel-up'),request('Reserved','Tab',control='tab-alias'),request('Firmware','F19',control='firmware-f19')):
+                    before=files(root)
+                    with self.assertRaises(store.ProjectError):write_visual_layer(pid,req)
+                    self.assertEqual(files(root),before)
+                state=write_visual_layer(pid,dict(op='edit',token=state['token'],layer_id=first['id'],name='Renamed',physical_id=None,trigger=first['trigger']))
+                self.assertEqual(state['rows'][0]['id'],first['id'])
+                state=write_visual_layer(pid,request('Mouse only','F17',control='f17'))
+                state=write_visual_layer(pid,request('Navigation key','End',control='end-alias'))
+                state=write_visual_layer(pid,request('Native duplicate','RButton',control='rbutton-alt'))
+                before=files(root)
+                with self.assertRaises(store.ProjectError):write_visual_layer(pid,request('Second native','RButton',control='rbutton'))
+                self.assertEqual(files(root),before)
+                self.assertEqual(files(root/'AHK'),initial)
+                data=preview(pid)[1];rem.write_mouse(pid,mouse_request(data,'F21','f20',False),interpreter=Path('mock'))
+                remapped=files(root/'AHK')
+                state=write_visual_layer(pid,request('Remapped','F21',control='f20'))
+                self.assertEqual(files(root/'AHK'),remapped)
+                self.assertEqual({r['trigger'] for r in state['rows']},{'F18','F17','End','F21','RButton'})
+                self.assertEqual(preview(pid)[1]['visual_layer_state'],state)
+                # Native prefix, with the original bounded file writers.
+                rel='AHK/Hotkeys/Example.ahk';source=root/rel;main=root/rem.MAIN
+                source.write_text('; Example\n',encoding='utf-8')
+                main.write_bytes(main.read_bytes()+b'\n#Include %A_ScriptDir%\\Hotkeys\\Example.ahk\n')
+                if family=='v1':
+                    add_static_hotkey(pid,source=rel,context='Global',source_file_hash=digest(source.read_bytes()),encoded_payload=compressed('F17 & p::MsgBox, Example'),action_name='',interpreter=Path('mock'))
+                else:
+                    with patch.object(v2_file_hotkeys,'validate_v2_staged_main',return_value=None):
+                        write_file_hotkey(pid,op='add',main_sha256=digest(main.read_bytes()),source=rel,source_sha256=digest(source.read_bytes()),folder=None,filename=None,include=True,context='Global',code='F17 & p::{\n    MsgBox("Example")\n}')
+                self.assertIn(b'F17 & p::',source.read_bytes())
+                written=files(root/'AHK')
+                for layer in list(state['rows']):
+                    state=write_visual_layer(pid,dict(op='delete',token=state['token'],layer_id=layer['id']))
+                self.assertEqual(state['rows'],[]);self.assertEqual(files(root/'AHK'),written)
+                print(f'Logical visual layers {family}: shared and mouse-only inputs, metadata CAS, exclusions, native prefix and deletion PASS',flush=True)
 
     def test_runner_terminal_colors(self):
         from run import color_enabled, status_text

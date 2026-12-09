@@ -398,7 +398,7 @@ def commit_validated(pid: str, changes: dict[str, bytes | None], expected: dict[
         # hardware edit must preserve their source and recovery layout. The
         # guard returns the actual inspected hashes for the existing pin check.
         candidate_remaps=stage/'AHK/Features/MapNativeRemaps.ahk'
-        if candidate_remaps.is_file() and re.search(rb'(?m)^; @AHKMAP-NATIVE-(?:MOUSE-REMAP: |REMAP: \S+ \S+ (?:LButton|RButton|MButton|XButton1|XButton2)(?: |$))', candidate_remaps.read_bytes()):
+        if candidate_remaps.is_file() and re.search(rb'(?m)^; @AHKMAP-NATIVE-(?:MOUSE-)?REMAP: ', candidate_remaps.read_bytes()):
             from core.native_remaps import guard_mouse_stage
             for name,digest in guard_mouse_stage(stage).items():
                 if name in records:continue
