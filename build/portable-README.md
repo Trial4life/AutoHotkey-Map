@@ -1,10 +1,8 @@
 # AutoHotkey Map — portable edition
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in the RC4 candidate.
-
 Visual hotkey and project management for AutoHotkey v1.1 and v2.0 on Windows x64.
 
-**Build status:** This package is AutoHotkey Map 1.0.0 RC4, a prerelease candidate. The intended public tag is `v1.0.0-rc.4`; verify the actual published archive before distribution. The internal application version is 1.0.0; this alone does not establish stable release status. Check the release-specific checksum before extracting a download.
+**Build status:** This package targets AutoHotkey Map 1.0.0. Check the actual release tag and published checksum before distributing or extracting a download. The internal application version alone does not establish release status. The gallery shows real Windows demo captures.
 
 ## Start
 

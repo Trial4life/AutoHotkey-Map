@@ -33,6 +33,23 @@ def canonical_v1_trigger(parser, lhs: str):
     return frozenset(normalized),str(key).casefold()
 
 
+def active_uk_aliases(root: Path):
+    """Only the newly supported UK profile changes the legacy equivalence."""
+    import json
+    pins = v2_collision_pins(root)
+    rel = next((name for name in pins if name.startswith('Hardware/Layouts/Keyboards/')), None)
+    if rel and json.loads(_path(root,rel).read_text('utf-8-sig')).get('input_profile') == 'windows-uk':
+        from core.v2_output_identity import active_hotkey_aliases
+        return active_hotkey_aliases(root)
+    return None
+
+
+def _uk_identity(lhs, key, aliases):
+    from core.v2_output_identity import hotkey_identity_set
+    suffix = re.search(r'(?:vk[0-9a-f]{2}|sc[0-9a-f]{3})$', lhs.strip(), re.I)
+    return hotkey_identity_set(suffix.group() if suffix else key, aliases)
+
+
 def output_for_hotkey(parser, root: Path, lhs: str, context: str='Global') -> bool:
     """A global static hotkey shadows a writer-owned standard output."""
     from core.layer_trigger_conflicts import prefix_suffix, blocker_can_claim
@@ -65,11 +82,16 @@ def output_for_hotkey(parser, root: Path, lhs: str, context: str='Global') -> bo
         return bool(enabled and any(name.startswith('Keymaps_Custom_') for name in names)
                     and blocker_can_claim(suffix) and suffix not in {x.casefold() for x in _tokens(tokens)})
     mods,key=info
+    aliases = active_uk_aliases(root)
+    if aliases:
+        identity = _uk_identity(lhs,key,aliases)
+        return any(need==mods and any(identity & _uk_identity(k,k,aliases) for k in outputs.get(name,{}))
+                   for name,need in MAP_MODS.items())
     return any(need==mods and any(k.casefold()==key for k in outputs.get(name,{}))
                for name,need in MAP_MODS.items())
 
 
-def source_has_global_hotkey(parser, root: Path, layer: str, key: str) -> bool:
+def source_has_global_hotkey(parser, root: Path, layer: str, key: str, uk_aliases=None) -> bool:
     """Read project-local potential hotkey labels; reject ambiguous source paths.
 
     This checks both managed and manual AHK sources, since a manually written
@@ -99,8 +121,10 @@ def source_has_global_hotkey(parser, root: Path, layer: str, key: str) -> bool:
             match=parser._match_static_hotkey_label(code)
             if not match or scope!='Global':continue
             actual=canonical_v1_trigger(parser,match[0])
-            if actual and actual[0]==wanted and actual[1]==key.casefold():
-                return True
+            if actual and actual[0]==wanted:
+                if uk_aliases:
+                    if _uk_identity(match[0],actual[1],uk_aliases) & _uk_identity(key,key,uk_aliases):return True
+                elif actual[1]==key.casefold():return True
     return False
 
 

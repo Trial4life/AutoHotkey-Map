@@ -87,6 +87,8 @@ def create_first_v2_layout(pid: str, *, kind: str, template_id: str,
                     created_from_template=template_id)
         for key in ('template', 'input_profile_mode', 'input_overrides'):
             data.pop(key, None)
+        from core.keyboard_modifier_styles import initialize_english_template_role
+        initialize_english_template_role(data)
         try: apply_modifier_style(data, modifier_style)
         except ValueError as exc: raise TransactionError(str(exc)) from exc
     new_id = data.get('id')

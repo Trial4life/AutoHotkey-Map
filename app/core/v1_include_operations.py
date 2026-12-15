@@ -184,9 +184,8 @@ def _validate_library(text: str, name: str) -> set[str]:
     declaration = re.compile(r'^\s*' + re.escape(stem) + r'\s*\([^\r\n]*\)\s*(?:\{|$)', re.I | re.M)
     if not declaration.search(text):
         raise IncludeOperationError(f'{name}: define function {stem}(...) for automatic library loading')
-    # Keep the legacy single-function autoload contract for files without
-    # includes (including a brace on the next line). Only the newly supported
-    # dependency-bearing form requires the stricter function-only parser.
+    # Preserve the legacy copy-only contract; linked libraries and dependency
+    # graphs are always checked by the stricter standalone-function scanner.
     if not any(INCLUDE.match(line.strip()) for line in text.splitlines()):
         for number, line in enumerate(text.splitlines(), 1):
             if re.match(r'^\s*#', line) or re.match(r'^\s*[^;\r\n]*::', line):
@@ -196,6 +195,10 @@ def _validate_library(text: str, name: str) -> set[str]:
 
 
 def _validate_explicit_library(text: str, name: str, *, allow_leaf_include: bool = False) -> set[str]:
+    return _scan_explicit_library(text, name, allow_leaf_include=allow_leaf_include)[0]
+
+
+def _scan_explicit_library(text: str, name: str, *, allow_leaf_include: bool = False):
     """Verify a function-only bundle, optionally with direct local Lib leaves.
 
     Includes must appear BEFORE the first function declaration and may name
@@ -204,9 +207,10 @@ def _validate_explicit_library(text: str, name: str, *, allow_leaf_include: bool
     unbounded chains or arbitrary relative paths.
     """
     depth = 0
-    functions = 0
+    functions = []
+    pending = False
     refs = set()
-    header = re.compile(r'^\s*[A-Za-z_][A-Za-z0-9_]*\s*\([^\r\n]*\)\s*\{\s*(?:;.*)?$')
+    header = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(\{)?\s*(?:;.*)?$')
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if not stripped or stripped.startswith(';'):
@@ -215,7 +219,7 @@ def _validate_explicit_library(text: str, name: str, *, allow_leaf_include: bool
         if include_match:
             # #IncludeAgain also matches INCLUDE; never allow it.
             target = LOCAL_LIB_INCLUDE.fullmatch(include_match.group(1).strip()) if not re.match(r'^#IncludeAgain\b',stripped,re.I) else None
-            if not allow_leaf_include or depth != 0 or functions or target is None:
+            if not allow_leaf_include or depth != 0 or pending or functions or target is None:
                 raise IncludeOperationError(f'{name}:{number}: nested library include requires manual review')
             reference = 'AHK/Lib/' + target.group(1)
             if reference.casefold() in {r.casefold() for r in refs}:
@@ -226,23 +230,33 @@ def _validate_explicit_library(text: str, name: str, *, allow_leaf_include: bool
             continue
         if BLOCKED_DIRECTIVE.match(line) or SCOPED_DIRECTIVE.match(line) or re.match(r'^\s*#', line):
             raise IncludeOperationError(f'{name}:{number}: directives require manual library review')
+        if stripped.startswith(('/*', '*/', '(')):
+            raise IncludeOperationError(f'{name}:{number}: ambiguous library lexical form requires manual review')
         if re.search(r'::', line):
             raise IncludeOperationError(f'{name}:{number}: hotkeys are not supported in explicit libraries')
         if depth == 0:
-            if not header.fullmatch(line):
+            if pending:
+                if not re.fullmatch(r'\{\s*(?:;.*)?', stripped):
+                    raise IncludeOperationError(f'{name}:{number}: expected function opening brace')
+                pending = False
+                depth = 1
+                continue
+            match = header.fullmatch(stripped)
+            if not match or match[1].casefold() in {'if', 'while', 'for', 'loop', 'switch', 'catch', 'try', 'return', 'else', 'until'}:
                 raise IncludeOperationError(f'{name}:{number}: only standalone function definitions may be linked')
-            depth = 1
-            functions += 1
+            functions.append(match[1])
+            pending = not match[2]
+            depth = 0 if pending else 1
             continue
         # Count structural braces, excluding quoted strings and comments.
         code = re.split(r'\s;', line, maxsplit=1)[0]
         code = re.sub(r'"(?:""|[^"\r\n])*"', '""', code)
         depth += code.count('{') - code.count('}')
-        if depth < 0:
+        if depth < 0 or (depth == 0 and code.strip() != '}'):
             raise IncludeOperationError(f'{name}:{number}: unbalanced function body')
-    if functions < 1 or depth != 0:
+    if not functions or depth != 0 or pending:
         raise IncludeOperationError(f'{name}: incomplete or missing function definitions')
-    return refs
+    return refs, functions
 
 
 
@@ -374,6 +388,50 @@ def _anchor_indices(lines: list[str]) -> dict[str,int]:
         result['Lib'] = libs[0]
     return result
 
+
+
+def _legacy_library_slot(lines: list[str]) -> int:
+    """Recognize marker-free Main files retaining the four standard headings.
+
+    This is deliberately not a generic AHK parser. Only a bounded, literal
+    startup and direct local includes are accepted; no scope guessing, code
+    movement, marker repair, or unlink authority. Insert before existing Libs.
+    """
+    headings = (LIB_HEADING, '; GLOBAL / CONTEXTUAL HOTKEYS',
+                '; APPLICATION-SPECIFIC HOTKEYS', FEATURE_MARKER)
+    def fail():
+        raise IncludeOperationError('Main has no unique safe include insertion marker')
+    positions = [[i for i, line in enumerate(lines) if line.strip() == h] for h in headings]
+    if any(len(p) != 1 for p in positions): fail()
+    lib, hotkeys, apps, features = [p[0] for p in positions]
+    if not lib < hotkeys < apps < features: fail()
+    # Reject block comments, continuation sections, arbitrary startup code and
+    # any conditional/directive whose impact on the insertion cannot be proven.
+    startup = re.compile(r'(?:#Requires AutoHotkey v1\.1|#NoEnv|#SingleInstance Force|#Persistent|#NoTrayIcon|SendMode Input|SetWorkingDir %A_ScriptDir%|CoordMode, Mouse, Screen|Gui, \+ToolWindow|[A-Za-z_][A-Za-z0-9_]*_Init\(\))', re.I)
+    def comment_or_blank(line):
+        return not line or line.startswith(';')
+    calls = []
+    for i, raw in enumerate(lines[:lib]):
+        line = raw.strip()
+        if comment_or_blank(line): continue
+        if not startup.fullmatch(line): fail()
+        calls.append((i, line.casefold()))
+    if not calls or calls[-1][1] != 'keymaps_init()' or sum(v == 'keymaps_init()' for _, v in calls) != 1: fail()
+    seen = set()
+    first_lib = None
+    for start, stop, folder in ((lib, hotkeys, 'Lib'), (hotkeys, apps, 'Hotkeys'), (apps, features, 'Apps')):
+        for i in range(start + 1, stop):
+            line = lines[i].strip()
+            if comment_or_blank(line): continue
+            target = _direct_main_target(line)
+            if not target or not target.casefold().startswith(('AHK/'+folder+'/').casefold()) or target.casefold() in seen: fail()
+            seen.add(target.casefold())
+            if folder == 'Lib' and first_lib is None: first_lib = i
+    if first_lib is not None: return first_lib
+    # Empty Lib section: after its decorative separator, before other headings.
+    at = lib + 1
+    while at < hotkeys and re.fullmatch(r';\s*=+', lines[at].strip()): at += 1
+    return at
 
 
 def _lib_insert_position(lines: list[str], hotkeys_marker: int) -> int:
@@ -649,8 +707,9 @@ def include_upload(pid: str, *, main_hash: str, uploads: list[dict],
     if digest != main_hash:
         raise IncludeOperationError('Main changed externally; reload the dialog')
     # Preserve the managed-template path, including refusal of partial or
-    # damaged markers. Hand-authored Main files use the shared bounded user
-    # include planner only for Hotkeys/Apps. Copy-only uploads need no slot.
+    # damaged markers. Hand-authored Main files use the bounded user include
+    # planner for Hotkeys/Apps, or the original ordered headings for Libs.
+    # Copy-only uploads need no slot.
     anchors = (_anchor_indices(lines)
                if any(line.strip() in (*MARKERS.values(), LIB_MARKER) for line in lines)
                else None)
@@ -739,9 +798,19 @@ def include_upload(pid: str, *, main_hash: str, uploads: list[dict],
                 raise IncludeOperationError(f'{name}: scoped directives are not supported in function libraries')
             # Detect a safe subset of duplicate function declarations inside
             # the selected batch. Do not infer arbitrary nested dependencies.
-            names_in_library = re.findall(
-                r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(?:\{[^\r\n]*|\r?\n\s*\{)',
-                source_text, flags=re.M)
+            if folder == 'LibExplicit' or any(INCLUDE.match(line.strip()) for line in source_text.splitlines()):
+                _, names_in_library = _scan_explicit_library(source_text, name, allow_leaf_include=True)
+            else:
+                # Copy-only autoload retains its legacy bounded recognition,
+                # including source forms outside the explicit-link subset.
+                try:
+                    _, names_in_library = _scan_explicit_library(source_text, name)
+                except IncludeOperationError:
+                    names_in_library = re.findall(
+                        r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(?:\{[^\r\n]*|\r?\n\s*\{)',
+                        source_text, flags=re.M)
+                    names_in_library = [symbol for symbol in names_in_library if symbol.casefold() not in
+                                        {'if', 'while', 'for', 'loop', 'switch', 'catch', 'try', 'return', 'else', 'until'}]
             for function in names_in_library:
                 folded = function.casefold()
                 if folded in batch_library_functions:
@@ -802,16 +871,15 @@ def include_upload(pid: str, *, main_hash: str, uploads: list[dict],
             raise IncludeOperationError(f'{resource}: required project resource is missing from the batch and project')
         existing_dependencies[resource] = _file_info(target)[1]
     if anchors is None:
+        by_slot = {}
         if explicit_libraries:
-            # User-hotkey insertion cannot prove a safe library startup slot.
-            raise IncludeOperationError('Main has no unique safe include insertion marker')
+            by_slot[_legacy_library_slot(lines)] = sorted(explicit_libraries, key=str.casefold)
         if names:
             from core.v1_hotkey_operations import HotkeyOperationError, _builder_contract, _existing_main_include_slot
             # Compute every slot against the same ORIGINAL Main. A batch's
             # uploaded sources are not on disk yet and must never be treated
             # as trusted existing boundaries. Insert bottom-up and retain
             # original relative order, including all comments and resets.
-            by_slot = {}
             source_lines = [line.rstrip('\r\n') for line in lines]
             with _builder_contract() as parser:
                 for name in sorted(names, key=lambda n: (not n.startswith('AHK/Hotkeys/'), n.casefold())):
@@ -826,10 +894,10 @@ def include_upload(pid: str, *, main_hash: str, uploads: list[dict],
                             raise IncludeOperationError('Selected source changed or is not eligible')
                         existing_dependencies[rel] = expected_hash
                     by_slot.setdefault(at, []).append(name)
-            for at, paths in sorted(by_slot.items(), reverse=True):
-                if at and not lines[at - 1].endswith(('\r\n', '\n')):
-                    raise IncludeOperationError('Main insertion marker must end with a newline')
-                lines[at:at] = [_include_block(paths, eol, scoped_paths)]
+        for at, paths in sorted(by_slot.items(), reverse=True):
+            if at and not lines[at - 1].endswith(('\r\n', '\n')):
+                raise IncludeOperationError('Main insertion marker must end with a newline')
+            lines[at:at] = [_include_block(paths, eol, scoped_paths)]
     else:
         if explicit_libraries and 'Lib' not in anchors:
             at = _lib_insert_position(lines, anchors['Hotkeys'])

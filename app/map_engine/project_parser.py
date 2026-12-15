@@ -2374,7 +2374,7 @@ def parse_map_assignments(
         output = chr(int(chr_value)) if chr_value else _decode_output_literal(str_value or "")
         # Hardware-specific VK codes are rendered with the active input profile,
         # not a hardcoded Italian character. The source keeps the physical code.
-        display_key = (physical_key_aliases or {}).get(key_raw, KEY_ALIASES.get(key_raw, key_raw))
+        display_key = (physical_key_aliases or {}).get(key_raw, (physical_key_aliases or {}).get(key_raw.casefold(), KEY_ALIASES.get(key_raw, key_raw)))
         for layer, prefix in bindings[map_name]:
             mods = [part.strip() for part in layer.split("+") if part.strip()]
             entries.append(Entry(
@@ -2864,7 +2864,11 @@ def build_data() -> dict:
     # The European ISO extra key (IntlBackslash) uses vkE2 in AHK; its
     # displayed base character depends on the effective input profile.
     physical_key_aliases: dict[str, str] = {}
-    if any(str(k.get('physical_id', '')) == 'IntlBackslash' for k in keyboard_layout.get('keys', [])):
+    if input_profile and input_profile.get('id') == 'windows-uk':
+        from core.v2_output_identity import hotkey_display_aliases
+        import sys
+        physical_key_aliases.update(hotkey_display_aliases(keyboard_layout, input_profile, sys.modules[__name__]))
+    elif any(str(k.get('physical_id', '')) == 'IntlBackslash' for k in keyboard_layout.get('keys', [])):
         iso_layers = _effective_input_layers_for_physical_id(keyboard_layout, input_profile, 'IntlBackslash')
         iso_base = iso_layers.get('base', '')
         if iso_base:
@@ -2877,7 +2881,14 @@ def build_data() -> dict:
         text = remove_block_comments(text)
         lines = text.splitlines()
         entries.extend(parse_map_assignments(p, lines, keymap_bindings, physical_key_aliases))
-        entries.extend(parse_static_hotkeys(p, raw_lines))
+        static_entries = parse_static_hotkeys(p, raw_lines)
+        if input_profile and input_profile.get('id') == 'windows-uk':
+            for entry in static_entries:
+                suffix = re.search(r'(?:vk[0-9a-f]{2}|sc[0-9a-f]{3})(?:\s+Up)?$', entry.raw, re.I)
+                if suffix:
+                    key = suffix.group().split()[0].casefold()
+                    entry.key = physical_key_aliases.get(key, entry.key)
+        entries.extend(static_entries)
         entries.extend(parse_hotstrings(p, lines))
 
     # Merge native mappings from the keyboard's selected input profile.

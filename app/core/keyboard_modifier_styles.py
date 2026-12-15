@@ -42,6 +42,16 @@ def validate_layout_style(data):
         validate_modifier_style(data['modifier_style'])
 
 
+def initialize_english_template_role(data):
+    """New English templates only; existing/custom layouts retain explicit roles."""
+    if data.get('input_profile') in ('windows-us','windows-uk'):
+        uk = data['input_profile'] == 'windows-uk'
+        for key in data['keys']:
+            if key.get('physical_id') == 'AltRight' and str(key.get('input','')).lower() == 'ralt':
+                key.update(alt_gr=uk, label='Alt Gr' if uk else 'Alt')
+    return data
+
+
 def apply_modifier_style(data, style):
     validate_modifier_style(style)
     validate_layout_style(data)
@@ -158,7 +168,7 @@ function applyModifierStyle(data,style){
   styleSelect.value=modifierStyleOf(keyboardEditorState);styleSelect.disabled=keyboardEditorBusy;''')
     one('  populateLayoutTemplateProfile();\n  setBackendMessage', "  populateLayoutTemplateProfile();\n  document.getElementById('layoutTemplateModifierStyle').value='windows';\n  setBackendMessage")
     one("    profileId:document.getElementById('layoutTemplateProfile').value,", "    profileId:document.getElementById('layoutTemplateProfile').value,\n    modifierStyle:document.getElementById('layoutTemplateModifierStyle').value,")
-    one('  data.input_profile=values.profileId;', '  data.input_profile=values.profileId;\n  applyModifierStyle(data,values.modifierStyle);')
+    one('  data.input_profile=values.profileId;', '  data.input_profile=values.profileId;\n  if(["windows-us","windows-uk"].includes(values.profileId))for(const key of data.keys){if(key.physical_id==="AltRight"&&String(key.input).toLowerCase()==="ralt"){key.alt_gr=values.profileId==="windows-uk";key.label=key.alt_gr?"Alt Gr":"Alt";}}\n  applyModifierStyle(data,values.modifierStyle);')
     one('request_id:requestId,template_id:templateId,profile_id:profileId,layout_id:layoutId,name', 'request_id:requestId,template_id:templateId,profile_id:profileId,layout_id:layoutId,name,modifier_style:values.modifierStyle')
     one("'layoutTemplateSelect','layoutTemplateProfile','layoutTemplateName'", "'layoutTemplateSelect','layoutTemplateProfile','layoutTemplateModifierStyle','cfgModifierStyle','layoutTemplateName'")
     one("  bindEditorField('cfgLayoutName',", "  bindEditorField('cfgModifierStyle',el=>mutateKeyboardLayout(()=>applyModifierStyle(keyboardEditorState,el.value)));\n  bindEditorField('cfgLayoutName',")

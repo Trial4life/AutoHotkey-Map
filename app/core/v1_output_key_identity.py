@@ -85,6 +85,12 @@ def resolved_output_keys(layout: dict, profile: dict | None, parser,
                        parser.output_editor_key_for_input)
         if not key:continue
         scan='sc'+PRINTABLE_SCAN_CODES[pid]
+        if profile and profile.get('id')=='windows-uk' and pid=='IntlBackslash':
+            # Keep an existing UK literal assignment; never migrate it.
+            if native.get('base')=='\\' and '\\' in used:
+                if scan.casefold() in used:continue
+                key='\\'
+            else:key=scan
         if scan.casefold() in used and key.casefold()!=scan.casefold():
             if key.casefold() in used:
                 # Both key identities already own outputs in the same project.

@@ -1660,8 +1660,8 @@ function updateNewSnippetSectionVisibility(){'''
         (managed.source_sha256===null||/^[a-f0-9]{64}$/.test(managed.source_sha256));
       // Same supported static vocabulary as the original modal and Python
       // writer.  Never silently widen manual, AltGr or custom-prefix writes.
-      const trigger=/^(?![^:]*<\\^>!)(?:[<>]?[\\^!+#]){0,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
-      const triggerSuffix=/(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
+      const trigger=/^(?![^:]*<\\^>!)(?:[<>]?[\\^!+#]){0,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|DF|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
+      const triggerSuffix=/(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|DF|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
       const validTrigger=value=>{
         if(typeof value!=='string'||!trigger.test(value))return false;
         const suffix=triggerSuffix.exec(value),prefix=value.slice(0,suffix.index);
@@ -3560,7 +3560,7 @@ function updateNewSnippetSectionVisibility(){'''
 (function(){
  const managed=DATA.v2_managed_hotkeys;
  if(!DATA.v2_file_hotkey_state?.writable)return;
- const suffix=/^(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
+ const suffix=/^(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|DF|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i;
  const hotkeyBlock=/^([^\r\n]+?)::\{[ \t]*\n([\s\S]*?)\n[ \t]*\}[ \t]*$/;
  const literalLine=/^SendText\("([^"`\\\r\n]+)"\)$/;
  // One canonical physical-key vocabulary for keyboard and mouse. The legacy
@@ -3584,13 +3584,14 @@ function updateNewSnippetSectionVisibility(){'''
    const native=profileNativeForItem(item,KEYBOARD_LAYOUT)?.base??value;
    const literal=String(native||'');
    const raw=DATA.v2_hotkey_physical_keys?.[physical]||
+      (KEYBOARD_LAYOUT.input_profile==='windows-uk'&&physical==='Backslash'?'sc02b':'')||
       (physicalScan[physical]?(literal===';'?'`'+';':literal===':'&&modified&&physical==='Period'?'vkBF':literal):aliases[value]||value);
    const candidate=/^[a-z]$/i.test(raw)?raw.toUpperCase():raw;
    return suffix.test(candidate)?candidate:null;
  };
  const triggerParts=lhs=>{
    if(typeof lhs!=='string'||lhs.includes('<^>!'))return false;
-   const m=/(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i.exec(lhs);
+   const m=/(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Sub|Mult|Div|Dot|Enter)|(?:Enter|Escape|Esc|Tab|Backspace|Delete|Insert|Home|End|PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|AppsKey|LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|DF|E2)|__V2_HOTKEY_SCAN_EXPR__|__V2_HOTKEY_LITERAL_EXPR__)$/i.exec(lhs);
    if(!m||m.index+m[0].length!==lhs.length)return false;
    const head=lhs.slice(0,m.index),parts=head.match(/(?:[<>]?[\\^!+#])/g)||[];
    if(parts.join('')!==head||parts.length>4||new Set(parts.map(p=>p.at(-1))).size!==parts.length)return false;
@@ -3662,7 +3663,7 @@ function updateNewSnippetSectionVisibility(){'''
   initialOpen(key);
   const modal=document.getElementById('addHotkeyModal');
   if(!modal.classList.contains('on'))return;
-  const block=combo.lhs+'::{\n\t\n}';
+  const block=combo.lhs+'::{\n'+HOTKEY_BODY_INDENT+'\n}';
   document.getElementById('addHotkeyCode').value=combo.condition?'#HotIf '+combo.condition+'\n'+block+'\n#HotIf':block;
   document.getElementById('addHotkeyCodeHint').textContent=t('ui.v2_hotkey_help');
   document.getElementById('addHotkeyNameWrap').style.display='none';

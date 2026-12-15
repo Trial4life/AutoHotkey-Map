@@ -176,10 +176,10 @@ def extend_conditional_hotkeys(parser):
 
 def patch_conditional_hotkey_ui(html):
     old='''  const lhs=currentAhkLhs(key);
-  return `${lhs}::\\n\\t\\nreturn`;'''
+  return `${lhs}::\\n${HOTKEY_BODY_INDENT}\\nreturn`;'''
     new=r'''  const lhs=currentAhkLhs(key);
   const match=/^((?:<\^>!|[<>]?[+^!#])*)(F(?:1[3-9]|2[0-4]))((?: & F(?:1[3-9]|2[0-4]))*) & (\S+)$/i.exec(lhs);
-  if(!match||(!match[1]&&!match[3]))return `${lhs}::\n\t\nreturn`;
+  if(!match||(!match[1]&&!match[3]))return `${lhs}::\n${HOTKEY_BODY_INDENT}\nreturn`;
   const symbols={'^':'Ctrl','<^':'LCtrl','>^':'RCtrl','+':'Shift','<+':'LShift','>+':'RShift',
     '!':'Alt','<!':'LAlt','>!':'RAlt','#':'Win','<#':'LWin','>#':'RWin','<^>!':'AltGr'};
   const native=new Set((DATA.keymap_editor?.standard_extra_owned||[])
@@ -192,7 +192,7 @@ def patch_conditional_hotkey_ui(html):
   };
   const keys=[...(match[1].match(/<\^>!|[<>]?[+^!#]/g)||[]).map(t=>symbols[t]),
     ...(match[3].match(/F(?:1[3-9]|2[0-4])/gi)||[])];
-  return `#If ${[...new Set(keys)].map(condition).join(' && ')}\n${match[2]} & ${match[4]}::\n\t\nreturn\n#If`;'''
+  return `#If ${[...new Set(keys)].map(condition).join(' && ')}\n${match[2]} & ${match[4]}::\n${HOTKEY_BODY_INDENT}\nreturn\n#If`;'''
     if html.count(old)!=1:raise RuntimeError('R16 hotkey scaffold signature changed')
     html=html.replace(old,new,1)
     old="  document.getElementById('addHotkeyCodeHint').textContent=t('ui.hotkey.new_hint');"

@@ -113,6 +113,7 @@
   "app/core/visual_custom_outputs.py",
   "app/core/visual_layers.py",
   "app/defaults/input_profiles/windows-de-DE.json",
+  "app/defaults/input_profiles/windows-en-GB.json",
   "app/defaults/input_profiles/windows-en-US.json",
   "app/defaults/input_profiles/windows-es-ES.json",
   "app/defaults/input_profiles/windows-fr-FR.json",

@@ -303,10 +303,11 @@ def update_keymap_outputs(project_id: str, *, physical_id: str, keyboard_id: str
             for layer in ('Shift','Shift+AltGr'):
                 if values[layer]!=original[parser.KEYMAP_OUTPUT_LAYERS[layer]].get(key,''):
                     raise KeymapOutputError('Num Lock dependent Shift output is read-only')
-        from core.output_hotkey_collision import source_has_global_hotkey
+        from core.output_hotkey_collision import source_has_global_hotkey, active_uk_aliases
+        uk_aliases = active_uk_aliases(root) if profile and profile.get('id')=='windows-uk' else None
         for map_name in parser.KEYMAP_OUTPUT_LAYERS.values():
             if (requested[map_name] and requested[map_name]!=original[map_name].get(key,'')):
-                if source_has_global_hotkey(parser,root,map_name,key):
+                if source_has_global_hotkey(parser,root,map_name,key,uk_aliases):
                     raise KeymapOutputError('A global hotkey already owns this combination; remove it before assigning an output')
         bindings=parser.parse_keymap_bindings(source)
         policies=parser.parse_keymap_block_policies(source)

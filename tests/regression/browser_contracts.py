@@ -65,6 +65,194 @@ def assert_preview_document_replaced(frame):
 
 
 class BrowserContracts(unittest.TestCase):
+    def test_english_profile_picker_and_legends(self):
+        """Generated Map and template customization for UK and US, no writes."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        p=root/'Hardware/Layouts/Keyboards/Laptop.json'
+                        model=json.loads(p.read_text('utf-8'));model['input_profile']='windows-uk';p.write_text(json.dumps(model),'utf-8')
+                        html,data,_,_=preview(pid);before=files(root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            legends=page.evaluate("""()=>Object.fromEntries(['Backquote','Digit2','Digit3','Digit4','Quote','Backslash','IntlBackslash','KeyA','KeyE','KeyI','KeyO','KeyU'].map(id=>{
+                                const item=KEYBOARD_LAYOUT.keys.find(k=>k.physical_id===id),g=document.createElementNS(NS,'g');
+                                renderPickerLegends(g,item,60,60,false,KEYBOARD_LAYOUT);
+                                return [id,[...g.querySelectorAll('.legendChar')].map(e=>e.textContent).sort()];
+                            }))""")
+                            for key,glyphs in legends.items():
+                                expected=dict(data['input_profile']['keys'][key])
+                                # Native letters intentionally render one uppercase legend.
+                                if key in data['input_profile']['hide_native_altgr_legends']:
+                                    for field in ('base','altgr','shift_altgr'):expected.pop(field)
+                                self.assertEqual(glyphs,sorted(expected.values()),key)
+                            # All three keycap renderers use the display-only policy.
+                            # Native editor values and explicit overrides remain available.
+                            page.evaluate("""()=>{
+                                const vowel=KEYBOARD_LAYOUT.keys.find(k=>k.physical_id==='KeyA');
+                                const group=()=>document.createElementNS(NS,'g');
+                                const glyphs=g=>[...g.querySelectorAll('.legendChar,.out')].map(e=>e.firstChild?.textContent);
+                                const eq=(actual,want)=>{if(JSON.stringify(actual)!==JSON.stringify(want))throw Error(JSON.stringify({actual,want}));};
+                                eq(profileNativeForItem(vowel).altgr,'á');
+                                eq(profileNativeForItem(vowel).shift_altgr,'Á');
+                                let g=group();renderPreviewCorners(g,vowel,60,60,false);eq(glyphs(g),['A']);
+                                g=group();renderPickerLegends(g,vowel,60,60,true,KEYBOARD_LAYOUT);eq(glyphs(g),['A']);
+                                const custom={...KEYBOARD_LAYOUT,input_profile_mode:'custom',input_overrides:{KeyA:{altgr:'á',shift_altgr:'Ω'}}};
+                                eq(profileKeycapNativeForItem(vowel,custom).altgr,'á');
+                                eq(profileKeycapNativeForItem(vowel,custom).shift_altgr,'Ω');
+                                const saved=keyboardEditorState;
+                                try{keyboardEditorState=KEYBOARD_LAYOUT;g=group();renderEditorProfileLegends(g,vowel,60,60);eq(glyphs(g),['A']);
+                                keyboardEditorState=custom;g=group();renderEditorProfileLegends(g,vowel,60,60);eq(glyphs(g),['A','Ω','á']);}
+                                finally{keyboardEditorState=saved;}
+                                const map=DATA.keymap_editor.layers.AltGr,key=previewOutputKey(vowel);
+                                if(!map||!key)throw Error('Missing output identity');
+                                const outputs=DATA.keymap_editor.outputs,old=outputs[map];
+                                try{outputs[map]={...old,[key]:'æ'};g=group();renderPreviewCorners(g,vowel,60,60,false);eq(glyphs(g),['A','æ']);}
+                                finally{if(old===undefined)delete outputs[map];else outputs[map]=old;}
+                                const other={...KEYBOARD_LAYOUT,input_profile:'windows-it'};
+                                eq(profileKeycapNativeForItem(vowel,other),profileNativeForItem(vowel,other));
+                            }""")
+                            self.assertEqual(page.evaluate("outputEditorKeyForItem(KEYBOARD_LAYOUT.keys.find(k=>k.physical_id==='IntlBackslash')).toLowerCase()"),'sc056')
+                            self.assertEqual(page.evaluate("ahkKeyName('#')"),'sc02b')
+                            page.evaluate('openKeyboardConfigurator();openLayoutTemplateModal()')
+                            expect(page.locator('#layoutTemplateProfile option[value="windows-uk"]')).to_have_text('English (en-GB)')
+                            expect(page.locator('#layoutTemplateProfile option[value="windows-us"]')).to_have_text('English (en-US)')
+                            page.locator('#layoutTemplateSelect').select_option('104-ANSI-fullsize')
+                            page.locator('#layoutTemplateProfile').select_option('windows-uk')
+                            page.locator('#layoutTemplateCustomize').click()
+                            self.assertEqual(page.evaluate("keyboardEditorState.input_profile"),'windows-uk')
+                            self.assertTrue(page.evaluate("keyboardEditorState.keys.find(k=>k.physical_id==='AltRight').alt_gr"))
+                            self.assertFalse(page.evaluate("keyboardEditorState.keys.some(k=>k.physical_id==='IntlBackslash')"))
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'English profile picker, UK legends and ANSI customization {family}: PASS',flush=True)
+            finally:browser.close()
+
+    def test_live_explicit_library_upload(self):
+        from contracts import commented_library
+        from core import v2_include_operations as v2
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),live_shell(family) as fixture,patch.object(v2,'validate_v2_staged_main',return_value=None):
+                        pid,root,_,other_root,_,url=fixture;other_before=files(other_root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000})
+                        try:
+                            page.goto(url);expect(page.locator('#manage-includes')).to_be_visible(timeout=30000)
+                            page.locator('#manage-includes').click()
+                            expect(page.locator('#include-dialog')).to_be_visible()
+                            def pick(name,raw):
+                                page.locator('#include-files').set_input_files({'name':name,'mimeType':'text/plain','buffer':raw})
+                                page.locator('#include-uploads select').select_option('LibExplicit')
+                            before=files(root);raw=commented_library(family)
+                            pick('Bad.ahk',raw+b'\n#p::Return\n')
+                            expect(page.locator('.include-note-error')).to_be_visible()
+                            page.locator('#include-confirm').check();expect(page.locator('#include-save')).to_be_disabled()
+                            self.assertEqual(files(root),before)
+                            page.locator('#include-clear').click()
+                            pick('Example.ahk',raw)
+                            expect(page.locator('.include-note-error')).to_have_count(0)
+                            page.locator('#include-confirm').check();expect(page.locator('#include-save')).to_be_enabled(timeout=30000)
+                            expect(page.locator('#include-lines')).to_contain_text('AHK/Lib/Example.ahk')
+                            page.locator('#include-save').click();expect(page.locator('#include-dialog')).not_to_be_visible(timeout=90000)
+                            self.assertEqual((root/'AHK/Lib/Example.ahk').read_bytes(),raw)
+                            self.assertEqual(files(other_root),other_before)
+                        finally:page.close()
+            finally:browser.close()
+
+    def test_win_hotkey_modal_payload(self):
+        """The actual generated editor sends the native Win-prefixed label."""
+        import base64, gzip
+        from contracts import seed_named_hotkeys,named_hotkey_entry
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root);cases=seed_named_hotkeys(root,family)
+                        html,data,_,_=preview(pid);before=files(root)
+                        for index,(rel,trigger,name) in enumerate(cases):
+                            page=browser.new_page(viewport={'width':1360,'height':1000})
+                            errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+                            try:
+                                page.set_content(html,wait_until='load')
+                                entry=named_hotkey_entry(data,rel,trigger)
+                                page.evaluate("entry=>{renderDetail([entry],entry.key);window.winRequests=[];addEventListener('message',e=>{if(['hotkey-write','v2-file-hotkey-write'].includes(e.data?.action))winRequests.push(e.data)})}",entry)
+                                page.locator('#detail .hotkeyEditButton').click()
+                                field=page.locator('#addHotkeyCode');win='#^p' if index==0 else '#XButton1'
+                                field.fill(field.input_value().replace(trigger+'::',win+'::',1))
+                                page.locator('#saveHotkeyEditor').click()
+                                wait_for_js_state(page,'()=>winRequests.length===1')
+                                req=page.evaluate('winRequests[0].params')
+                                if family=='v1':
+                                    payload=req['payload'];code=gzip.decompress(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4))).decode()
+                                else:code=req['code']
+                                self.assertIn(win+'::',code);self.assertEqual(req['action_name'],name);self.assertEqual(errors,[])
+                            finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Win modal payload {family}: PASS',flush=True)
+            finally:browser.close()
+
+    def test_live_named_hotkey_bridge(self):
+        """Actual shell forwarding, authenticated edit and reload."""
+        from contracts import seed_named_hotkeys,named_hotkey_entry
+        from core import v2_file_hotkeys
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),live_shell(family) as fixture,patch.object(v2_file_hotkeys,'validate_v2_staged_main',return_value=None):
+                        pid,root,_,other_root,_,url=fixture
+                        cases=seed_named_hotkeys(root,family);other_before=files(other_root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.set_default_timeout(20000)
+                        page.on('pageerror',lambda e:errors.append(str(e)))
+                        try:
+                            page.goto(url)
+                            expect(page.locator('#preview-project')).to_be_visible(timeout=30000)
+                            iframe=page.locator('#preview-frame');observe_frame_loads(iframe)
+                            def is_preview(r):return r.request.is_navigation_request() and '/project-preview/'+pid in r.url
+                            count=frame_load_count(iframe)
+                            with page.expect_response(is_preview,timeout=90000):page.locator('#preview-project').click()
+                            frame=wait_for_frame_load(iframe,count)
+                            expect(page.locator('#map-loading')).not_to_be_visible(timeout=90000)
+                            for rel,trigger,name in cases:
+                                entry=named_hotkey_entry(frame.evaluate('DATA'),rel,trigger)
+                                frame.evaluate('entry=>renderDetail([entry],entry.key)',entry)
+                                frame.locator('#detail .hotkeyEditButton').click()
+                                expect(frame.locator('#addHotkeyName')).to_have_value(name)
+                                code=frame.locator('#addHotkeyCode').input_value()
+                                frame.locator('#addHotkeyCode').fill(code.replace('Original','Updated'))
+                                mark_preview_document(frame);count=frame_load_count(iframe)
+                                with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith(('/projects/hotkey-write','/projects/v2-file-hotkey-write')),timeout=90000) as saved, page.expect_response(is_preview,timeout=90000):
+                                    frame.locator('#saveHotkeyEditor').click()
+                                self.assertEqual(saved.value.status,200)
+                                self.assertEqual(saved.value.request.post_data_json['action_name'],name)
+                                frame=wait_for_frame_load(iframe,count);assert_preview_document_replaced(frame)
+                                expect(page.locator('#map-loading')).not_to_be_visible(timeout=90000)
+                                updated=named_hotkey_entry(frame.evaluate('DATA'),rel,trigger)
+                                self.assertEqual(updated.get('action_name') or updated.get('e3_name'),name)
+                                self.assertIn(('; '+name).encode(),(root/rel).read_bytes())
+                                self.assertIn(b'Updated',(root/rel).read_bytes())
+                            self.assertEqual(errors,[]);self.assertEqual(files(other_root),other_before)
+                        finally:page.close()
+            finally:browser.close()
+
     def test_live_native_remap_bridge(self):
         """Real shell, sandboxed preview, HTTP handler and source transaction."""
         from core import v2_file_hotkeys
@@ -829,6 +1017,191 @@ class BrowserContracts(unittest.TestCase):
                         finally:page.close()
                         self.assertEqual(files(root),before)
                         print(f'Shared logical remap projection {family}: duplicate badges and originating scope PASS',flush=True)
+            finally:browser.close()
+
+    def test_named_hotkey_modal_and_detail_labels(self):
+        """Actual generated modal, code-only edit payload, and detail label."""
+        from contracts import seed_named_hotkeys,named_hotkey_entry
+        import base64,gzip
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        cases=seed_named_hotkeys(root,family)
+                        html,data,_,_=preview(pid);before=files(root)
+                        for rel,trigger,name in cases:
+                            entry=named_hotkey_entry(data,rel,trigger)
+                            self.assertEqual(entry['edit_mode'],'static_block')
+                            page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                            page.on('pageerror',lambda error:errors.append(str(error)))
+                            try:
+                                page.set_content(html,wait_until='load')
+                                page.evaluate("entry=>{renderDetail([entry],entry.key);window.namedRequests=[];addEventListener('message',e=>{if(['hotkey-write','v2-file-hotkey-write'].includes(e.data?.action))namedRequests.push(e.data)})}",entry)
+                                expect(page.locator('#detail .detailEntryMain b')).to_have_text(name)
+                                self.assertNotIn('(Macro)',page.locator('#detail .detailEntryMain').inner_text())
+                                page.locator('#detail .hotkeyEditButton').click()
+                                expect(page.locator('#addHotkeyName')).to_have_value(name)
+                                code=page.locator('#addHotkeyCode').input_value()
+                                self.assertNotIn('; '+name,code)
+                                page.locator('#addHotkeyCode').fill(code.replace('Original','Updated'))
+                                page.locator('#saveHotkeyEditor').click()
+                                wait_for_js_state(page,'()=>namedRequests.length===1')
+                                packet=page.evaluate('namedRequests[0]');req=packet['params']
+                                self.assertEqual(req['action_name'],name);self.assertEqual(req['op'],'edit');self.assertEqual(req['file'],rel)
+                                if family=='v1':
+                                    payload=req['payload'];decoded=gzip.decompress(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4))).decode()
+                                    self.assertIn('Updated',decoded);self.assertNotIn('; '+name,decoded)
+                                else:self.assertIn('Updated',req['code'])
+                                self.assertEqual(page.evaluate("()=>actionDisplay({kind:'hotkey',action:'Macro'})"),'Hotkey')
+                                self.assertEqual(page.evaluate("()=>actionDisplay({kind:'hotkey',action:'Run'})"),'Hotkey')
+                                self.assertEqual(errors,[])
+                            finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Named hotkey modal and details {family}: PASS',flush=True)
+            finally:browser.close()
+
+    def test_native_remap_legends_and_badge_overflow(self):
+        """Keep native corners; hide only the lower-right AltGr under the remap badge."""
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        path=root/'Hardware/Layouts/Keyboards/Laptop.json';model=json.loads(path.read_bytes());model['input_profile']='windows-it'
+                        for k in model['keys']:
+                            if k['physical_id']=='BracketLeft':k['w']=0.75
+                        path.write_text(json.dumps(model),encoding='utf-8')
+                        rows=[dict(physical='IntlBackslash',source='<',target='F18'),dict(physical='BracketLeft',source='è',target='Shift+AltGr'),dict(physical='KeyE',source='e',target='F19')]
+                        source=root/rem.SOURCE;source.write_bytes(rem.render(rows,family))
+                        main=root/rem.MAIN;main.write_bytes(main.read_bytes()+b'\n'+rem.INCLUDE.encode()+b'\n')
+                        html,data,_,_=preview(pid);before=files(root)
+                        self.assertTrue(data['native_remap_state']['writable'])
+                        self.assertCountEqual([r['physical'] for r in data['native_remap_state']['active_rows']],['IntlBackslash','BracketLeft','KeyE'])
+                        page=browser.new_page(viewport={'width':1500,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            page.evaluate("setMapTab('keyboard')")
+                            expected={'IntlBackslash':{'base':'<','shift':'>'},'BracketLeft':{'base':'è','shift':'é','shift_altgr':'{'},'KeyE':{'shift':'E'}}
+                            def verify(selector):
+                                result=page.locator(selector+' g').evaluate_all("""groups=>groups.filter(g=>g.querySelector('.ahkmapVirtualIndicator')).map(g=>{const b=g.querySelector('.ahkmapVirtualIndicator'),shape=g.querySelector('rect');const bounds=el=>{const r=el.getBBox();return {x:r.x,y:r.y,right:r.x+r.width,bottom:r.y+r.height};};return {title:g.querySelector('title')?.textContent,full:b.getAttribute('aria-label'),badge:b.textContent,anchor:b.getAttribute('text-anchor'),x:+b.getAttribute('x'),y:+b.getAttribute('y'),w:+shape.getAttribute('width'),h:+shape.getAttribute('height'),box:bounds(b),legends:[...g.querySelectorAll('.legendChar')].map(n=>({field:n.dataset.nativeLegend,text:n.textContent,x:+n.getAttribute('x'),y:+n.getAttribute('y'),anchor:n.getAttribute('text-anchor'),inlineSize:n.style.fontSize,box:bounds(n)}))};})""")
+                                self.assertEqual(len(result),3)
+                                for info in result:
+                                    glyphs=[x['text'] for x in info['legends']]
+                                    matches=[k for k,v in expected.items() if sorted(v.values())==sorted(glyphs)]
+                                    self.assertEqual(len(matches),1,('Native legends missing',info['title'],glyphs))
+                                    key=matches[0]
+                                    self.assertEqual({x['field']:x['text'] for x in info['legends']},expected[key])
+                                    # The coordinates and original CSS font must not be changed.
+                                    positions={'shift':(8,17,'start'),'base':(8,info['h']-8,'start'),'shift_altgr':(info['w']-8,17,'end')}
+                                    for legend in info['legends']:
+                                        self.assertEqual((legend['x'],legend['y'],legend['anchor']),positions[legend['field']])
+                                        self.assertEqual(legend['inlineSize'],'')
+                                    self.assertNotIn('altgr',{x['field'] for x in info['legends']})
+                                    self.assertEqual(info['anchor'],'end');self.assertGreater(info['x'],info['w']*.8);self.assertGreater(info['y'],info['h']*.8)
+                                    self.assertGreaterEqual(info['box']['x'],-0.5);self.assertLessEqual(info['box']['right'],info['w']+.5)
+                                    if key=='BracketLeft':self.assertTrue(info['badge'].endswith('…'));self.assertIn('Shift+AltGr',info['full']);self.assertIn('Shift+AltGr',info['title'])
+                                    boxes=[x['box'] for x in info['legends']]+[info['box']]
+                                    for i,a in enumerate(boxes):
+                                        for b in boxes[i+1:]:
+                                            overlap=min(a['right'],b['right'])-max(a['x'],b['x'])>.5 and min(a['bottom'],b['bottom'])-max(a['y'],b['y'])>.5
+                                            self.assertFalse(overlap,(key,a,b))
+                                self.assertCountEqual([x['full'] for x in result],['→ F18','→ Shift+AltGr','→ F19'])
+                            # The underlying profile is unchanged. The ordinary picker still
+                            # renders all native corners when there is no assignment badge.
+                            normal=page.evaluate(r'''()=>{
+                                const item=KEYBOARD_LAYOUT.keys.find(k=>k.physical_id==='BracketLeft');
+                                const g=document.createElementNS(NS,'g');
+                                renderPickerLegends(g,item,40,44,false,KEYBOARD_LAYOUT);
+                                return [...g.querySelectorAll('.legendChar')].map(n=>[n.textContent,+n.getAttribute('x'),+n.getAttribute('y')]);
+                            }''')
+                            self.assertCountEqual(normal,[['é',8,17],['è',8,36],['{',32,17],['[',32,36]])
+                            verify('#keyboard')
+                            page.evaluate('openVisualLayerCreate();openVisualLayerPicker()')
+                            expect(page.locator('#visualLayerPickerModal')).to_be_visible()
+                            verify('#visualLayerPickerKeyboard')
+                            page.keyboard.press('Escape')
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Native remap legends and overflow {family}: PASS',flush=True)
+            finally:browser.close()
+
+    def test_hotkey_editor_four_space_indentation(self):
+        """All new scaffolds and real Tab/Enter events use a shared indent policy."""
+        from contracts import seed_named_hotkeys,named_hotkey_entry
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family),disposable(),simulated_ahk():
+                        pid,root=project(family);add_layouts(root)
+                        if family=='v1':
+                            # V1 combined F-key chords use an existing legacy custom
+                            # binding; an arbitrary F16 in activeModifiers is ignored.
+                            keymaps=root/'AHK/Features/KeymapsData.ahk'
+                            text=keymaps.read_text('utf-8')
+                            text=text.replace('    ShiftAltGrMap := {}','    ShiftAltGrMap := {}\n    ; @keymaps-custom-layer: Indent\n    Keymaps_Custom_Indent := {}\n    Keymaps_Custom_Indent["g"] := Chr(9731)')
+                            text=text.replace('    Keymaps_LayerBindings := []','    Keymaps_LayerBindings := []\n    Keymaps_LayerBindings.Push({name: "Keymaps_Custom_Indent", map: Keymaps_Custom_Indent, prefix: "F16 & ", layer: "F16"})')
+                            keymaps.write_text(text,encoding='utf-8')
+                        cases=seed_named_hotkeys(root,family)
+                        html,data,_,_=preview(pid);before=files(root)
+                        page=browser.new_page(viewport={'width':1360,'height':1000});errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        try:
+                            page.set_content(html,wait_until='load')
+                            editor=page.locator('#addHotkeyCode')
+                            for mods in ([],['Shift','F16']):
+                                # A held F-key and a normal modifier exercise the conditional scaffold.
+                                page.evaluate("mods=>{setMapTab('keyboard');allLayersToggle.checked=false;activeModifiers.clear();mods.forEach(x=>activeModifiers.add(x));openAddHotkeyModal('p')}",mods)
+                                expect(page.locator('#addHotkeyModal')).to_be_visible()
+                                code=editor.input_value()
+                                self.assertNotIn('\t',code)
+                                self.assertEqual(code.count('\n    \n'),1,code)
+                                if mods:self.assertTrue(code.startswith('#If ' if family=='v1' else '#HotIf '),code)
+                                else:self.assertFalse(code.startswith('#'),code)
+                                self.assertIn('\nreturn' if family=='v1' else '\n}',code)
+                                # Type in the existing blank body row; Enter continues exactly 4 spaces.
+                                pos=code.index('\n    \n')+5
+                                editor.focus();editor.evaluate('(e,pos)=>e.setSelectionRange(pos,pos)',pos)
+                                editor.press_sequentially('Probe')
+                                editor.press('Enter');editor.press_sequentially('Second')
+                                self.assertEqual(editor.input_value(),code[:pos]+'Probe\n    Second'+code[pos:])
+                                editor.press('Enter');editor.press('Tab');editor.press_sequentially('Nested')
+                                self.assertIn('\n    Second\n        Nested\n',editor.input_value())
+                                editor.press('Enter');editor.press_sequentially('Next')
+                                self.assertIn('\n        Nested\n        Next\n',editor.input_value())
+                                self.assertNotIn('\t',editor.input_value())
+                                page.locator('#addHotkeyCancel').click()
+                            # Opening an existing source is not a migration. Leading tabs and
+                            # mixed indentation in user code remain exactly what they were.
+                            rel,trigger,name=cases[0];entry=named_hotkey_entry(data,rel,trigger)
+                            page.evaluate('entry=>openEditHotkeyModal(entry)',entry)
+                            expect(editor).to_be_visible()
+                            original=editor.input_value()
+                            self.assertIn('Original',original)
+                            code=('p::\n\t  Existing\nreturn' if family=='v1' else 'P::{\n\t  Existing\n}')
+                            editor.fill(code)
+                            pos=code.index('Existing')+len('Existing')
+                            editor.evaluate('(e,pos)=>e.setSelectionRange(pos,pos)',pos)
+                            editor.press('Enter')
+                            self.assertEqual(editor.input_value(),code[:pos]+'\n\t  '+code[pos:])
+                            # Tab inserts exactly 4 spaces even in an existing file.
+                            editor.press('Tab');self.assertEqual(editor.input_value(),code[:pos]+'\n\t      '+code[pos:])
+                            page.locator('#addHotkeyCancel').click()
+                            self.assertEqual(errors,[])
+                        finally:page.close()
+                        self.assertEqual(files(root),before)
+                        print(f'Hotkey editor indentation {family}: normal/conditional scaffold, Tab, Enter, legacy prefix PASS',flush=True)
             finally:browser.close()
 
     def test_layer_disabled_reasons(self):

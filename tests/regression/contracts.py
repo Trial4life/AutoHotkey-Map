@@ -26,7 +26,7 @@ from core.project_transactions import TransactionError, hotstring_base, hotstrin
 from core.v1_active_devices import choose_active_device
 from shell_core import LocalServer
 
-EXPECTED = Path(__file__).with_name('expected_rc4.json')
+EXPECTED = Path(__file__).with_name('expected_stable_candidate.json')
 LAYER = {'id': '00000000-0000-4000-8000-000000000001', 'name': 'Navigation', 'trigger': 'F14'}
 
 
@@ -106,6 +106,27 @@ def extend_mouse_fixture(root):
         model['controls'].append(dict(id='wheel-'+direction.lower(),input='Wheel'+direction,label='Wheel '+direction,x=450,y=i*75,w=90,h=65))
     model['controls'].append(dict(id='firmware',input='',label='Firmware',x=450,y=150,w=90,h=65,configurable=False))
     (root/'Hardware/Layouts/Mice/Mouse.json').write_text(json.dumps(model,ensure_ascii=False),encoding='utf-8')
+
+
+def seed_named_hotkeys(root,family):
+    """Ordinary UTF-8 CRLF named hotkeys, one global and one contextual."""
+    fixtures=[]
+    for category,trigger,description in (('Hotkeys','^!j','Open café'),('Apps','^!k','Command prompt')):
+        rel=f'AHK/{category}/NamedTrial.ahk';source=root/rel
+        scope='' if category=='Hotkeys' else ('#IfWinActive ahk_exe notepad.exe\r\n' if family=='v1' else '#HotIf WinActive("ahk_exe notepad.exe")\r\n')
+        reset='' if not scope else ('#IfWinActive\r\n' if family=='v1' else '#HotIf\r\n')
+        code=trigger+('::MsgBox, Original\r\n' if family=='v1' else '::{\r\n    MsgBox("Original")\r\n}\r\n')
+        source.write_bytes(('\ufeff; Unrelated note\r\n\r\n'+scope+'; '+description+'\r\n'+code+reset+'\r\n; End of file\r\n').encode('utf-8'))
+        main=root/'AHK/Main.ahk'
+        main.write_bytes(main.read_bytes()+('\n#Include %A_ScriptDir%\\'+category+'\\NamedTrial.ahk\n').encode())
+        fixtures.append((rel,trigger,description))
+    return fixtures
+
+
+def named_hotkey_entry(data,rel,trigger):
+    matches=[e for e in data['entries'] if e.get('source')==rel and e.get('raw')==trigger and e.get('kind')=='hotkey']
+    assert len(matches)==1,(rel,trigger,matches)
+    return matches[0]
 
 
 def configure(root, family, legacy=False):
@@ -347,7 +368,223 @@ def assert_remap_commit(test, root, family, before):
     return after
 
 
+def commented_library(family):
+    """Synthetic equivalent of a multi-function next-line-brace user Lib."""
+    body = '    if (value)\n    {\n        return 1\n    }\n    if (!value)\n    {\n        return 0\n    }\n    return -1\n'
+    second = '    return value\n'
+    return ('; Sample usage: F14 & n::NormalizeExample()\n'
+            '; #Include %A_ScriptDir%\\Lib\\Example.ahk\n'
+            'NormalizeExample(value := 1)\n{\n'+body+'}\n\n'
+            'NormalizeHelper(value) {\n'+second+'}\n').encode('utf-8-sig')
+
+
 class Contracts(unittest.TestCase):
+    def test_marker_free_v1_library_slot(self):
+        import base64
+        from core import v1_include_operations as writer
+        # Synthetic Main shaped like the old standard with section headings,
+        # CRLF/BOM, a hardware-init call and existing local includes.
+        with disposable(), simulated_ahk():
+            pid, root = project('v1')
+            main = root/'AHK/Main.ahk'
+            existing = {'Lib/Old.ahk': b'Old() {\n}\n',
+                        'Hotkeys/Existing.ahk': b'^!a::MsgBox, Example\n',
+                        'Apps/Context.ahk': b'^!b::MsgBox, Example\n'}
+            for rel,raw in existing.items():(root/'AHK'/rel).write_bytes(raw)
+            original = main.read_text('utf-8-sig')
+            for marker in (*writer.MARKERS.values(),writer.LIB_MARKER):original=original.replace(marker+'\n','')
+            original=original.replace('Keymaps_Init()','CoordMode, Mouse, Screen\nGui, +ToolWindow\nDevices_Init()\nKeymaps_Init()')
+            original=original.replace(writer.LIB_HEADING,writer.LIB_HEADING+'\n; ====\n#Include %A_ScriptDir%\\Lib\\Old.ahk')
+            original=original.replace('; GLOBAL / CONTEXTUAL HOTKEYS','; GLOBAL / CONTEXTUAL HOTKEYS\n#Include %A_ScriptDir%\\Hotkeys\\Existing.ahk')
+            original=original.replace('; APPLICATION-SPECIFIC HOTKEYS','; APPLICATION-SPECIFIC HOTKEYS\n#Include %A_ScriptDir%\\Apps\\Context.ahk')
+            def put(text):main.write_bytes(b'\xef\xbb\xbf'+text.replace('\n','\r\n').encode())
+            def upload(name='New.ahk', stale=None):
+                return writer.include_upload(pid,main_hash=stale or digest(main.read_bytes()),uploads=[dict(name=name,folder='LibExplicit',content=base64.b64encode(commented_library('v1')).decode())],interpreter=Path('mock'),acknowledged=True)
+            for bad in (original.replace(writer.LIB_HEADING,'/*\n'+writer.LIB_HEADING),
+                        original.replace(writer.LIB_HEADING,writer.LIB_HEADING+'\n'+writer.LIB_HEADING),
+                        original.replace(writer.LIB_HEADING,'; Unknown heading'),
+                        original.replace('Keymaps_Init()','Keymaps_Init()\nreturn'),
+                        original.replace('Keymaps_Init()','Keymaps_Init()\n#If WinActive("x")'),
+                        original.replace('Keymaps_Init()','Keymaps_Init()\n(Join'),
+                        original.replace('Keymaps_Init()','Keymaps_Init()\nKeymaps_Init()'),
+                        original.replace(writer.LIB_HEADING,writer.LIB_HEADING+'\n'+writer.LIB_MARKER),
+                        original.replace('Lib\\Old.ahk','Apps\\Context.ahk'),
+                        original.replace('Lib\\Old.ahk','Lib\\Old.ahk\n#Include %A_ScriptDir%\\Lib\\Old.ahk')):
+                put(bad);before=files(root)
+                with self.assertRaises(TransactionError):upload()
+                self.assertEqual(files(root),before)
+            put(original);before=files(root);old=main.read_bytes();old_hash=digest(old)
+            upload()
+            inserted=b'#Include %A_ScriptDir%\\Lib\\New.ahk\r\n'
+            self.assertEqual(main.read_bytes(),old.replace(b'#Include %A_ScriptDir%\\Lib\\Old.ahk',inserted+b'#Include %A_ScriptDir%\\Lib\\Old.ahk',1))
+            self.assertEqual((root/'AHK/Lib/New.ahk').read_bytes(),commented_library('v1'))
+            after=files(root)
+            self.assertEqual({name for name in before.keys()|after.keys() if name.startswith('AHK/') and before.get(name)!=after.get(name)}, {'AHK/Main.ahk','AHK/Lib/New.ahk'})
+            for name,stale in [('New.ahk',None),('Other.ahk',old_hash)]:
+                with self.assertRaises(TransactionError):upload(name,stale)
+                self.assertEqual(files(root),after)
+            self.assertFalse(next(i for i in writer.include_inventory(pid)['files'] if i['path']=='AHK/Lib/New.ahk')['removable'])
+            print('Marker-free v1 Lib: BOM/CRLF, byte-preserving insertion, stale/duplicate/scope/ambiguous refusal PASS',flush=True)
+
+    def test_english_profiles_and_physical_identities(self):
+        from core import v1_layout_operations as v1, v2_hardware_create as v2
+        from core.v1_hotkey_operations import _builder_contract
+        from core.v2_output_identity import active_hotkey_aliases, hotkey_identity_set, uk_vk_aliases
+        from core.v2_overlap import hotkey_occupies_output
+        from core.output_hotkey_collision import active_uk_aliases, source_has_global_hotkey
+        from core.v2_conditional_hotkeys import supported_trigger
+        path=ROOT/'app/defaults/input_profiles'
+        us=json.loads((path/'windows-en-US.json').read_text('utf-8'))
+        uk=json.loads((path/'windows-en-GB.json').read_text('utf-8'))
+        self.assertEqual((uk['id'],uk['locale']),('windows-uk','en-GB'))
+        # Full independently specified Windows printable position table.
+        expected={}
+        for names,bases,shifts in (
+            (['Backquote',*['Digit'+c for c in '1234567890'],'Minus','Equal'], '`1234567890-=', '¬!"£$%^&*()_+'),
+            ([*['Key'+c for c in 'QWERTYUIOP'],'BracketLeft','BracketRight'],'qwertyuiop[]','QWERTYUIOP{}'),
+            ([*['Key'+c for c in 'ASDFGHJKL'],'Semicolon','Quote','Backslash'],"asdfghjkl;'#",'ASDFGHJKL:@~'),
+            (['IntlBackslash',*['Key'+c for c in 'ZXCVBNM'],'Comma','Period','Slash'],'\\zxcvbnm,./','|ZXCVBNM<>?')):
+            self.assertEqual(len(names),len(bases));self.assertEqual(len(names),len(shifts))
+            expected.update({name:{'base':base,'shift':shift} for name,base,shift in zip(names,bases,shifts)})
+        expected['Backquote']['altgr']='¦';expected['Digit4']['altgr']='€';expected['Backslash'].update(altgr='\\',shift_altgr='|')
+        for key,lower,upper in zip('AEIOU','áéíóú','ÁÉÍÓÚ'):expected['Key'+key].update(altgr=lower,shift_altgr=upper)
+        self.assertEqual(uk['keys'],expected)
+        self.assertEqual(uk['hide_native_altgr_legends'],['Key'+c for c in 'AEIOU'])
+        self.assertNotIn('hide_native_altgr_legends',us)
+        self.assertEqual(us['keys']['Backslash'],us['keys']['IntlBackslash'])
+        self.assertEqual({k for k in expected if expected[k]!=us['keys'][k]}, {'Backquote','Digit2','Digit3','Digit4','Quote','Backslash',*['Key'+c for c in 'AEIOU']})
+        self.assertTrue(supported_trigger('^vkDF'));self.assertTrue(supported_trigger('^sc02b'))
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(),simulated_ahk(),patch.object(v2,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family)
+                for geometry in ('105-ISO-fullsize','104-ANSI-fullsize'):
+                    for profile in ('windows-us','windows-uk'):
+                        ident=geometry[:3]+profile[-2:];args=dict(kind='keyboard',template_id=geometry,profile_id=profile,name=ident,layout_id=ident)
+                        if family=='v1':v1.create_layout_from_template(pid,interpreter=Path('mock'),**args)
+                        else:v2.create_first_v2_layout(pid,**args)
+                        model=json.loads((root/f'Hardware/Layouts/Keyboards/{ident}.json').read_text('utf-8-sig'))
+                        self.assertEqual(model['input_profile'],profile)
+                        right=next(k for k in model['keys'] if k['physical_id']=='AltRight')
+                        self.assertEqual(right['alt_gr'],profile=='windows-uk')
+                        self.assertEqual(right['label'],'Alt Gr' if profile=='windows-uk' else 'Alt')
+                # Explicitly choose UK ISO. Do not silently change existing data.
+                active=preview(pid)[1]['active_devices']['keyboard']
+                if active!='105uk':
+                    select=choose_active_device if family=='v1' else v2_hardware_manage.select_v2_hardware
+                    select(pid,kind='keyboard',layout_id='105uk',expected_id=active)
+                before=files(root);_,data,_,_=preview(pid);self.assertEqual(files(root),before)
+                self.assertEqual(data['input_profile']['keys'],expected)
+                self.assertEqual(data['keymap_editor']['physical_output_keys']['IntlBackslash'].lower(),'sc056')
+                self.assertEqual(data['keymap_editor']['physical_output_keys']['Backslash'].lower(),'sc02b')
+                aliases=active_hotkey_aliases(root)
+                for vk,scan in [('vkDC','sc056'),('vkDE','sc02b'),('vkDF','sc029'),('vkC0','sc028')]:
+                    self.assertTrue(hotkey_identity_set(vk,aliases)&hotkey_identity_set(scan,aliases))
+                self.assertFalse(hotkey_identity_set('vkE2',aliases)&hotkey_identity_set('sc056',aliases))
+                self.assertFalse(hotkey_identity_set('vkDC',aliases)&hotkey_identity_set('sc02b',aliases))
+                self.assertTrue(hotkey_identity_set('\\',aliases)&hotkey_identity_set('sc056',aliases))
+                if family=='v1':
+                    (root/'AHK/Hotkeys/Alias.ahk').write_text('vkDC::MsgBox, Example\n','utf-8')
+                    with _builder_contract() as parser:
+                        a=active_uk_aliases(root)
+                        self.assertTrue(source_has_global_hotkey(parser,root,'BaseMap','sc056',a))
+                        self.assertFalse(source_has_global_hotkey(parser,root,'BaseMap','sc02B',a))
+                else:
+                    self.assertTrue(hotkey_occupies_output('vkDC','Base',{'sc056'},uk_vk_aliases()))
+                    self.assertFalse(hotkey_occupies_output('vkDC','Base',{'sc02b'},uk_vk_aliases()))
+                print(f'English profiles {family}: full glyph table, ISO/ANSI creation, role, preview, scan/VK identities PASS',flush=True)
+
+    def test_explicit_library_upload_comments_braces_and_guards(self):
+        import base64
+        from core import v1_include_operations as v1, v2_include_operations as v2
+        for family in ('v1','v2'):
+            with self.subTest(family=family),disposable(),simulated_ahk(),patch.object(v2,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family);main=root/'AHK/Main.ahk';other=store.PROJECTS / store.create_project('Other '+family,family)['folder'];other_before=files(other)
+                original=commented_library(family)
+                def request(raw,name='Example.ahk',folder='LibExplicit',main_hash=None):
+                    args=dict(main_hash=main_hash or digest(main.read_bytes()),uploads=[dict(name=name,folder=folder,content=base64.b64encode(raw).decode())],acknowledged=True)
+                    return v1.include_upload(pid,interpreter=Path('mock'),**args) if family=='v1' else v2.include_upload_v2(pid,**args)
+                before=files(root)
+                # Actual directives, hotkeys, top-level statements and missing
+                # braces must remain rejected, with no staged writes committed.
+                for invalid in (b'#Include C:\\unsafe.ahk\n'+original[3:],
+                                original+b'\n#p::Return\n',original+b'\nMsgBox(1)\n',
+                                b'Foo()\n#Include %A_ScriptDir%\\Lib\\Leaf.ahk\n{\n}\n',
+                                b'Foo()\n{\n',b'Foo()\n{\n} MsgBox(1)\n',
+                                b'Foo()\n{\n/*\n}\n*/\n'):
+                    with self.assertRaises(TransactionError):request(invalid)
+                    self.assertEqual(files(root),before)
+                with self.assertRaises(TransactionError):request(original,name='Example(1).ahk')
+                self.assertEqual(files(root),before)
+                if family=='v1':
+                    with self.assertRaises(TransactionError):request(original,folder='Lib')
+                    self.assertEqual(files(root),before)
+                old_hash=digest(main.read_bytes());request(original)
+                self.assertEqual((root/'AHK/Lib/Example.ahk').read_bytes(),original)
+                self.assertIn(b'#Include %A_ScriptDir%\\Lib\\Example.ahk',main.read_bytes())
+                after=files(root)
+                self.assertEqual({name for name in before.keys()|after.keys() if name.startswith('AHK/') and before.get(name)!=after.get(name)}, {'AHK/Main.ahk','AHK/Lib/Example.ahk'})
+                for name,stale in [('Example.ahk',None),('Second.ahk',old_hash)]:
+                    with self.assertRaises(TransactionError):request(original,name=name,main_hash=stale)
+                    self.assertEqual(files(root),after)
+                if family=='v2':
+                    with self.assertRaises(TransactionError):request(original,name='Duplicate.ahk')
+                    self.assertEqual(files(root),after)
+                self.assertEqual(files(other),other_before)
+                print(f'Explicit Lib {family}: comment examples, next-line braces, outer declarations, byte-exact upload and negative guards PASS',flush=True)
+
+    def test_win_hotkey_owned_writes(self):
+        from legacy_hotkey import compressed
+        from core import v1_hotkey_operations as v1, v2_file_hotkeys as v2
+        with v1._builder_contract() as parser:
+            for trigger in ('#p','#^p','#XButton1','#+F10','<#p','>#p','^#p','#sc01e','#vk41','#<^>!p'):
+                v1._validate_candidate(parser,[trigger+'::MsgBox, Win'])
+            for code in ('#Include foo::bar','#If WinActive::bad','#Unknown::bad','#p::\n#Include bad.ahk\nreturn','#p::\nMsgBox, Win\n#Warn\nreturn','#p::#Include bad.ahk'):
+                with self.assertRaises(TransactionError):v1._validate_candidate(parser,code.splitlines())
+        for family in ('v1','v2'):
+            with self.subTest(family=family),disposable(),simulated_ahk(),patch.object(v2,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family);add_layouts(root);cases=seed_named_hotkeys(root,family)
+                main=root/'AHK/Main.ahk'
+                def body(trigger,word='Win'):
+                    return trigger+('::MsgBox, '+word if family=='v1' else '::{\n    MsgBox("'+word+'")\n}')
+                for idx,(rel,trigger,_) in enumerate(cases):
+                    source=root/rel;entry=named_hotkey_entry(preview(pid)[1],rel,trigger);win=('#^p' if idx==0 else '#XButton1')
+                    if family=='v1':
+                        v1.add_static_hotkey(pid,source=rel,context=entry['context'],source_file_hash=digest(source.read_bytes()),encoded_payload=compressed(body(win)),action_name='Win probe',interpreter=Path('mock'))
+                    else:
+                        v2.write_file_hotkey(pid,op='add',main_sha256=digest(main.read_bytes()),source=rel,source_sha256=digest(source.read_bytes()),folder=None,filename=None,include=True,context=entry['e3_context'],code=body(win),action_name='Win probe')
+                    item=named_hotkey_entry(preview(pid)[1],rel,win)
+                    self.assertEqual(item.get('action_name') or item.get('e3_name'),'Win probe')
+                    self.assertEqual(item['context'],entry['context'])
+                    before=files(root);replacement=('#+F10' if idx==0 else '#p')
+                    if family=='v1':
+                        args=dict(source=rel,start_line=item['source_start_line'],end_line=item['source_end_line'],source_hash=item['source_hash'],source_file_hash=item['source_file_hash'],interpreter=Path('mock'))
+                        with self.assertRaises(TransactionError):v1.update_static_hotkey(pid,op='edit',encoded_payload=compressed('#Include malicious::fake'),**args)
+                        self.assertEqual(files(root),before)
+                        v1.update_static_hotkey(pid,op='edit',encoded_payload=compressed(body(replacement,'Changed')),action_name='Win probe',**args)
+                        with self.assertRaises(TransactionError):v1.update_static_hotkey(pid,op='delete',**args)
+                    else:
+                        args=dict(main_sha256=digest(main.read_bytes()),source=rel,source_sha256=item['source_file_hash'],folder=None,filename=None,include=True,context=item['e3_context'],old_trigger=item['e3_trigger'])
+                        with self.assertRaises(TransactionError):v2.write_file_hotkey(pid,op='edit',code='#Include malicious::fake',**args)
+                        self.assertEqual(files(root),before)
+                        v2.write_file_hotkey(pid,op='edit',code=body(replacement,'Changed'),action_name='Win probe',**args)
+                        with self.assertRaises(TransactionError):v2.write_file_hotkey(pid,op='delete',code=None,**args)
+                    item=named_hotkey_entry(preview(pid)[1],rel,replacement)
+                    self.assertEqual(item.get('action_name') or item.get('e3_name'),'Win probe')
+                    if family=='v1':
+                        v1.update_static_hotkey(pid,op='delete',source=rel,start_line=item['source_start_line'],end_line=item['source_end_line'],source_hash=item['source_hash'],source_file_hash=item['source_file_hash'],interpreter=Path('mock'))
+                    else:
+                        v2.write_file_hotkey(pid,op='delete',main_sha256=digest(main.read_bytes()),source=rel,source_sha256=item['source_file_hash'],folder=None,filename=None,include=True,context=item['e3_context'],old_trigger=item['e3_trigger'],code=None)
+                    self.assertNotIn(replacement+'::',source.read_text('utf-8-sig'))
+                    self.assertIn(trigger+'::',source.read_text('utf-8-sig'))
+                for filename,trigger in [('WinOne.ahk','#p'),('WinTwo.ahk','#^p')]:
+                    if family=='v1':
+                        v1.add_new_static_hotkey(pid,folder='AHK/Hotkeys',filename=filename,context='Global',include='1',main_source_hash=digest(main.read_bytes()),encoded_payload=compressed(body(trigger)),action_name='Win new',interpreter=Path('mock'))
+                    else:
+                        v2.write_file_hotkey(pid,op='add-new',main_sha256=digest(main.read_bytes()),source=None,source_sha256=None,folder='AHK/Hotkeys',filename=filename,include=True,context='Global',code=body(trigger),action_name='Win new')
+                    self.assertIn(filename,main.read_text('utf-8-sig'))
+                    self.assertIn(trigger+'::',(root/'AHK/Hotkeys'/filename).read_text('utf-8-sig'))
+                print(f'Win hotkey {family}: global/context add, edit, delete, stale, directive rejection and new-file links PASS',flush=True)
+
     def test_shared_v1_hotstring_source(self):
         from map_engine import hotstring_source as source
         from core import v1_snippet_operations as writer
@@ -622,8 +859,9 @@ class Contracts(unittest.TestCase):
     def test_golden_rendering_and_generated_scripts(self):
         actual = capture()
         expected = json.loads(EXPECTED.read_text('utf-8'))
-        # RC4 reference is the exact fold of the reviewed RC3 feature deltas.
-        # Never regenerate it from a failing candidate.
+        # Prospective reference: exact RC4 baseline plus the separately
+        # recorded legend and English-profile catalog/HTML differences.
+        # Never regenerate to hide a failure.
         self.assertEqual(set(actual), set(expected))
         for group in ('previews', 'generated_scripts'):
             self.assertEqual(set(actual[group]), set(expected[group]), group)
@@ -737,6 +975,143 @@ class Contracts(unittest.TestCase):
                              [row('End', 'F14', 'bad"')]):
                     with self.assertRaises(TransactionError):
                         rem.render(rows, family)
+
+    def test_compound_remap_thread_delay_and_rc4_compatibility(self):
+        """The RC4 bodies remain readable, but new saves emit local delays."""
+        for family in ('v1','v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid,root=project(family);add_layouts(root);extend_mouse_fixture(root)
+                path=root/'Hardware/Layouts/Keyboards/Laptop.json'
+                model=json.loads(path.read_bytes());model['input_profile']='windows-it'
+                model['keys'].append(dict(id='fn',physical_id='Custom.fn',input='F24',label='Fn',x=0,y=8,w=1,h=1))
+                path.write_text(json.dumps(model),encoding='utf-8')
+                rows=[dict(physical='Custom.fn',source='F24',target='Shift+AltGr',keyboard_id='Laptop'),row('End','F14'),dict(physical='xbutton1',source='XButton1',target='Ctrl+Shift',device='mouse',mouse_id='Mouse')]
+                command=b'SetKeyDelay, -1, -1' if family=='v1' else b'SetKeyDelay(-1, -1)'
+                old=rem.render(rows,family,legacy_compound_delay=True)
+                # Explicit RC4 body, not a permissive parser or synthesized metadata.
+                expected=(b'*F24::SendEvent, {Blind}{LShift DownR}{LCtrl DownR}{RAlt DownR}\n*F24 Up::SendEvent, {Blind}{RAlt Up}{LCtrl Up}{LShift Up}\n' if family=='v1' else b'*F24::SendEvent("{Blind}{LShift DownR}{LCtrl DownR}{RAlt DownR}")\n*F24 Up::SendEvent("{Blind}{RAlt Up}{LCtrl Up}{LShift Up}")\n')
+                self.assertIn(expected,old);self.assertNotIn(command,old)
+                new=rem.render(rows,family)
+                self.assertEqual(new.count(command),4)
+                self.assertIn(b'{Blind}{LShift DownR}{LCtrl DownR}{RAlt DownR}',new)
+                self.assertIn(b'{Blind}{RAlt Up}{LCtrl Up}{LShift Up}',new)
+                self.assertIn(b'#InputLevel 1\n',new);self.assertTrue(new.endswith(b'#InputLevel 0\n'))
+                self.assertCountEqual(rem.parse(old,family),rows);self.assertCountEqual(rem.parse(new,family),rows)
+                self.assertCountEqual(rem.parse(rem.render(rows,family,legacy_fkeys=True,legacy_compound_delay=True),family),rows)
+                # No change in source/target order, ordinary remaps, click guard or scopes.
+                self.assertEqual(rem.remap_lines('End','F14',family),rem.remap_lines('End','F14',family,legacy_compound_delay=True))
+                self.assertEqual(rem.remap_lines('F1','RButton',family),rem.remap_lines('F1','RButton',family,legacy_compound_delay=True))
+                for altered in (new.replace(command,command.replace(b'-1',b'0'),1),new+b'; manual\n',new.replace(b'{RAlt Up}',b'{RAlt DownR}',1)):
+                    with self.assertRaises(TransactionError):rem.parse(altered,family)
+                source=root/rem.SOURCE;source.write_bytes(old)
+                main=root/rem.MAIN;main.write_bytes(main.read_bytes()+b'\n'+rem.INCLUDE.encode()+b'\n')
+                before=files(root/'AHK');data=preview(pid)[1]
+                self.assertTrue(data['native_remap_state']['writable'])
+                self.assertEqual(files(root/'AHK'),before)
+                # An explicit mouse save upgrades timing without regressing an
+                # existing keyboard F-key to shorthand (old-timing != old-F-key).
+                rem.write_mouse(pid,mouse_request(data,'Ctrl+Shift','xbutton1',True),interpreter=Path('mock'))
+                self.assertEqual(source.read_bytes(),new)
+                self.assertEqual({k:v for k,v in files(root/'AHK').items() if k!='Features/MapNativeRemaps.ahk'}, {k:v for k,v in before.items() if k!='Features/MapNativeRemaps.ahk'})
+                # Reproduce the maintainer's explicit re-save of an existing
+                # F24 -> Shift+AltGr rule, using a fresh RC4 body and hashes.
+                source.write_bytes(old)
+                data=preview(pid)[1];self.assertTrue(data['native_remap_state']['writable'])
+                rem.write(pid,dict(remap_request(data,'Shift+AltGr',True),physical_id='Custom.fn'),interpreter=Path('mock'))
+                self.assertEqual(source.read_bytes(),new)
+                data=preview(pid)[1]
+                rem.write(pid,dict(remap_request(data,'AltGr',True),physical_id='Custom.fn'),interpreter=Path('mock'))
+                updated=source.read_bytes();self.assertEqual(updated.count(command),4)
+                self.assertIn(b'{Blind}{LCtrl DownR}{RAlt DownR}',updated)
+                self.assertIn(b'{Blind}{RAlt Up}{LCtrl Up}',updated)
+                data=preview(pid)[1]
+                rem.write(pid,dict(remap_request(data,'',True),physical_id='Custom.fn'),interpreter=Path('mock'))
+                self.assertCountEqual(rem.parse(source.read_bytes(),family),rows[1:])
+                print(f'Compound timing and RC4 compatibility {family}: PASS',flush=True)
+
+    def test_four_space_hotkey_body_writes(self):
+        """The editor's 4-space body is preserved relative to the owned scope."""
+        import re
+        from legacy_hotkey import compressed
+        from core.v1_hotkey_operations import add_static_hotkey
+        from core import v2_file_hotkeys
+        for family in ('v1','v2'):
+            with self.subTest(family=family),disposable(),simulated_ahk(),patch.object(v2_file_hotkeys,'validate_v2_staged_main',return_value=None):
+                pid,root=project(family);add_layouts(root)
+                cases=seed_named_hotkeys(root,family)
+                for index,(rel,trigger,_) in enumerate(cases):
+                    source=root/rel;original=source.read_bytes()
+                    entry=named_hotkey_entry(preview(pid)[1],rel,trigger)
+                    before=files(root/'AHK')
+                    new_trigger='^!p' if index==0 else '^!o'
+                    body=['MsgBox, IndentA','MsgBox, IndentB'] if family=='v1' else ['MsgBox("IndentA")','MsgBox("IndentB")']
+                    opening=new_trigger+'::'+('{' if family=='v2' else '')
+                    closing='return' if family=='v1' else '}'
+                    code='\n'.join([opening,*['    '+line for line in body],closing])
+                    if family=='v1':
+                        add_static_hotkey(pid,source=rel,context=entry['context'],source_file_hash=digest(original),encoded_payload=compressed(code),action_name='Indent probe',interpreter=Path('mock'))
+                    else:
+                        v2_file_hotkeys.write_file_hotkey(pid,op='add',main_sha256=digest((root/'AHK/Main.ahk').read_bytes()),source=rel,source_sha256=digest(original),folder=None,filename=None,include=True,context=entry['e3_context'],code=code,action_name='Indent probe')
+                    raw=source.read_bytes();self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
+                    self.assertNotIn(b'\n',raw.replace(b'\r\n',b''))
+                    lines=raw.decode('utf-8-sig').splitlines()
+                    # Scope indentation remains writer-owned (may contain a tab).
+                    # The newly typed body must add exactly four spaces to it.
+                    matches=[i for i,line in enumerate(lines) if line.lstrip(' \t').casefold()==opening.casefold()]
+                    self.assertEqual(len(matches),1,lines)
+                    at=matches[0];prefix=re.match(r'[ \t]*',lines[at])[0]
+                    self.assertEqual(lines[at+1:at+4],[prefix+'    '+body[0],prefix+'    '+body[1],prefix+closing])
+                    # No rewriting of original bindings, comments or unrelated files.
+                    original_lines=original.decode('utf-8-sig').splitlines();remaining=iter(lines)
+                    self.assertTrue(all(any(old_line==new_line for new_line in remaining) for old_line in original_lines),lines)
+                    after=files(root/'AHK');self.assertEqual({k for k in before.keys()|after.keys() if before.get(k)!=after.get(k)},{rel[4:]})
+                    self.assertEqual(named_hotkey_entry(preview(pid)[1],rel,new_trigger)['context'],entry['context'])
+                print(f'Four-space hotkey bodies {family}: global/context relative indentation and source preservation PASS',flush=True)
+
+    def test_named_hotkey_http_edit_roundtrip(self):
+        """Edit, rename and intentionally clear names without losing adjacent source."""
+        from legacy_hotkey import compressed
+        from core import v2_file_hotkeys
+        for family in ('v1','v2'):
+            with self.subTest(family=family),live_shell(family) as fixture,patch.object(v2_file_hotkeys,'validate_v2_staged_main',return_value=None):
+                pid,root,_,other_root,origin,url=fixture
+                cases=seed_named_hotkeys(root,family);other_before=files(other_root)
+                headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'}
+                def submit(endpoint,req):
+                    request=Request(url+'projects/'+endpoint,data=json.dumps(dict(req,id=pid)).encode(),headers=headers)
+                    with urlopen(request,timeout=90) as response:self.assertTrue(json.load(response)['ok'])
+                for rel,trigger,description in cases:
+                    source=root/rel
+                    for name,body in ((description,'Updated'),('Renamed action','Renamed'),('','Cleared')):
+                        data=preview(pid)[1];entry=named_hotkey_entry(data,rel,trigger)
+                        self.assertEqual(entry['edit_mode'],'static_block')
+                        if family=='v1':
+                            endpoint='hotkey-write'
+                            req=dict(op='edit',file=rel,start_line=entry['source_start_line'],end_line=entry['source_end_line'],source_hash=entry['source_hash'],source_file_hash=entry['source_file_hash'],payload=compressed(trigger+'::MsgBox, '+body),action_name=name)
+                        else:
+                            self.assertTrue(entry.get('e3_owned'),entry)
+                            endpoint='v2-file-hotkey-write'
+                            req=dict(op='edit',file=rel,source_sha256=entry['source_file_hash'],main_sha256=data['v2_file_hotkey_state']['main_sha256'],context=entry['e3_context'],old_trigger=entry['e3_trigger'],code=trigger+'::{\n    MsgBox("'+body+'")\n}',action_name=name,include=True)
+                        before=files(root/'AHK')
+                        with self.assertRaises(HTTPError):submit(endpoint,dict(req,action_name='Injected\n#Include malicious.ahk'))
+                        self.assertEqual(files(root/'AHK'),before)
+                        submit(endpoint,req)
+                        text=source.read_bytes().decode('utf-8-sig')
+                        self.assertIn(body,text)
+                        self.assertIn('; Unrelated note\r\n',text);self.assertIn('; End of file\r\n',text)
+                        self.assertTrue(source.read_bytes().startswith(b'\xef\xbb\xbf'))
+                        self.assertNotIn('\n',text.replace('\r\n',''))
+                        if name:self.assertEqual(text.count('; '+name+'\r\n'),1)
+                        else:self.assertNotIn('; Renamed action',text)
+                        after=files(root/'AHK')
+                        self.assertEqual({k for k in before.keys()|after.keys() if before.get(k)!=after.get(k)},{rel[4:]})
+                        updated=named_hotkey_entry(preview(pid)[1],rel,trigger)
+                        self.assertEqual(updated.get('action_name') or updated.get('e3_name') or '',name)
+                        self.assertEqual(updated['context'],entry['context'])
+                        with self.assertRaises(HTTPError):submit(endpoint,req)
+                        self.assertEqual(files(root/'AHK'),after)
+                    self.assertEqual(files(other_root),other_before)
+                print(f'Named hotkey HTTP roundtrip {family}: global/context preserve, rename, clear, stale, invalid name PASS',flush=True)
 
     def test_remap_writes_scope_and_stale_rejection(self):
         for family in ('v1', 'v2'):

@@ -82,9 +82,11 @@ def compound_choices(choices):
     return list(dict.fromkeys('+'.join(parts)
       for n in (2,3) for parts in permutations(mods,n) if compound_keys('+'.join(parts))))
 
-def remap_lines(src,target,family, *, legacy_fkeys=False, mouse=False):
+def remap_lines(src,target,family, *, legacy_fkeys=False, mouse=False, legacy_compound_delay=False):
     lhs=ahk_glyph(src,source=True)
     keys=compound_keys(target)
+    # Only compound modifier sequences need this thread-local delay override.
+    fast_compound=bool(keys) and not legacy_compound_delay
     # Function-key destinations may be prefixes of hook hotkeys. Native
     # shorthand inherits the Main's SendMode (Input can bypass that hook).
     # Use the same explicit event contract as compound modifier remaps.
@@ -97,6 +99,12 @@ def remap_lines(src,target,family, *, legacy_fkeys=False, mouse=False):
     down='{Blind}'+''.join('{'+k+' DownR}' for k in keys)
     up='{Blind}'+''.join('{'+k+' Up}' for k in reversed(keys))
     def line(header,sequence):
+        if fast_compound:
+            # Keep SendEvent (hook hotkeys) and the existing Blind/DownR/Up
+            # order. AHK key delays belong to the current hotkey thread;
+            # do not change Main's auto-execute defaults or SendMode.
+            if family=='v1':return f'{header}::\n    SetKeyDelay, -1, -1\n    SendEvent, {sequence}\nreturn\n'
+            return f'{header}::{{\n    SetKeyDelay(-1, -1)\n    SendEvent("{sequence}")\n}}\n'
         if family=='v1':return f'{header}::SendEvent, {sequence}\n'
         return f'{header}::SendEvent("{sequence}")\n'
     if src not in MOUSE_SOURCES and target in MOUSE_BUTTONS:
@@ -294,7 +302,7 @@ def _keyboard_condition(family):
             r'    try return StrLower(Trim(IniRead(A_ScriptDir "\..\Hardware\[Local]\active.ini", "Devices", "keyboard", "")))'+'\n'
             '    catch\n        return ""\n}\n')
 
-def render(records,family, *, legacy_fkeys=False):
+def render(records,family, *, legacy_fkeys=False, legacy_compound_delay=False):
     if family not in ('v1','v2') or len(records)>128:raise TransactionError('Invalid native remap family or size')
     directive='#If' if family=='v1' else '#HotIf'
     lines=[HEADER,directive+'\n','#InputLevel 1\n']
@@ -329,7 +337,7 @@ def render(records,family, *, legacy_fkeys=False):
                 lines.append(directive+(f' ("layout:" . AHKMapNativeRemap{kind.title()}()) = "layout:{ident.casefold()}"' if ident else '')+'\n');last=ident
             marker=MOUSE_MARKER if kind=='mouse' else '; @AHKMAP-NATIVE-REMAP: '
             lines.append(f'{marker}{phys} {src} {target}'+(f' {ident}' if ident else '')+'\n')
-            lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys and kind=='keyboard',mouse=kind=='mouse'))
+            lines.extend(remap_lines(src,target,family,legacy_fkeys=legacy_fkeys and kind=='keyboard',mouse=kind=='mouse',legacy_compound_delay=legacy_compound_delay))
         if last:lines.append(directive+'\n')
     text=''.join(lines+['#InputLevel 0\n']);return text.encode('ascii' if text.isascii() else 'utf-8-sig')
 
@@ -342,7 +350,11 @@ def parse(blob,family):
         if mouse:a['device']='mouse'
         if ident:a['mouse_id' if mouse else 'keyboard_id']=ident
         records.append(a)
-    if render(records,family)!=blob and render(records,family,legacy_fkeys=True)!=blob:
+    # Accept both complete canonical RC4 and current bodies, including the
+    # historical F-key shorthand. Never accept arbitrary edits or a mixture
+    # of compound delay formats within the same managed file.
+    if not any(render(records,family,legacy_fkeys=old_fkeys,legacy_compound_delay=old_delay)==blob
+               for old_fkeys,old_delay in ((False,False),(False,True),(True,False),(True,True))):
         raise TransactionError('MapNativeRemaps contains manual or unsupported code')
     return records
 
@@ -853,7 +865,9 @@ def _commit_remaps(pid,family,main,blob,rows,new,before,layout_deps,interpreter,
     # The mouse writer must not migrate old keyboard F-key shorthand just
     # because a new mouse record is added. Normal keyboard edits keep their
     # existing behavior. The mouse records always use explicit SendEvent.
-    legacy=preserve_legacy and blob is not None and render(rows,family)!=blob
+    # Old compound timing alone must not be mistaken for old F-key shorthand.
+    legacy=preserve_legacy and blob is not None and all(
+        render(rows,family,legacy_compound_delay=old_delay)!=blob for old_delay in (False,True))
     result=render(new,family,legacy_fkeys=legacy)
     if result==blob:return {'hashes':{SOURCE:sha256(blob)},'updated':[]}
     changes={SOURCE:result};expected={SOURCE:sha256(blob) if blob is not None else None}
@@ -970,27 +984,54 @@ def inject(html,pid):
 function nativeCompoundParts(token){if(token==='Shift+AltGr')return ['Shift','AltGr'];return typeof token==='string'&&token.includes('+')&&token.split('+').every(x=>nativeSingleModifiers.includes(x))?token.split('+'):[];}
 function nativeModifierParts(token){return nativeSingleModifiers.includes(token)?[token]:nativeCompoundParts(token);}
 function renderPickerLegends(g,item,w,h,remapped,layoutObj){
-  const native=profileNativeForItem(item,layoutObj);
+  const native=profileKeycapNativeForItem(item,layoutObj);
   if(native&&isSingleProfileCharacter(native.base)){
-    const letter=isNormalLetterNative(native);
-    if(remapped){addCornerLegend(g,letter?native.shift:native.base,8,letter?17:h-8,'start');return;}
-    const value=(field)=>native[field];
-    addCornerLegend(g,value('shift','Shift'),8,17,'start');
-    if(!letter)addCornerLegend(g,value('base','Base'),8,h-8,'start');
-    addCornerLegend(g,value('shift_altgr','Shift+AltGr'),w-8,17,'end');
-    addCornerLegend(g,value('altgr','AltGr'),w-8,h-8,'end');return;
+    const add=(field,x,y,anchor)=>{
+      if(!native[field])return;
+      addCornerLegend(g,native[field],x,y,anchor);
+      if(remapped)g.lastElementChild.dataset.nativeLegend=field;
+    };
+    // Keep the normal corners and typography. Only the lower-right
+    // AltGr legend yields to a remap badge; never move it to another row.
+    add('shift',8,17,'start');
+    if(!isNormalLetterNative(native))add('base',8,h-8,'start');
+    add('shift_altgr',w-8,17,'end');
+    if(!remapped)add('altgr',w-8,h-8,'end');
+    return;
   }
   const text=document.createElementNS(NS,'text');text.setAttribute('x','8');text.setAttribute('y','17');setTrimmedTextWithTooltip(g,text,String(item.label||item.input||item.target||''),Math.max(3,Math.floor(w/8)));g.append(text);
 }
-function nativeRemapBadgeReserved(item){const n=profileNativeForItem(item);return n&&isSingleProfileCharacter(n.base)&&!isNormalLetterNative(n)?16:0;}
-function fitNativeRemapBadge(badge,w,reserved=0){
+function fitNativeRemapBadge(badge,g,w,h){
   const ctx=document.createElement('canvas').getContext('2d');if(!ctx)return;
-  ctx.font='600 10px Inter, Segoe UI, Arial, sans-serif';
-  const full=badge.textContent,available=Math.max(0,w-11-reserved);
-  if(ctx.measureText(full).width>available){badge.textContent='→ …';}
-  // The key's SVG title retains the complete destination. Never shrink or
-  // horizontally compress the default 10px badge to fit long combinations.
-  badge.style.fontSize='10px';
+  const full=badge.textContent,base=g.querySelector('[data-native-legend="base"]');
+  const pad=Math.min(5,w/8),right=w-pad;
+  let left=pad;
+  if(base){
+    // The detached SVG uses the normal legend CSS (up to 12px, bold).
+    // Measure conservatively in that same font family.
+    ctx.font='700 12px Inter, Segoe UI, Arial, sans-serif';
+    left=Number(base.getAttribute('x'))+ctx.measureText(base.textContent).width+Math.min(4,w/10);
+  }
+  const available=Math.max(0,right-left);
+  let size=Math.min(10,h/4);
+  const setFont=()=>{ctx.font='600 '+size+'px Inter, Segoe UI, Arial, sans-serif';};
+  setFont();
+  let display=full;
+  if(ctx.measureText(full).width>available){
+    const chars=Array.from(full);
+    while(chars.length&&ctx.measureText(chars.join('').trimEnd()+'…').width>available)chars.pop();
+    display=chars.join('').trimEnd()+'…';
+    // Exception for very narrow custom keys: fit only the ellipsis,
+    // never shrink the full assignment or displace the native legend.
+    if(ctx.measureText(display).width>available){
+      display='…';size*=available/ctx.measureText(display).width;setFont();
+    }
+  }
+  badge.textContent=display;
+  badge.style.fontSize=size+'px';badge.style.fontWeight='600';
+  badge.style.fontFamily='Inter, Segoe UI, Arial, sans-serif';
+  badge.setAttribute('x',String(right));badge.setAttribute('y',String(Math.max(0,h-Math.min(6,h/8))));
+  badge.setAttribute('aria-label',full);
 }
 function nativeMouseItem(item){return Boolean(item&&DATA.mouse_layout?.controls?.includes(item));}
 function nativeStateForItem(item){return nativeMouseItem(item)?DATA.native_remap_state?.mouse:DATA.native_remap_state;}
@@ -1016,11 +1057,12 @@ function canReassignVirtualInput(item){
     # The same badge also occurs in the layer picker; fit both badges.
     pos=source.index("badge.textContent='→ '+softwareAlias.target;",source.index('function renderKeyboard('))
     end=pos+len("badge.textContent='→ '+softwareAlias.target;")
-    source=source[:end]+"fitNativeRemapBadge(badge,w,nativeRemapBadgeReserved(item));"+source[end:]
+    source=source[:end]+"fitNativeRemapBadge(badge,g,w,h);"+source[end:]
     pos=source.index("badge.textContent='→ '+softwareAlias.target;",source.index('function openVisualLayerPicker('))
     end=pos+len("badge.textContent='→ '+softwareAlias.target;")
-    source=source[:end]+"fitNativeRemapBadge(badge,w,nativeRemapBadgeReserved(item));"+source[end:]
+    source=source[:end]+"fitNativeRemapBadge(badge,g,w,h);"+source[end:]
     source=source.replace('detailKeycap(detailAliasRoute.source)', 'detailKeycap(detailAliasRoute.display_source||detailAliasRoute.source)')
+    one("...(logical&&logical!==input?[logical]:[]),t(messages[status])", "...(logical&&logical!==input?[logical]:[]),...(softwareAlias?['→ '+softwareAlias.target]:[]),t(messages[status])")
     # Resolve new directional modifier remaps using the same native modifier
     # selection path as actual keys, not a synthetic custom layer. Existing
     # legacy aliases and ordinary keys retain their original logic.
@@ -1384,7 +1426,7 @@ function nativeRemapPickerRender(){
     const g=document.createElementNS(NS,'g');g.dataset.target=target;g.setAttribute('class','newLayerKey '+(neutral?'neutral':ok?'selectable':'blocked incompatible')+(isSelected(target)?' selected':''));
     g.setAttribute('transform',`translate(${geo.start_x_px+Number(item.x||0)*u},${geo.start_y_px+Number(item.y||0)*u})`);
     const shape=document.createElementNS(NS,layoutProp(item,'iso_enter','isoEnter')?'path':'rect');if(shape.tagName.toLowerCase()==='path')shape.setAttribute('d',isoEnterPathD(item,u,gap));else{shape.setAttribute('rx','6');shape.setAttribute('width',w);shape.setAttribute('height',h);}shape.setAttribute('class','shape');g.append(shape);
-    const alias=virtualInputForItem(item);renderPickerLegends(g,item,w,h,Boolean(alias),kb);
+    renderPickerLegends(g,item,w,h,false,kb);
     const name=nativeRemapLayer(target),title=document.createElementNS(NS,'title');title.textContent=[target||item.input||item.label,name? t('ui.layer')+' '+name:'',neutral?t('ui.native_remap.source_key'):ok?t('ui.static.d7f701bdca'):nativeRemapReason(target,info)].filter(Boolean).join(' · ');g.append(title);g.setAttribute('role','button');g.setAttribute('aria-label',title.textContent);g.setAttribute('aria-disabled',String(!ok));g.setAttribute('aria-pressed',String(isSelected(target)));if(ok){g.setAttribute('tabindex','0');g.onclick=()=>choose(target);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(target);}};}svg.append(g);
   }
   const target=nativePickerTarget(nativePickerDraft),route=document.getElementById('nativeRemapPickerRoute');route.replaceChildren();

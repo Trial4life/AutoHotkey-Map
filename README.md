@@ -18,7 +18,7 @@ AutoHotkey Map helps you find what your shortcuts do, edit supported bindings an
 
 [First-shortcut tutorial](docs/getting-started.md#a-safe-first-shortcut) · [Screenshot gallery](docs/screenshots.md)
 
-**Release status:** This source tree describes 1.0.0 RC4 (tag `v1.0.0-rc.4` when published), a prerelease, not the stable 1.0.0 release. Check Releases for available packages and use the documentation shipped with your download. Screenshots are historical captures; labels and controls may differ.
+**Release status:** This source tree targets 1.0.0. Check Releases for available packages and use the documentation shipped with your download. Pre-release tags such as `v1.0.0-rc.4` are not stable releases. The gallery shows real Windows demo captures.
 
 ## Features
 

@@ -56,9 +56,11 @@ function isOutputEditableKey(item,layoutObj=KEYBOARD_LAYOUT){
     !!historicalOutputInput(item,layoutObj);
 }''')
     text = _one(text,
-'''  const base=String(profileNativeForItem(item,KEYBOARD_LAYOUT)?.base||'');
+'''  if(String(item?.physical_id||'')==='IntlBackslash')return 'vkE2';
+  const base=String(profileNativeForItem(item,KEYBOARD_LAYOUT)?.base||'');
   if(base==='.')return 'vkBE';''',
 '''  const physical=String(item?.physical_id||'');
+  if(physical==='IntlBackslash'&&KEYBOARD_LAYOUT.input_profile!=='windows-uk')return 'vkE2';
   const verified=DATA.keymap_editor?.physical_output_keys?.[physical];
   if(verified)return verified;
   const base=String(profileNativeForItem(item,KEYBOARD_LAYOUT)?.base||historicalOutputInput(item)||'');
@@ -196,7 +198,7 @@ function previewCorner(g,full,x,y,anchor,maxWidth,isOverride){
   g.appendChild(t);trimPreviewLegend(t,full,maxWidth);
 }
 function renderPreviewCorners(g,item,w,h,isHistorical){
-  const native=profileNativeForItem(item,KEYBOARD_LAYOUT)||{};
+  const native=profileKeycapNativeForItem(item,KEYBOARD_LAYOUT)||{};
   const layerNative={Base:isHistorical?historicalOutputInput(item):String(native.base||''),
     Shift:isHistorical?'':String(native.shift||''),
     AltGr:isHistorical?'':String(native.altgr||''),

@@ -74,6 +74,22 @@ def _decode_code(encoded: str) -> list[str]:
     return text.splitlines()
 
 
+def _win_hotkey_label(parser, code):
+    """A Win-prefixed supported native label, not a #directive with :: in it."""
+    from core.v2_conditional_hotkeys import supported_trigger
+    match = parser._match_static_hotkey_label(code)
+    if not match or not code.startswith('#'):
+        return False
+    lhs = match[3]
+    # The v1 editor also supports literal scan/virtual-key identifiers.
+    legacy = re.fullmatch(r'(?:[<>]?[+^!#]){1,4}(?:vk[0-9a-f]{2}(?:sc[0-9a-f]{3})?|sc[0-9a-f]{3})', lhs, re.I)
+    if legacy:
+        modifiers = re.findall(r'[+^!#]', lhs)
+        if len(set(modifiers)) != len(modifiers):
+            legacy = None
+    return bool(supported_trigger(lhs) or legacy)
+
+
 def _validate_candidate(parser, lines: list[str]):
     """Permit one independently owned hotkey, no surrounding directives/code."""
     if not lines or len(lines) > 500:
@@ -89,7 +105,9 @@ def _validate_candidate(parser, lines: list[str]):
     for index, code in enumerate(codes, 1):
         if code and not start <= index <= end:
             raise HotkeyOperationError('Code outside the owned hotkey block is forbidden')
-    if any(line.strip().startswith('#') for line in lines):
+    label_line = next(iter(blocks))
+    if any(line.strip().startswith('#') and not (i == label_line and _win_hotkey_label(parser, codes[i-1]))
+           for i, line in enumerate(lines, 1)):
         raise HotkeyOperationError('Preprocessor directives are not accepted in hotkey edits')
     if any(line.lstrip().startswith(('/*', '*/')) for line in lines):
         raise HotkeyOperationError('Block comments require manual editing')
@@ -112,7 +130,9 @@ def _keymap_collision_pin(root: Path) -> dict[str,str | None]:
     # validation. Pin both existence and bytes of the associated KeymapsData.
     relative='AHK/Features/KeymapsData.ahk'
     path=_path(root,relative)
-    return {relative:hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None}
+    from core.output_hotkey_collision import v2_collision_pins
+    return {relative:hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None,
+            **v2_collision_pins(root)}
 
 
 def _source_name(source: str) -> str:
@@ -140,7 +160,8 @@ def _read_source(path: Path):
 
 def update_static_hotkey(project_id: str, *, op: str, source: str, start_line: int,
                          end_line: int, source_hash: str, source_file_hash: str,
-                         encoded_payload: str | None = None, interpreter: Path) -> dict:
+                         encoded_payload: str | None = None, action_name: str | None = None,
+                         interpreter: Path) -> dict:
     """Stage and commit an edit/delete of a verified legacy static hotkey.
 
     Caller MUST hold the app's per-project lock. All displayed source hashes
@@ -154,6 +175,11 @@ def update_static_hotkey(project_id: str, *, op: str, source: str, start_line: i
         raise HotkeyOperationError('Invalid source range')
     if any(not isinstance(h, str) or not _SHA256_RE.fullmatch(h) for h in (source_hash, source_file_hash)):
         raise HotkeyOperationError('Missing or invalid source checksums')
+    # None preserves the raw-code contract of older clients. An explicit empty
+    # string removes the separately edited annotation; it is not a missing field.
+    if action_name is not None and (op != 'edit' or not isinstance(action_name, str) or
+            len(action_name) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in action_name)):
+        raise HotkeyOperationError('Invalid single-line hotkey description')
     root = _project_root(project_id)
     collision_pins=_keymap_collision_pin(root)
     name = _source_name(source)
@@ -179,6 +205,33 @@ def update_static_hotkey(project_id: str, *, op: str, source: str, start_line: i
         replacement = [] if op == 'delete' else indent_block(_decode_code(encoded_payload),scoped)
         if op == 'edit':
             _validate_candidate(parser, replacement)
+            if action_name is not None:
+                # The modal detaches the directly owned annotation from its
+                # code field. Restore it through the same bounded source span,
+                # without claiming comments/directives outside that span.
+                label_index = next(i for i, code in enumerate(parser._hotkey_code_lines(replacement))
+                                   if parser._match_static_hotkey_label(code))
+                original = lines[start_line-1:end_line]
+                old_index = next(i for i, code in enumerate(parser._hotkey_code_lines(original))
+                                 if parser._match_static_hotkey_label(code))
+                old_comment = original[old_index-1].lstrip() if old_index else ''
+                old_description = parser.find_action_annotation(original, old_index)
+                description = action_name.strip()
+                if description:
+                    indent = re.match(r'[ \t]*', replacement[label_index])[0]
+                    if old_comment.startswith(';') and old_description == description:
+                        annotation = old_comment  # Preserve explicit @map and existing spelling.
+                    else:
+                        ambiguous = (re.fullmatch(r'(?i)return', description) or
+                                     parser._match_static_hotkey_label(description) or
+                                     description.startswith(('#','@')))
+                        annotation = ('; @map: ' if ambiguous else '; ') + description
+                    replacement.insert(label_index, indent + annotation)
+                elif old_description and label_index and replacement[label_index-1].lstrip().startswith(';'):
+                    # Clearing the name must not silently promote a remaining
+                    # ordinary note to the new action name. Keep the note.
+                    replacement.insert(label_index, '')
+                _validate_candidate(parser, replacement)
             from core.output_hotkey_collision import output_for_hotkey
             old_label=next((parser._match_static_hotkey_label(x)
                             for x in parser._hotkey_code_lines(lines[start_line-1:end_line])
@@ -448,7 +501,7 @@ def add_static_hotkey(project_id: str, *, source: str, context: str,
                 for a, b, ctx, d in reversed(targets):
                     # No crossing non-context directives, including input
                     # levels. The new block uses the selected Global scope.
-                    if any(c.startswith('#') and not re.match(r'(?i)^#If(?:Win\w*|\b)', c)
+                    if any(c.startswith('#') and not re.match(r'(?i)^#If(?:Win\w*|\b)', c) and not _win_hotkey_label(parser, c)
                            for c in codes[a:end]):
                         continue
                     # First preserve the previously qualified whole-section
@@ -678,7 +731,7 @@ def _existing_main_include_slot(parser, root, lines, folder, filename, *, marker
         if not _closed_source_regions(source_lines):
             break
         source_codes = parser._hotkey_code_lines(source_lines)
-        if any(c.startswith('#') and not context_directive.match(c) for c in source_codes):
+        if any(c.startswith('#') and not context_directive.match(c) and not _win_hotkey_label(parser, c) for c in source_codes):
             break
         pins[rel] = hashlib.sha256(raw).hexdigest()
         target = part.casefold() == target_part

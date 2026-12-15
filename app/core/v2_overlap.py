@@ -26,14 +26,14 @@ def static_layer_key(trigger: str):
     return layer,raw.casefold().removeprefix('`') if raw.startswith('`;') else raw.casefold(),wildcard
 
 
-def hotkey_occupies_output(trigger: str, layer: str, aliases) -> bool:
+def hotkey_occupies_output(trigger: str, layer: str, aliases, vk_aliases=None) -> bool:
     """A left-only Shift hotkey occupies its normal Shift layer, not Base."""
     parsed=static_layer_key(trigger)
     if parsed is None:return False
     actual,key,wildcard=parsed
     if not wildcard and actual!=layer:return False
     from core.v2_output_identity import hotkey_punctuation_identity
-    return hotkey_punctuation_identity(key) in {hotkey_punctuation_identity(item) for item in aliases}
+    return hotkey_punctuation_identity(key, vk_aliases) in {hotkey_punctuation_identity(item, vk_aliases) for item in aliases}
 
 
 def physical_aliases(source_key: str, physical_id: str, native_base: str='') -> set[str]:

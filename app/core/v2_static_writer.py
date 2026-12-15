@@ -26,7 +26,7 @@ KEY_EXPR=(r'(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|'
           r'PgUp|PgDn|Up|Down|Left|Right|Space|CapsLock|NumLock|'
           r'ScrollLock|PrintScreen|Pause|AppsKey|'
           r'LButton|RButton|MButton|XButton[12]|Wheel(?:Up|Down|Left|Right))|'
-          r'vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|E2)|'+HOTKEY_SCAN_EXPR+'|'+HOTKEY_LITERAL_EXPR+r')')
+          r'vk(?:BA|BB|BC|BD|BE|BF|C0|DB|DC|DD|DE|DF|E2)|'+HOTKEY_SCAN_EXPR+'|'+HOTKEY_LITERAL_EXPR+r')')
 TRIGGER_EXPR=rf'(?![^:\n]*<\^>!)(?:[<>]?[\^!+#]){{0,4}}{KEY_EXPR}'
 TRIGGER=re.compile(r'^'+TRIGGER_EXPR+r'$',re.IGNORECASE)
 MODIFIER=re.compile(r'([<>]?)([\^!+#])')

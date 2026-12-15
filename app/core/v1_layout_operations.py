@@ -263,6 +263,8 @@ def create_layout_from_template(project_id: str, *, kind: str, template_id: str,
         data.pop('template', None)
         data.pop('input_profile_mode',None)
         data.pop('input_overrides',None)
+        from core.keyboard_modifier_styles import initialize_english_template_role
+        initialize_english_template_role(data)
         try: apply_modifier_style(data, modifier_style)
         except ValueError as exc: raise LayoutOperationError(str(exc)) from exc
     new_id=data.get('id')

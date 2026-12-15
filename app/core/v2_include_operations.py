@@ -276,39 +276,51 @@ def _lib_function_safe(raw: bytes, name: str, *, require_same_name: bool = False
         source = raw.decode('utf-8-sig')
     except UnicodeError:
         return False
-    if re.search(r'^\s*#|::', source, re.M):
-        return False
+    declarations = _library_declarations(source)
     stem = name[:-4]
     if require_same_name and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', stem):
         return False
-    declarations = re.findall(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(?:\{\s*(?:;[^\r\n]*)?$|\r?\n\s*\{)', source, re.I|re.M)
-    if not declarations or (require_same_name and stem.casefold() not in {x.casefold() for x in declarations}):
-        return False
+    return bool(declarations and (not require_same_name or stem.casefold() in {x.casefold() for x in declarations}))
+
+
+def _library_declarations(source: str, *, leading_includes: bool = False) -> list[str] | None:
+    """One bounded scan for structure and outer function names (not if/while)."""
     depth = 0
     header_pending = False
+    names = []
+    header = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)\s*\([^()\r\n]*\)\s*(\{)?\s*(?:;.*)?')
     for line in source.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith(';'):
             continue
+        if leading_includes and not names and LIB_EDGE.fullmatch(line):
+            continue
+        if stripped.startswith(('#', '/*', '*/', '(')) or '::' in stripped:
+            return None
         if depth == 0:
             if header_pending:
                 if not re.fullmatch(r'\{\s*(?:;.*)?', stripped):
-                    return False
+                    return None
                 header_pending = False
-            elif re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*\s*\([^()\r\n]*\)\s*(?:\{\s*)?(?:;.*)?', stripped):
-                header_pending = '{' not in stripped.split(';',1)[0]
-                if header_pending:
-                    continue
-            else:
-                return False
-        # Do not treat possible string braces as syntax. Fail closed.
-        if re.search(r'["`]', stripped) and ('{' in stripped or '}' in stripped):
-            return False
-        code = stripped.split(';',1)[0]
+                depth = 1
+                continue
+            match = header.fullmatch(stripped)
+            if not match or match[1].casefold() in {'if', 'while', 'for', 'loop', 'switch', 'catch', 'try', 'return', 'else', 'until'}:
+                return None
+            if match[2] and re.search(r'["`]', stripped):
+                return None
+            names.append(match[1])
+            header_pending = not match[2]
+            depth = 0 if header_pending else 1
+            continue
+        # Keep the existing conservative restriction on ambiguous string braces.
+        if re.search(r'["`\']', stripped) and ('{' in stripped or '}' in stripped):
+            return None
+        code = stripped.split(';', 1)[0]
         depth += code.count('{') - code.count('}')
-        if depth < 0:
-            return False
-    return depth == 0 and not header_pending
+        if depth < 0 or (depth == 0 and code.strip() != '}'):
+            return None
+    return names if names and depth == 0 and not header_pending else None
 
 
 def _lib_auto_safe(raw: bytes, name: str) -> bool:
@@ -765,10 +777,6 @@ def _pin_linked_dependencies(root: Path, owned: set[str]) -> dict[str, str]:
     return pins
 
 
-FUNCTION_DECLARATION = re.compile(
-    r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(?:\{\s*(?:;[^\r\n]*)?$|\r?\n\s*\{)',
-    re.I | re.M,
-)
 
 
 def _check_linked_lib_collisions(root: Path, links: set[str], staged: dict[str, bytes]) -> dict[str, str]:
@@ -793,7 +801,10 @@ def _check_linked_lib_collisions(root: Path, links: set[str], staged: dict[str, 
             pin[relative] = digest
         if not _lib_graph_safe(raw, Path(relative).name):
             _fail('dependency')
-        for symbol in FUNCTION_DECLARATION.findall(raw.decode('utf-8-sig')):
+        symbols = _library_declarations(raw.decode('utf-8-sig'), leading_includes=True)
+        if not symbols:
+            _fail('dependency')
+        for symbol in symbols:
             key = symbol.casefold()
             if key in declared:
                 # Add only a parser-verified identifier: the UI localizes

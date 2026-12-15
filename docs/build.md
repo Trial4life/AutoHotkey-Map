@@ -41,7 +41,7 @@ To use another verified runtime, add `--runtime-dir "C:\path\to\python"`.
 Every runtime file is rechecked before packaging. The build uses a file-level
 allowlist, refuses unknown application files, and excludes local data, Git,
 private test tooling and build files. The six allowlisted user guides and ten explicitly allowlisted PNG screenshots are included for offline reading. `build/portable-README.md` supplies the portable root `README.md`; the repository README, separate screenshot gallery page, contributor and architecture documentation stay in the source checkout. It will not overwrite an existing ZIP.
-The example is a test build, not a published release. Build from the exact qualified source commit and pinned runtime; after publication, use the matching release tag. The release filename and tag identify the prerelease, not an internal version alone. Verify the actual distributed ZIP against its published checksum. Review upstream runtime security and license changes before freezing release inputs.
+The example is a test build, not a published release. Build from the exact qualified source commit and pinned runtime; after publication, use the matching release tag. The release filename, tag and GitHub release status distinguish stable releases from prereleases; the internal version alone does not. Verify the actual distributed ZIP against its published checksum. Review upstream runtime security and license changes before freezing release inputs.
 
 ZIP entries use DEFLATE level 9, fixed timestamps, sorted paths and fixed file
 permissions. Byte-identical output is expected with identical inputs and the

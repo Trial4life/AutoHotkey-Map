@@ -615,6 +615,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                                 source_hash=value.get('source_hash'),
                                 source_file_hash=value.get('source_file_hash'),
                                 encoded_payload=value.get('payload') if operation=='edit' else None,
+                                action_name=value.get('action_name') if operation=='edit' else None,
                                 interpreter=resolve_v1_executable())
                         else:
                             raise ProjectError('Unsupported hotkey operation')

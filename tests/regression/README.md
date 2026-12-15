@@ -79,6 +79,15 @@ and Numpad1 are not assumed identical. Layout saves must not orphan the last
 compatible representation of a managed mouse-origin rule. Native interpreter
 checks are simulated in the writer tests.
 
+The Stable trial also checks compound remap timing compatibility, native legend
+retention in the original corners (only lower-right AltGr yields to the badge),
+badge overflow, four-space hotkey editor scaffolds and exact Enter indentation,
+named hotkey edits in global and application
+contexts, explicit name removal, stale hashes and malformed descriptions. The
+live named-hotkey test covers the actual shell forwarding and refresh. The
+UI shows the action name or generic Hotkey for ordinary unnamed actions, not
+a redundant technical classification.
+
 Visual layers are logical-trigger metadata across both active layouts, not
 separate hooks per control. The tests exercise duplicate trigger rejection,
 mouse-only and shared inputs, protected triggers, effective remapped inputs,
@@ -115,14 +124,17 @@ Windows Main stop/restart or physical input behavior.
 
 ## Golden hashes
 
-`expected_rc4.json` is the active release reference: six blank/configured/legacy
+`expected_stable_candidate.json` is the active reference for 1.0.0: six blank/configured/legacy
 v1/v2 fixtures, four hashes per preview and three generated-script hashes
 (27 fingerprints). It was derived by folding the original corrected RC3
 reference and all seven reviewed feature/UI deltas, with exact predecessor
 checks. It is not a capture of a failing candidate. The original reference,
 individual delta records and their qualification history remain in Git and the
-maintainer's private release evidence. No normalization rule or comparison was
-relaxed during consolidation.
+maintainer's private release evidence. The initial Stable legend and hotkey editor/detail changes replace only the twelve HTML fingerprints. The English UK profile adds catalog data; the final keycap policy adds only display metadata to that profile. The reviewed HTML changes implement these features. All six summary and three generated-script fingerprints remain identical to RC4.
+No normalization rule or comparison was relaxed. The original RC4 reference
+remains in Git and in the private trial evidence. Native modifier timing is
+covered separately by exact old/new source contracts; actual Windows input
+latency requires physical acceptance.
 
 The RC3 origin is the final RC3 source ZIP (SHA-256
 `46690f71f5169e8612450e9d6e1db114f264b1c3f5d314c0d6c3d8ba8c3e299a`).
@@ -156,3 +168,5 @@ not add private tooling, personal archives, runtime binaries or evidence logs
 to the public source tree. No suite group proves all possible AHK syntax,
 physical input, OS process lifecycle, security or translation correctness.
 Test actual native Windows behavior and upgrades separately before publishing.
+
+The final stabilization increment checks marker-free v1 Main library insertion with exact original bytes, BOM/CRLF and negative structural cases. English input profile tests cover the complete Windows US/UK character tables, ISO/ANSI model creation, explicit right-Alt roles and UK OEM/scan identity. The browser test checks the actual picker and rendered legends.

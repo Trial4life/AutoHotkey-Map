@@ -1,6 +1,5 @@
 # User guide
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in this development checkout.
 
 [Home](../README.md) · [Getting started](getting-started.md) · [Compatibility](ahk-compatibility.md) · [Backup and recovery](backup-and-recovery.md)
 
@@ -73,6 +72,10 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 - Custom character keys may have native Base, Shift, AltGr and Shift+AltGr values. These profile values are separate from AHK overrides. Some keys can be marked non-configurable for AHK editing.
 - Windows, Apple and Linux modifier legend styles are visual choices, not OS support claims.
 
+### English keyboard profiles
+
+ISO and ANSI describe physical geometry, not language. Select **English (en-US)** for the Windows US layout or **English (en-GB)** for the standard United Kingdom layout (not UK Extended). US on ISO legitimately repeats backslash/vertical bar; UK uses #/~ beside Enter and backslash/vertical bar beside left Shift. UK also provides AltGr characters. Native accented vowels are omitted from the visual keycaps to match common UK keyboard printing; their values remain available in the output editor, and explicit custom outputs remain visible. Select the corresponding Windows input layout separately; the Map does not change Windows settings. New US templates use Right Alt; new UK templates use AltGr. Existing layouts retain their saved modifier roles.
+
 ## 4. Visual layers and native reassignments
 
 ### Create and inspect layers
@@ -99,6 +102,8 @@ The Map is a static inventory, not a runtime debugger or exhaustive conflict det
 Reassignment replaces the source's ordinary behavior, including other modifier combinations. Different sources may share a compatible keyboard-class destination, including a modifier combination, regardless of the originating tab. They are alternative inputs, not a simultaneous-hold mechanism: the first release may release the shared output. Native mouse-button destinations retain exclusive ownership in overlapping scopes. The picker protects actual remap sources, reserved or incompatible inputs, chains and cycles. Combination mode selects only supported modifiers, not arbitrary shortcuts. A visual layer alone does not block a remap; existing hotkeys or outputs on the source can.
 
 A mouse that emits F13–F24 sends keyboard-class inputs, not distinct native mouse buttons. The managed remap editor accepts supported logical sources from either layout, including Help and Sleep. Multiple controls in one or both layouts can represent the same input: saving, editing or restoring a remap affects all matching controls in its active scope and the same native AHK rule. This does not distinguish physical devices or override another non-overlapping layout rule. Sleep is hardware-dependent and may not emit an interceptable press/release; check AutoHotkey KeyHistory and test on Windows. The source must have a supported AHK identity and normal release semantics. Unknown names, unqualified raw VK/SC codes, protected sources and occupied inputs are not accepted. The layer-creation editor applies the same visual-layer trigger rules across both devices; native hotkey editing and remap eligibility are separate. Disabled details actions explain their current restriction in a tooltip.
+
+On remapped character keys, the native legends retain their usual positions. The remap badge occupies the bottom-right corner instead of the native AltGr legend; the full assignment remains available in the key details. This display does not change the stored input profile.
 
 ### Layout-specific remapping
 
@@ -127,7 +132,7 @@ To maintain a shared project on multiple PCs, use your own synchronization tool 
 
 - **Global** applies without an application filter. Application contexts use native AHK window conditions; choose an existing context or an open application. Test the match in the intended window.
 - New contexts and files are provisional until save; the writer inserts context sections where safe. When adding, choose an eligible existing file in Hotkeys or Apps, or explicitly select the Category and Context in **+ New…** mode. The upper browse category remains unchanged until that choice is made. Existing destinations remain fixed when editing where necessary. Supported global fallbacks and more-specific conditions can coexist.
-- Enter copies leading indentation, not full code formatting. The writer validates and preserves unrelated source where supported.
+- New hotkey editor bodies start with four spaces; Tab inserts four spaces. Enter copies the exact leading indentation of the current line, including existing tabs, without automatic syntax indentation. The writer validates and preserves unrelated source where supported.
 - For unsupported or protected source, use a trusted external editor and Refresh. See [Compatibility](ahk-compatibility.md).
 
 <a name="6-character-outputs-and-snippets"></a>
@@ -159,7 +164,7 @@ The UI uses AutoHotkey’s native term **Hotstrings**. New projects use `AHK/Fea
 ![Base and dedicated hotstring files, including read-only manual Base entries](images/08-snippets.png)
 
 - In new projects, dedicated files live in `AHK/Features/CustomHotstrings/` and are included in Main. **Load AHK → Hotstrings** uses the same location.
-- In v2 Base, eligible simple files use ordinary section comments and native hotstrings. Existing supported options are preserved. Legacy marker files remain supported and may be compacted on a successful edit when safe. Ambiguous definitions remain protected. **(No section) is not the reason** for disabled buttons. The screenshot predates support for eligible manual Base edits.
+- In v2 Base, eligible simple files use ordinary section comments and native hotstrings. Existing supported options are preserved. Legacy marker files remain supported and may be compacted on a successful edit when safe. Ambiguous definitions remain protected. **(No section) is not the reason** for disabled buttons.
 - Dedicated files have a separate bounded writer and must be directly included and structurally recognized. Ambiguous or dynamic definitions remain read-only.
 
 Use a trusted external editor for unsupported definitions or create a managed hotstring with an unused trigger. For v2 Base, printable Unicode abbreviations such as `demogreet!` or `s#×÷ΠΛ→×{` are supported within the static editor grammar; type an ending character such as Space if required by the AHK hotstring options. Do not remove ownership markers or duplicate triggers. See [Compatibility](ahk-compatibility.md#hotstrings).
@@ -169,7 +174,7 @@ Use a trusted external editor for unsupported definitions or create a managed ho
 **New AHK filenames:** for hotkeys and dedicated hotstrings, use an ASCII letter or digit first, followed by ASCII letters, digits, hyphens or underscores (1–79 characters before the fixed `.ahk` suffix). For example, `My-shortcuts_2`. This is a Map naming rule, not a Windows or AutoHotkey restriction.
 
 1. From Home choose **Load AHK…**, browse for files and select the destination for each.
-2. Hotkeys, linked Apps and Lib can be linked into Main when supported. Standalone Apps and Resources are copy-only; choose **Hotstrings** for supported dedicated hotstring files.
+2. Hotkeys, linked Apps and Lib can be linked into Main when supported. In v1.1, choose **Lib (include in Main)** for function bundles whose filename differs from their functions; the copy-only autoload option requires a matching function name. Both families accept function opening braces on the next line. Use a library written for the project’s AHK family; native validation remains required. Standalone Apps and Resources are copy-only; choose **Hotstrings** for supported dedicated hotstring files.
 3. Inspect the file and `#Include` preview, acknowledge that you reviewed the code, then choose **Load and link**.
 4. Inspect dependencies and Refresh after manual edits. Review code before Play.
 
@@ -178,6 +183,8 @@ Use a trusted external editor for unsupported definitions or create a managed ho
 The native entry point is `AHK/Main.ahk`. The Map follows supported static includes and preserves existing includes when safe; it does not promise to reorder a custom Main. Resources are not included as AHK code.
 
 **Importing old projects:** an `.ahkproj` is a project archive. The advanced legacy-folder import copies files into `LegacySource`; it does not convert syntax or integrate the old Main. Keep original files and dependencies, use the correct family and integrate reviewed sources only.
+
+Marker-free v1 Main files retaining all four original section headings and a recognized literal startup/include structure support explicit Lib uploads without rewriting existing lines. Ambiguous or custom startup structures still require manual review; no automatic unlink permission is granted.
 
 ## 8. Managed execution
 

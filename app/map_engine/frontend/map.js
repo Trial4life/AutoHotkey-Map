@@ -505,6 +505,7 @@ function currentComboDisplay(key){
 }
 
 function ahkKeyName(key){
+  if(KEYBOARD_LAYOUT.input_profile==='windows-uk'&&key==='#')return 'sc02b';
   const aliases={
     'Ctrl':'LControl',
     'Shift':'LShift',
@@ -558,10 +559,11 @@ function currentComboHotkeys(key){
   );
 }
 
+const HOTKEY_BODY_INDENT='    ';
 function buildHotkeySnippet(key){
   // The action description is a separate field, never embedded in the code editor.
   const lhs=currentAhkLhs(key);
-  return `${lhs}::\n\t\nreturn`;
+  return `${lhs}::\n${HOTKEY_BODY_INDENT}\nreturn`;
 }
 
 function hotkeyEditableDescription(entry){
@@ -3069,6 +3071,19 @@ function profileNativeForItem(item,layoutObj=KEYBOARD_LAYOUT){
   }
   return Object.keys(merged).length?merged:null;
 }
+// Hide only unmodified factory keycap legends, never the logical profile values.
+function profileKeycapNativeForItem(item,layoutObj=KEYBOARD_LAYOUT){
+  const native=profileNativeForItem(item,layoutObj);
+  const hidden=inputProfileForLayout(layoutObj)?.hide_native_altgr_legends;
+  const id=String(item?.physical_id||'');
+  if(!native||item?.character_output===true||!Array.isArray(hidden)||!hidden.includes(id))return native;
+  const shown={...native};
+  const override=isCustomInputProfile(layoutObj)?layoutObj?.input_overrides?.[id]:null;
+  for(const field of ['altgr','shift_altgr']){
+    if(!override||!Object.prototype.hasOwnProperty.call(override,field))delete shown[field];
+  }
+  return shown;
+}
 function isNumpadOutputKey(item){
   return !!DATA.keymap_editor?.numpad_native?.[String(item?.physical_id||'')];
 }
@@ -3088,7 +3103,7 @@ function isNormalLetterNative(native){
 function isSingleCharacterOutput(e){const v=String(e?.output??'');return !!v&&Array.from(v).length===1}
 function isCharacterMapping(e,item){return e?.kind==='hotkey'&&((e.generated_from&&e.action==='Output')||isSingleCharacterOutput(e))}
 function nativeLegend(item,layer,layoutObj=KEYBOARD_LAYOUT){
-  const native=profileNativeForItem(item,layoutObj);
+  const native=profileKeycapNativeForItem(item,layoutObj);
   const field={Base:'base',Shift:'shift',AltGr:'altgr','Shift+AltGr':'shift_altgr'}[layer];
   return field?String(native?.[field]??''):'';
 }
@@ -3141,7 +3156,7 @@ function renderNonProfileCharacterOutputs(g,matches,w,h){
   addMappedOutputCorner(g,joined('AltGr'),w-8,h-8,'end');
 }
 function renderEditorProfileLegends(g,key,w,h){
-  const native=profileNativeForItem(key,keyboardEditorState);
+  const native=profileKeycapNativeForItem(key,keyboardEditorState);
   if(!native)return false;
   addCornerLegend(g,String(native.shift||''),8,17,'start');
   if(!isNormalLetterNative(native))addCornerLegend(g,String(native.base||''),8,h-8,'start');
@@ -3156,7 +3171,7 @@ function actionDisplay(e){
   const label=e?.action_name||e?.output||e?.e3_name;
   if(label)return label;
   const action=e?.action||'';
-  return e?.kind==='hotkey'&&['Macro','AHK v2 code','AHK v2'].includes(action)?'Hotkey':action;
+  return e?.kind==='hotkey'?'Hotkey':action;
 }
 function formatComboText(combo){
   const s=String(combo??'');
@@ -4421,7 +4436,7 @@ function renderDetail(matches,key){
         : '';
       return `<div class="detailEntry">
         <div class="detailEntryTop">
-          <div class="detailEntryMain">${heldRole}<span class="chip">${esc(formatEntryCombo(e))}</span> <span class="chip">${esc(e.context)}</span>${exclusionChip}${hardwareChips} <b>${esc(actionDisplay(e))}</b>${e.action_name?` <span class="muted">(${esc(e.action)})</span>`:''}</div>
+          <div class="detailEntryMain">${heldRole}<span class="chip">${esc(formatEntryCombo(e))}</span> <span class="chip">${esc(e.context)}</span>${exclusionChip}${hardwareChips} <b>${esc(actionDisplay(e))}</b>${e.action_name&&e.kind!=='hotkey'?` <span class="muted">(${esc(e.action)})</span>`:''}</div>
           ${actions}
         </div>
         <div class="muted mono detailSource">${sourceHtml(e)} · ${esc(e.raw)}</div>
@@ -5218,26 +5233,24 @@ function init(){
     if(e.target.id==='snippetDeleteModal')closeSnippetDeleteModal();
   });
 
-  // AHK editor: literal Tab, and Enter preserves the current line's indentation.
+  // AHK editor: four spaces for Tab; Enter copies the exact existing prefix.
   // Shift+Tab stays keyboard navigation; do not infer syntax or reformat existing code.
   document.getElementById('addHotkeyCode').addEventListener('keydown',event=>{
     const editor=event.currentTarget;
     if(event.defaultPrevented||event.isComposing||editor.disabled||editor.readOnly||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey)return;
+    let text;
     if(event.key==='Enter'){
       const before=editor.value.slice(0,editor.selectionStart);
       const indent=before.slice(before.lastIndexOf('\n')+1).match(/^[\t ]*/)[0];
       if(!indent)return; // Keep native newline behavior on unindented lines.
-      event.preventDefault();
-      const text='\n'+indent;
-      // Chromium/WebView2 insertText keeps the native undo history when supported.
-      try{if(document.execCommand('insertText',false,text))return;}catch(_){/* fallback */}
-      editor.setRangeText(text,editor.selectionStart,editor.selectionEnd,'end');
-      editor.dispatchEvent(new Event('input',{bubbles:true}));
-      return;
-    }
-    if(event.key!=='Tab')return;
+      text='\n'+indent;
+    }else if(event.key==='Tab'){
+      text=HOTKEY_BODY_INDENT;
+    }else return;
     event.preventDefault();
-    editor.setRangeText('\t',editor.selectionStart,editor.selectionEnd,'end');
+    // Chromium/WebView2 insertText keeps the native undo history when supported.
+    try{if(document.execCommand('insertText',false,text))return;}catch(_){/* fallback */}
+    editor.setRangeText(text,editor.selectionStart,editor.selectionEnd,'end');
     editor.dispatchEvent(new Event('input',{bubbles:true}));
   });
   document.getElementById('copyHotkeySnippet').addEventListener('click',copyHotkeySnippet);

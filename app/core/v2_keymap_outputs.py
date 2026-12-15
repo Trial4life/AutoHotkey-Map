@@ -272,12 +272,14 @@ def write_v2_physical_outputs(pid: str, *, physical_id: str, keyboard_id: str,
     # semantically equal, while Base+H and Shift+H are distinct bindings.
     from core.v2_overlap import physical_aliases, hotkey_occupies_output
     candidates=physical_aliases(source_key,physical_id,base)
+    from core.v2_output_identity import uk_profile, uk_vk_aliases
+    vk_aliases = uk_vk_aliases() if uk_profile(profile) else None
     for layer in LAYERS:
         if not values[layer] or previous.get((source_key,layer))==values[layer]:
             continue  # Existing collision may still be deleted or repaired.
         if any(item['kind']=='hotkey' and item['file']!=SOURCE and
                not item.get('context') and
-               hotkey_occupies_output(item['trigger'],layer,candidates)
+               hotkey_occupies_output(item['trigger'],layer,candidates,vk_aliases)
                for item in index['bindings']):
             raise TransactionError('A separate v2 source already owns this physical output')
     added=sum(1 for pair in new if pair not in previous)

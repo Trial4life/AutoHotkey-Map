@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0
+
+- Fix Win-modified hotkey editing without allowing arbitrary preprocessor directives.
+- Preserve native key legends and action names; remove redundant Macro labels.
+- Reduce compound-remap event delay locally, preserving existing saved remaps.
+- Use four spaces for editor indentation and retain indentation on Enter.
+- Add a separate Windows English (en-GB) input profile for existing keyboard geometries; retain the genuine US profile. Hide unprinted native AltGr vowel accents on UK keycaps without removing their logical values or user-defined outputs.
+- Recognize marker-free v1 Main files with the original ordered section headings and bounded startup/include structure for explicit library uploads.
+- Refresh the ten Windows demo screenshots and gallery captions.
+- Accept bounded explicit function libraries with next-line braces and commented hotkey examples; keep autoload name rules and native validation.
+
 ## 1.0.0-RC4 — consolidation and release qualification
 
 ### Added and improved

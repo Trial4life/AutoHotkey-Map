@@ -522,7 +522,7 @@ Object.assign(F,{footer:'Trial4life · 2026',exit_managed_title:'Exit AutoHotkey
      [/AutoHotkey syntax validation could not finish/i,'include_err_validator'],
      [/No unique safe include insertion marker|no unique safe include insertion marker|insertion order|insertion marker must end|scoped context before an include|Unexpected include marker/i,'include_err_main'],
      [/library filename must be a function name|define function .*automatic library loading|Lib auto-loading supports/i,'include_err_lib_autoload'],
-     [/only standalone function definitions|incomplete or missing function definitions|unbalanced function body|hotkeys are not supported in explicit libraries/i,'include_err_lib_structure'],
+     [/only standalone function definitions|incomplete or missing function definitions|expected function opening brace|ambiguous library lexical form|unbalanced function body|hotkeys are not supported in explicit libraries/i,'include_err_lib_structure'],
      [/function .* is defined in multiple uploaded libraries/i,'include_err_lib_duplicate'],
      [/required Lib dependency is missing/i,'include_err_missing_lib'],
      [/only #Include %A_ScriptDir%|#IncludeAgain|duplicate library #Include|requires dependency review|Unrecognized existing #Include/i,'include_err_nested'],
@@ -1523,7 +1523,19 @@ if(projectSelectionPending){
      // Only syntactically recognizable function declarations are used for
      // conservative within-batch collision detection; the backend and AHK
      // validator are authoritative for the complete source.
-     entry.functions=[...text.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\([^\r\n]*\)\s*(?:\{[^\r\n]*|\r?\n\s*\{)/gm)].map(m=>m[1]);
+     const libraryCode=text.split(/\r?\n/).filter(line=>!/^\s*;/.test(line)).join('\n');
+     entry.functions=[];
+     let libraryDepth=0;
+     for(const line of libraryCode.split('\n')){
+       const clean=line.trim();
+       if(!clean||clean.startsWith('#'))continue;
+       if(libraryDepth===0){
+         const declaration=clean.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/);
+         if(declaration)entry.functions.push(declaration[1]);
+       }
+       const code=clean.replace(/\s;.*$/,'').replace(/"(?:""|[^"\r\n])*"/g,'""');
+       libraryDepth+=(code.match(/\{/g)||[]).length-(code.match(/\}/g)||[]).length;
+     }
      entry.libDeps=(includeFamily==='v2'&&['Hotkeys','Apps','LibExplicit'].includes(entry.folder))?
        [...text.matchAll(/^\s*#Include\s+%A_ScriptDir%\\Lib\\([a-z0-9][a-z0-9_-]{0,78}\.ahk)\s*(?:;.*)?$/gim)].map(m=>m[1]):[];
      entry.resourceDeps=[];
@@ -1534,18 +1546,18 @@ if(projectSelectionPending){
      if(includeFamily==='v2'&&entry.folder==='LibExplicit'&&!entry.issue){
        const anyFunction=/^\s*[A-Za-z_][A-Za-z0-9_]*\s*\([^\r\n]*\)\s*(?:\{|$)/im;
        const otherDirectives=text.split(/\r?\n/).some(line=>/^\s*#/.test(line)&&!/^\s*#Include\s+%A_ScriptDir%\\Lib\\[a-z0-9][a-z0-9_-]{0,78}\.ahk\s*(?:;.*)?$/i.test(line));
-       if(!anyFunction.test(text)||otherDirectives||/::/.test(text))entry.issue=translated('include_v2_explicit_function_required');
+       if(!anyFunction.test(libraryCode)||otherDirectives||/::/.test(libraryCode))entry.issue=translated('include_v2_explicit_function_required');
      }
      if(includeFamily==='v1'&&entry.folder==='LibExplicit'&&!entry.issue){
-       const definitions=[...text.matchAll(/^\s*[A-Za-z_][A-Za-z0-9_]*\s*\([^\r\n]*\)\s*\{/gm)];
+       const definitions=[...libraryCode.matchAll(/^\s*[A-Za-z_][A-Za-z0-9_]*\s*\([^\r\n]*\)\s*\{/gm)];
        const badDirective=text.split(/\r?\n/).some(line=>/^\s*#/.test(line)&&!/^\s*#Include\s*,?\s*%A_ScriptDir%\\Lib\\[a-z0-9][a-z0-9_-]{0,78}\.ahk\s*$/i.test(line));
-       if(!definitions.length||badDirective||/::/.test(text))entry.issue=translated('include_lib_function_required');
+       if(!definitions.length||badDirective||/::/.test(libraryCode))entry.issue=translated('include_err_lib_structure');
      }
      if(includeFamily==='v1'&&entry.folder==='Lib'&&!entry.issue){
        const stem=entry.file.name.replace(/\.ahk$/i,'');
        const escaped=stem.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
        const functionPattern=new RegExp('^\\s*'+escaped+'\\s*\\([^\\r\\n]*\\)\\s*(?:\\{|$)','im');
-       if(!functionPattern.test(text)||/^\s*[^;\r\n]*::/m.test(text)||entry.scoped){entry.issue=translated('include_lib_function_required')}
+       if(!functionPattern.test(libraryCode)||/^\s*[^;\r\n]*::/m.test(libraryCode)||entry.scoped){entry.issue=translated('include_lib_function_required')}
      }
      entry.checking=false;
    }catch(error){if(!current())return;entry.issue=error instanceof TypeError?translated('include_encoding'):(error.message||translated('include_encoding'));entry.checking=false}
@@ -1980,11 +1992,11 @@ if(projectSelectionPending){
      const request={id:projectId,op:params.op,file:params.file,
        start_line:params.start_line,end_line:params.end_line,
        source_hash:params.source_hash,source_file_hash:params.source_file_hash};
-     if(params.op==='edit'||params.op==='add'||params.op==='add-new')request.payload=params.payload;
-     if(params.op==='add'||params.op==='add-new'){
-       request.context=params.context;
+     if(params.op==='edit'||params.op==='add'||params.op==='add-new'){
+       request.payload=params.payload;
        request.action_name=params.action_name;
      }
+     if(params.op==='add'||params.op==='add-new')request.context=params.context;
      if(params.op==='add-new'){
        request.folder=params.folder;
        request.name=params.name;

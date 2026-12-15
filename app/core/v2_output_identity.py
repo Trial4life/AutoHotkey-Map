@@ -35,6 +35,21 @@ LEGACY_HOTKEY_VK = {
     'BracketRight':'vkDD','Backslash':'vkDC','Semicolon':'vkBA','Quote':'vkDE',
     'Comma':'vkBC','Period':'vkBE','Slash':'vkBF','IntlBackslash':'vkE2',
 }
+UK_HOTKEY_VK = {**LEGACY_HOTKEY_VK, 'Backquote':'vkDF', 'Quote':'vkC0',
+                'Backslash':'vkDE', 'IntlBackslash':'vkDC'}
+
+
+def uk_profile(profile):
+    return isinstance(profile,dict) and profile.get('id') == 'windows-uk'
+
+
+def uk_vk_aliases():
+    result = {vk.casefold():'sc'+SCAN_CODES[physical].lower()
+              for physical,vk in UK_HOTKEY_VK.items()}
+    result['vke2'] = 'vke2'  # OEM_102 is not the UK ISO extra key.
+    return result
+
+
 HOTKEY_PUNCTUATION_SCANS = {physical:'sc'+SCAN_CODES[physical].lower()
     for physical in (*LEGACY_HOTKEY_VK, 'IntlRo', 'IntlYen')}
 HOTKEY_SCAN_EXPR = r'sc(?:'+'|'.join(sorted(code.lower() for code in SCAN_CODES.values()))+')'
@@ -72,7 +87,7 @@ def hotkey_duplicate_physical_keys(layout, profile, parser):
         if isinstance(value,str) and value:candidates.append((physical,value.casefold()))
     counts=Counter(value for _,value in candidates)
     positions=Counter(physical for physical,_ in candidates)
-    return {physical:'vkE2' for physical,value in candidates
+    return {physical:('sc056' if uk_profile(profile) else 'vkE2') for physical,value in candidates
         if physical=='IntlBackslash' and counts[value]>1 and positions[physical]==1}
 
 
@@ -91,7 +106,8 @@ def hotkey_display_aliases(layout, profile, parser, identities=None):
         if not isinstance(value,str) or not value:continue
         key=(identities or {}).get(physical,value)
         aliases["sc"+SCAN_CODES[physical].lower()]=key
-        if physical in LEGACY_HOTKEY_VK:aliases[LEGACY_HOTKEY_VK[physical].lower()]=key
+        virtual_keys = UK_HOTKEY_VK if uk_profile(profile) else LEGACY_HOTKEY_VK
+        if physical in virtual_keys:aliases[virtual_keys[physical].lower()]=key
     # French legacy AZERTY: colon is VK_OEM_2 (BF), not US Slash.
     if isinstance(profile,dict) and str(profile.get('id','')).lower()=='windows-fr-fr':
         aliases['vkbf']=':'
@@ -133,6 +149,8 @@ def active_hotkey_aliases(root):
             value=native.get('base',item.get('input'))
             if isinstance(value,str) and len(value)==1 and physical not in duplicates:
                 result.setdefault(value.casefold(),set()).add('sc'+SCAN_CODES[physical].lower())
+        if uk_profile(profile):
+            result.update({vk:{scan} for vk,scan in uk_vk_aliases().items()})
         if isinstance(profile,dict) and str(profile.get('id','')).lower()=='windows-fr-fr':
             result['vkbf']={'sc034'}
         return result

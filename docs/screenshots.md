@@ -1,6 +1,5 @@
 # Screenshot gallery
 
-> Screenshots were captured before the RC2 terminology update and may show the former **Snippets** label. It now appears as **Hotstrings**. New projects also use the new source filenames; existing projects keep their original paths. The captures also predate layout-specific remapping, the Layers button on the Mouse tab and the unified keyboard/mouse remap editor in the RC4 candidate.
 
 [Home](../README.md) · [User guide](user-guide.md)
 
@@ -50,13 +49,13 @@ Inspect the native output corners and custom-layer output fields in the output e
 
 ## 8. Hotstrings
 
-Browse Base and a dedicated hotstring file. This screenshot predates in-place editing of eligible manual v2 Base definitions, so the two manual entries have disabled buttons. Current editability depends on source structure and static indexing, not (No section). Dedicated definitions are shown editable. [Learn more](user-guide.md#6-character-outputs-and-hotstrings).
+Browse Base and a dedicated hotstring file. Eligible manual v2 Base definitions and dedicated definitions can be edited; editability depends on source structure and static indexing. [Learn more](user-guide.md#6-character-outputs-and-hotstrings).
 
 ![Hotstrings in AutoHotkey Map](images/08-snippets.png)
 
 ## 9. Load AHK files
 
-Choose Hotstrings as the destination (shown under the former label in this capture) and review the dedicated file path and Main include before loading and linking. Review code before execution. [Learn more](user-guide.md#7-source-files-and-importing-existing-scripts).
+Choose Hotstrings as the destination and review the dedicated file path and Main include before loading and linking. Review code before execution. [Learn more](user-guide.md#7-source-files-and-importing-existing-scripts).
 
 ![Load AHK files in AutoHotkey Map](images/10-source-import.png)
 
