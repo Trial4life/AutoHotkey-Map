@@ -1777,6 +1777,17 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(other_root), other_before)
                 print(f'HTTP native remap {family}: four authorization rejections, commit and stale rejection PASS', flush=True)
 
+    def test_context_icon_fallback(self):
+        from core import project_context_operations as contexts
+        apps = [{'exe': 'First.exe'}, {'exe': 'Second.exe'}, {'exe': 'Missing.exe'}]
+        icon = contexts._icon_png(bytes(4096), bytes(4096))
+        self.assertTrue(icon.startswith('data:image/png;base64,'))
+        with patch.object(contexts, '_window_icon', side_effect=[OSError(), icon]) as lookup:
+            contexts._attach_icons(apps, {'first.exe': 1, 'second.exe': 2})
+            self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(apps, [{'exe': 'First.exe'}, {'exe': 'Second.exe', 'icon': icon},
+                                {'exe': 'Missing.exe'}])
+
     def test_context_inventory_with_native_remaps(self):
         """Real context endpoints must coexist with D-owned v2 includes."""
         from core import project_context_operations as contexts, v2_include_operations as includes

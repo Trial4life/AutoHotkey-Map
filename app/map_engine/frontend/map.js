@@ -2073,15 +2073,30 @@ function renderContextApps(){
     button.dataset.exe=String(app.exe||'').toLowerCase();
     if(selectedContextApp&&button.dataset.exe===String(selectedContextApp.exe||'').toLowerCase())button.classList.add('selected');
 
+    const icon=document.createElement('span');
+    icon.className='contextAppIcon';
+    icon.setAttribute('aria-hidden','true');
+    if(typeof app.icon==='string' && app.icon.length<=6000 &&
+       /^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAg[A-Za-z0-9+/]+={0,2}$/.test(app.icon)){
+      const image=document.createElement('img');
+      image.alt='';
+      image.onerror=()=>image.remove();
+      image.src=app.icon;
+      icon.appendChild(image);
+    }
+    const details=document.createElement('div');
+    details.className='contextAppDetails';
+    button.append(icon,details);
+
     const name=document.createElement('div');
     name.className='contextAppName';
     name.textContent=app.name||app.exe;
-    button.appendChild(name);
+    details.appendChild(name);
 
     const meta=document.createElement('div');
     meta.className='contextAppMeta';
     meta.textContent=app.exe||'';
-    button.appendChild(meta);
+    details.appendChild(meta);
 
     const firstTitle=(app.titles||[])[0];
     if(firstTitle){
@@ -2089,7 +2104,7 @@ function renderContextApps(){
       title.className='contextAppTitle';
       title.textContent=firstTitle;
       title.title=firstTitle;
-      button.appendChild(title);
+      details.appendChild(title);
     }
 
     button.addEventListener('click',()=>selectContextApp(app));

@@ -42,6 +42,105 @@ def _project_root(pid: str) -> tuple[Path, str]:
     return root, metadata['family']
 
 
+def _icon_png(black: bytes, white: bytes) -> str:
+    """Recover straight RGBA from two 32x32 BGRA renders, including masked icons."""
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+
+    rows = bytearray()
+    for i in range(0, 4096, 4):
+        if i % 128 == 0:
+            rows.append(0)
+        alpha = min(255, 255 + black[i] - white[i])
+        for offset in (2, 1, 0):
+            rows.append(min(255, (black[i + offset] * 255 + alpha // 2) // alpha) if alpha else 0)
+        rows.append(alpha)
+    header = struct.pack('>IIBBBBB', 32, 32, 8, 6, 0, 0, 0)
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+           + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+    return 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+
+
+def _window_icon(hwnd: int, timeout: int) -> str:
+    """Read a borrowed window/class icon. Only the temporary DC and bitmap are ours."""
+    import ctypes as c
+    import struct
+    user = c.WinDLL('user32')
+    gdi = c.WinDLL('gdi32')
+    ptr, uint, integer = c.c_void_p, c.c_uint, c.c_int
+
+    def bind(lib, name, result, *args):
+        fn = getattr(lib, name)
+        fn.argtypes, fn.restype = args, result
+        return fn
+
+    icon = ptr()
+    if timeout:
+        send = bind(user, 'SendMessageTimeoutW', c.c_ssize_t, ptr, uint, c.c_size_t,
+                    c.c_ssize_t, uint, uint, c.POINTER(ptr))
+        if not send(hwnd, 0x7F, 1, 0, 0x22, timeout, c.byref(icon)):  # WM_GETICON, ICON_BIG
+            icon.value = None
+    if not icon:
+        name = 'GetClassLongPtrW' if c.sizeof(ptr) == 8 else 'GetClassLongW'
+        get_class = bind(user, name, ptr, ptr, integer)
+        icon.value = get_class(hwnd, -14) or get_class(hwnd, -34)
+    if not icon:
+        return ''
+
+    create_dc = bind(gdi, 'CreateCompatibleDC', ptr, ptr)
+    create_dib = bind(gdi, 'CreateDIBSection', ptr, ptr, ptr, uint, c.POINTER(ptr), ptr, uint)
+    select = bind(gdi, 'SelectObject', ptr, ptr, ptr)
+    delete = bind(gdi, 'DeleteObject', integer, ptr)
+    delete_dc = bind(gdi, 'DeleteDC', integer, ptr)
+    flush = bind(gdi, 'GdiFlush', integer)
+    draw = bind(user, 'DrawIconEx', integer, ptr, integer, integer, ptr, integer, integer, uint, ptr, uint)
+    header = c.create_string_buffer(struct.pack('<IiiHH24x', 40, 32, -32, 1, 32))
+    bits = ptr()
+    dc = create_dc(None)
+    if not dc:
+        return ''
+    bitmap = previous = None
+    try:
+        bitmap = create_dib(dc, header, 0, c.byref(bits), None, 0)
+        if not bitmap or not bits:
+            return ''
+        previous = select(dc, bitmap)
+        if not previous:
+            return ''
+        renders = []
+        for background in (0, 255):
+            c.memset(bits, background, 4096)
+            if not draw(dc, 0, 0, icon, 32, 32, 0, None, 3) or not flush():
+                return ''
+            renders.append(c.string_at(bits, 4096))
+        return _icon_png(*renders)
+    finally:
+        if previous:
+            select(dc, previous)
+        delete_dc(dc)
+        if bitmap:
+            delete(bitmap)
+
+
+def _attach_icons(apps, windows):
+    """One lookup per grouped application per refresh, with a shared message budget."""
+    import time
+    deadline = time.monotonic() + 0.25
+    for app in apps:
+        hwnd = windows.get(app['exe'].casefold())
+        if hwnd:
+            timeout = max(0, min(25, int((deadline - time.monotonic()) * 1000)))
+            try:
+                icon = _window_icon(hwnd, timeout)
+            except (OSError, AttributeError, ValueError):
+                continue
+            if icon:
+                app['icon'] = icon
+
+
 def _enumerate_window_apps() -> list[dict]:
     """Reuse the legacy semantics: visible top-level Windows, uncloaked,
     nonempty title, executable basename only. Never return executable paths.
@@ -87,6 +186,7 @@ def _enumerate_window_apps() -> list[dict]:
         finally:
             kernel32.CloseHandle(handle)
 
+    windows = {}
     grouped: dict[str, dict] = {}
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def collect(hwnd, _):
@@ -109,13 +209,16 @@ def _enumerate_window_apps() -> list[dict]:
         exe = basename(pid.value) if pid.value else ''
         if not EXE.fullmatch(exe) or exe.casefold() in IGNORED:
             return True
+        windows.setdefault(exe.casefold(), hwnd)
         entry = grouped.setdefault(exe.casefold(), {'exe': exe, 'name': Path(exe).stem, 'titles': []})
         if title not in entry['titles'] and len(entry['titles']) < MAX_TITLES:
             entry['titles'].append(title)
         return True
     if not user32.EnumWindows(collect, 0):
         raise ProjectError('Cannot enumerate visible application windows')
-    return sorted(grouped.values(), key=lambda app: (app['name'].casefold(), app['exe'].casefold()))[:MAX_APPS]
+    apps = sorted(grouped.values(), key=lambda app: (app['name'].casefold(), app['exe'].casefold()))[:MAX_APPS]
+    _attach_icons(apps, windows)
+    return apps
 
 
 def _name_for(exe: str) -> str:

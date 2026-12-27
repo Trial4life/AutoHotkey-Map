@@ -464,8 +464,9 @@ class BrowserContracts(unittest.TestCase):
         from unittest.mock import patch
         from urllib.request import Request, urlopen
         from core import project_context_operations as contexts, v2_include_operations as includes
-        apps=[{'exe':'first.exe','name':'First','titles':['First window']},
-              {'exe':'second.exe','name':'Second','titles':['Second window']}]
+        apps=[{'exe':'first.exe','name':'First','titles':['First window'],
+               'icon':contexts._icon_png(bytes(4096), bytes(4096))},
+              {'exe':'second.exe','name':'Second','titles':[], 'icon':'https://invalid.example/icon.png'}]
         with sync_playwright() as pw, live_shell('v2') as fixture, patch.object(contexts,'_enumerate_window_apps',return_value=apps), patch.object(includes,'validate_v2_staged_main',return_value=None):
             pid,root,_,other_root,origin,url=fixture
             inventory=contexts.list_context_apps(pid)
@@ -512,6 +513,16 @@ class BrowserContracts(unittest.TestCase):
                     expect(frame.locator('#contextModal')).to_be_visible()
                     expect(frame.locator('.contextAppItem[data-exe="first.exe"]')).to_be_visible(timeout=10000)
                     expect(frame.locator('.contextAppItem[data-exe="second.exe"]')).to_be_visible()
+                    image=frame.locator('.contextAppItem[data-exe="first.exe"] img')
+                    expect(image).to_have_js_property('naturalWidth',32)
+                    expect(frame.locator('.contextAppItem[data-exe="second.exe"] img')).to_have_count(0)
+                    for item in frame.locator('.contextAppItem').all():
+                        delta=item.evaluate("""el=>{
+                          const a=el.getBoundingClientRect();
+                          const b=el.querySelector('.contextAppIcon').getBoundingClientRect();
+                          return Math.abs(a.top+a.height/2-b.top-b.height/2);
+                        }""")
+                        self.assertLessEqual(delta,1)
                     expect(frame.locator('#refreshContextApps')).to_be_enabled()
                     self.assertEqual(frame.evaluate("contextAppsState.find(a=>a.exe==='first.exe').existing_files"),['AHK/Apps/First.ahk'])
                 open_and_check(lambda:frame.locator('#contextSelect').select_option('__new_context__'))
