@@ -1930,6 +1930,133 @@ class Contracts(unittest.TestCase):
                 main.write_bytes(valid)
                 print(f'Context inventory v2, remap first={remap_first}: PASS',flush=True)
 
+    def test_launch_diagnostic_text(self):
+        import shell_core as shell
+        from core.ahk_validation_diagnostic import capture, for_project, for_restart_client
+        raw = 'C:/stage/Main.ahk (4) : ==> Ошибка 日本語\r\n\t' + 'è' * 25000
+        error = shell.LaunchError('summary')
+        result = subprocess.CompletedProcess([], 2, b'', raw.encode())
+        error.ahk_diagnostic = for_project(capture(result, 'C:/stage'), 'C:/real')
+        wire = for_restart_client(error.ahk_diagnostic)
+        self.assertTrue(wire['truncated'])
+        self.assertEqual(len(wire['text']), 24000)
+        for catalog in shell.LOCALES.glob('*.json'):
+            with self.subTest(locale=catalog.stem), patch.object(shell, 'read_preferences', return_value={'language':catalog.stem}):
+                labels = json.loads(catalog.read_text('utf-8'))
+                title, message = shell._launch_message(error)
+                self.assertIn(labels['launch_error_title'], title)
+                self.assertIn(labels['launch_validation_intro'], message)
+                self.assertTrue(message.endswith(': 2\n\n' + raw.replace('C:/stage','C:/real')))
+        with patch.object(shell, 'read_preferences', return_value=None):
+            error.ahk_diagnostic = {'text':'', 'exit_code':0}
+            self.assertIn('no diagnostic text', shell._launch_message(error)[1])
+            self.assertNotIn('exit code', shell._launch_message(shell.LaunchError('missing interpreter'))[1])
+
+    def test_launch_http_preflight(self):
+        import shell_core as shell
+        import project_process_manager as processes
+        from core import project_write_adapter, v2_interpreter
+        for family, module, validator in [('v1', project_write_adapter, 'validate_v1_stage'),
+                                           ('v2', v2_interpreter, 'validate_v2_staged_main')]:
+            with self.subTest(family=family), live_shell(family) as fixture, ExitStack() as stack:
+                pid, root, _, _, origin, url = fixture
+                before = files(root)
+                stack.enter_context(patch.object(processes.ManagedProjects, '_require_windows'))
+                stack.enter_context(patch.object(processes, '_windows_script_exists', return_value=False))
+                stack.enter_context(patch.object(processes, '_launch_interpreter', return_value=Path('mock')))
+                stack.enter_context(patch.object(shell, '_is_windows', return_value=True))
+                seen = threading.Event()
+                calls = []
+                def show(exc):
+                    calls.append(exc)
+                    seen.set()
+                stack.enter_context(patch.object(shell, '_show_launch_failure', side_effect=show))
+                error = store.ProjectError('validation failed')
+                error.ahk_diagnostic = {'exit_code':2, 'text':'private detail\nline two', 'stage':''}
+                stack.enter_context(patch.object(module, validator, side_effect=error))
+                for action, extra in [('managed-start',{}), ('managed-switch',{'expected_running_id':None})]:
+                    seen.clear()
+                    data = json.dumps(dict(id=pid, acknowledged=True, **extra)).encode()
+                    req = Request(url+'projects/'+action, data=data,
+                                  headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'})
+                    with self.assertRaises(HTTPError) as rejected:
+                        urlopen(req, timeout=30)
+                    self.assertEqual(rejected.exception.code, 400)
+                    self.assertNotIn(b'private detail', rejected.exception.read())
+                    self.assertTrue(seen.wait(3))
+                    self.assertEqual(calls[-1].ahk_diagnostic['text'], error.ahk_diagnostic['text'])
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(before, files(root))
+
+    def test_launch_dialog_front(self):
+        import shell_core as shell
+        from unittest.mock import Mock
+        user = Mock()
+        user.GetForegroundWindow.return_value = 41
+        def text(value):
+            return lambda hwnd, buf, size: setattr(buf, 'value', value)
+        user.GetClassNameW.side_effect = text('#32770')
+        user.GetWindowTextW.side_effect = text('Main')
+        user.IsWindowVisible.return_value = False
+        self.assertFalse(shell._raise_launch_dialog(user, 42, 'Main'))
+        user.IsWindowVisible.return_value = True
+        self.assertFalse(shell._raise_launch_dialog(user, 42, 'Other'))
+        user.GetClassNameW.side_effect = text('Editor')
+        self.assertFalse(shell._raise_launch_dialog(user, 42, 'Main'))
+        user.GetClassNameW.side_effect = text('#32770')
+        self.assertTrue(shell._raise_launch_dialog(user, 41, 'Main'))
+        user.SetWindowPos.assert_not_called()
+        user.SetForegroundWindow.assert_not_called()
+        user.SetForegroundWindow.return_value = False
+        self.assertTrue(shell._raise_launch_dialog(user, 42, 'Main'))
+        user.SetWindowPos.assert_called_once_with(42, -1, 0, 0, 0, 0, 0x4013)
+        user.SetForegroundWindow.assert_called_once_with(42)
+        # Empty enumeration and a callback stopping enumeration both return zero.
+        # Only the latter should end the short search.
+        user.reset_mock()
+        handles = iter([None, 42])
+        def enumerate_thread(tid, visit, unused):
+            hwnd = next(handles)
+            return visit(hwnd, 0) if hwnd else 0
+        user.EnumThreadWindows.side_effect = enumerate_thread
+        gate = Mock()
+        gate.wait.return_value = gate.is_set.return_value = False
+        with patch.object(shell.ctypes, 'WinDLL', create=True, return_value=user), \
+                patch.object(shell.ctypes, 'WINFUNCTYPE', create=True, return_value=lambda fn: fn):
+            shell._request_dialog_front(7, 'Main', gate)
+        self.assertEqual(user.EnumThreadWindows.call_count, 2)
+        user.SetForegroundWindow.assert_called_once_with(42)
+        with patch.object(shell.ctypes, 'windll', create=True) as dll, \
+                patch.object(shell.threading, 'Thread') as worker:
+            shell._launch_dialog('Main', 'detail')
+            self.assertTrue(worker.call_args.kwargs['args'][2].is_set())
+            worker.return_value.start.side_effect = RuntimeError('thread unavailable')
+            shell._launch_dialog('Main', 'detail')
+            self.assertEqual(dll.user32.MessageBoxW.call_count, 2)
+            dll.user32.MessageBoxW.assert_called_with(None, 'detail', 'Main', 0x50010)
+
+    def test_launch_native_delivery(self):
+        import shell_core as shell
+        from project_process_manager import ManagedProjects
+        with patch.object(subprocess, 'Popen') as spawn:
+            ManagedProjects._spawn(Path('AHK.exe'), Path('Main.ahk'), Path('AHK'))
+            self.assertEqual(spawn.call_args.args[0], ['AHK.exe', 'Main.ahk'])
+            self.assertEqual(spawn.call_args.kwargs['cwd'], 'AHK')
+            self.assertEqual(spawn.call_args.kwargs['creationflags'], getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        with patch.object(shell, '_is_windows', return_value=True), patch.object(shell, '_show_launch_failure') as show:
+            self.assertFalse(shell._notify_launch_failure(store.ProjectError('stale request')))
+            with tempfile.TemporaryDirectory() as td, patch.object(sys, 'argv', ['launch.pyw','--windows-startup']):
+                failure = shell.LaunchError('missing interpreter')
+                shell.show_fatal_error(failure, Path(td))
+                show.assert_called_once_with(failure)
+        failure.launch_notified = True
+        with patch.object(shell, 'request_managed_restart', side_effect=failure), \
+                patch.object(shell, 'show_restart_notification') as notify, patch.object(shell, 'show_restart_error') as dialog:
+            for flags in ([], ['--notify-restart']):
+                self.assertEqual(shell.run(['--restart-managed','--expected-pid','42',*flags]), 1)
+            notify.assert_not_called()
+            dialog.assert_not_called()
+
     def test_http_preview_isolation_and_auth(self):
         with disposable():
             pid, root = project('v2')

@@ -51,7 +51,7 @@ from core.project_source_open import open_project_source
 from core.project_context_operations import list_context_apps, create_context
 from core.custom_source_editor import choose_editor_executable
 from core.custom_ahk_interpreter import choose_ahk_executable
-from project_process_manager import ManagedProjects
+from project_process_manager import LaunchError, ManagedProjects
 from windows_startup import set_windows_startup, startup_status, _is_windows
 from native_folder_picker import choose_folder
 
@@ -575,6 +575,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                                     raise ProjectError('Restored Main exited immediately; check the script')
                                 result['restart']={'state':'started'}
                             except (ProjectError, OSError, ValueError, RuntimeError) as exc:
+                                _notify_launch_failure(exc)
                                 result['restart']={'state':'failed','message':str(exc)[:2000]}
                     elif action=='projects/snapshot-verify':
                         if set(value) != {'id','snapshot_id'}: raise ProjectError('Invalid snapshot verification request')
@@ -889,6 +890,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                                     apply_feedback={'state':'restarted'}
                                 else: apply_feedback={'state':'pending'}
                             except (ProjectError,OSError,RuntimeError) as exc:
+                                _notify_launch_failure(exc)
                                 apply_feedback={'state':'failed','message':str(exc)}
                     elif action=='projects/create':
                         from project_settings import startup_effect
@@ -930,6 +932,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                                     self.server.process_manager.apply_changes(running_id, acknowledged=True)
                                     apply_feedback={'state':'restarted'}
                                 except ProjectError as exc:
+                                    _notify_launch_failure(exc)
                                     # The WRITE was committed. Never retry
                                     # blindly or roll back a valid transaction.
                                     apply_feedback={'state':'failed','message':str(exc)[:320]}
@@ -963,8 +966,13 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
             else:
                 error = str(e) if isinstance(e, ProjectError) else 'Invalid request or project archive'
             response={'error':error}
-            if action=='projects/managed-restart' and getattr(e,'ahk_diagnostic',None):
-                response['ahk_diagnostic']=e.ahk_diagnostic
+            notified = _notify_launch_failure(e)
+            if action == 'projects/managed-restart':
+                if notified:
+                    response['launch_notified'] = True
+                elif getattr(e, 'ahk_diagnostic', None):
+                    from core.ahk_validation_diagnostic import for_restart_client
+                    response['ahk_diagnostic'] = for_restart_client(e.ahk_diagnostic)
             self._json(response,400)
 
     def _file(self, path, mime):
@@ -1049,7 +1057,10 @@ def show_fatal_error(error, app_root=APP_ROOT):
         ctypes.windll.user32.MessageBoxW(None, message, "AutoHotkey Map", 0x10)
     elif '--windows-startup' not in sys.argv:
         print(message,file=sys.stderr)
-    # Headless Windows login errors have already been recorded in launcher.log.
+    elif isinstance(error, LaunchError) and _is_windows():
+        # Login has no live server after a failed launch. Show before exiting.
+        _show_launch_failure(error)
+    # Other headless Windows login errors have been recorded in launcher.log.
     # pythonw.exe has no stderr handle; never spawn a console to report them.
 
 
@@ -1104,6 +1115,7 @@ def request_managed_restart(expected_pid: int):
         except (ValueError,OSError,AttributeError):
             detail='Restart rejected';response={}
         error=ProjectError(str(detail)[:800])
+        error.launch_notified = response.get('launch_notified') is True
         diagnostic=response.get('ahk_diagnostic')
         if isinstance(diagnostic,dict) and isinstance(diagnostic.get('text'),str) and type(diagnostic.get('exit_code')) is int:
             error.ahk_diagnostic=diagnostic
@@ -1114,15 +1126,112 @@ def request_managed_restart(expected_pid: int):
         raise ProjectError('Restart result unavailable; check Map status before retrying') from None
 
 
+def _launch_message(error):
+    try:
+        language = (read_preferences() or {}).get('language', 'en-US')
+        labels = json.loads((LOCALES / (language + '.json')).read_text('utf-8'))
+    except (OSError, ProjectError, ValueError, TypeError):
+        labels = {}
+    title = 'AutoHotkey Map — ' + labels.get('launch_error_title', 'Main launch failed')
+    diagnostic = getattr(error, 'ahk_diagnostic', None)
+    if not diagnostic:
+        return title, labels.get('launch_error_intro', 'Could not start Main. Check the project and interpreter.') + '\n\n' + str(error)
+    intro = labels.get('launch_validation_intro', 'AutoHotkey reported a problem during validation. Main was not started.')
+    detail = diagnostic['text'] or labels.get('launch_no_output', 'AutoHotkey returned no diagnostic text.')
+    code = labels.get('launch_exit_code', 'Interpreter exit code') + ': ' + str(diagnostic['exit_code'])
+    if diagnostic.get('truncated'):
+        code += ' ' + labels.get('launch_truncated', '(output truncated)')
+    return title, intro + '\n' + code + '\n\n' + detail
+
+
+def _raise_launch_dialog(user, hwnd, title):
+    """Match only the visible Windows dialog created by the reporting thread."""
+    if not user.IsWindowVisible(hwnd):
+        return False
+    name = ctypes.create_unicode_buffer(32)
+    user.GetClassNameW(hwnd, name, len(name))
+    if name.value != '#32770':
+        return False
+    caption = ctypes.create_unicode_buffer(len(title) + 2)
+    user.GetWindowTextW(hwnd, caption, len(caption))
+    if caption.value != title:
+        return False
+    if user.GetForegroundWindow() != hwnd:
+        # HWND_TOPMOST, no move/resize/activation, asynchronous across queues.
+        user.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x4000 | 0x13)
+        user.SetForegroundWindow(hwnd)  # Windows may decline keyboard focus.
+    return True
+
+
+def _request_dialog_front(thread_id, title, closed):
+    """One bounded request after MessageBoxW creates the window. Never steal input."""
+    from ctypes import wintypes as w
+    try:
+        user = ctypes.WinDLL('user32')
+        callback = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        user.EnumThreadWindows.argtypes = [w.DWORD, callback, w.LPARAM]
+        user.IsWindowVisible.argtypes = [w.HWND]
+        user.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        user.GetForegroundWindow.restype = w.HWND
+        user.SetWindowPos.argtypes = [w.HWND, w.HWND] + [ctypes.c_int] * 4 + [w.UINT]
+        user.SetForegroundWindow.argtypes = [w.HWND]
+
+        found = False
+
+        @callback
+        def visit(hwnd, unused):
+            nonlocal found
+            if closed.is_set():
+                return False
+            found = _raise_launch_dialog(user, hwnd, title)
+            return not found
+
+        for _ in range(4):
+            if closed.wait(0.12):
+                return
+            user.EnumThreadWindows(thread_id, visit, 0)
+            if found:
+                return
+    except (AttributeError, OSError):
+        pass  # The standard message box flags still apply.
+
+
+def _launch_dialog(title, message):
+    closed = threading.Event()
+    try:
+        threading.Thread(target=_request_dialog_front,
+                         args=(threading.get_native_id(), title, closed),
+                         name='ahkmap-dialog-front', daemon=True).start()
+    except RuntimeError:
+        pass
+    try:
+        # MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST
+        ctypes.windll.user32.MessageBoxW(None, message, title, 0x10 | 0x10000 | 0x40000)
+    finally:
+        closed.set()
+
+
+def _show_launch_failure(error):
+    title, message = _launch_message(error)
+    _launch_dialog(title, message)
+
+
+def _notify_launch_failure(error):
+    # Never hold the project lock or an HTTP response open for a modal dialog.
+    if not isinstance(error, LaunchError) or not _is_windows():
+        return False
+    try:
+        threading.Thread(target=_show_launch_failure, args=(error,),
+                         name='ahkmap-launch-error', daemon=True).start()
+    except RuntimeError:
+        return False
+    return True
+
+
 def show_restart_error(error):
-    # Native interpreter output is not translated or flattened. A staged
-    # load-only result is not a fabricated AHK runtime error dialog.
-    diagnostic=getattr(error,'ahk_diagnostic',None)
-    if diagnostic:
-        title='AutoHotkey Map — AutoHotkey validation'
-        message=diagnostic['text'] or 'AutoHotkey did not return diagnostic text.'
-        message+='\n\nInterpreter exit code: '+str(diagnostic['exit_code'])
-        if diagnostic.get('truncated'):message+='\n[Diagnostic truncated]'
+    if getattr(error, 'ahk_diagnostic', None):
+        title, message = _launch_message(error)
     else:
         title='AutoHotkey Map'
         try:
@@ -1132,7 +1241,7 @@ def show_restart_error(error):
             label='Could not restart the managed Main. Check Map status before retrying.'
         message=label+'\n\n'+str(error)
     if os.name=='nt':
-        ctypes.windll.user32.MessageBoxW(None,message,title,0x10|0x10000|0x40000)
+        _launch_dialog(title, message)
     else:
         print(message,file=sys.stderr)
 
@@ -1181,6 +1290,8 @@ def run(argv=None):
                 show_restart_notification()
             return 0
         except ProjectError as exc:
+            if getattr(exc, 'launch_notified', False):
+                return 1
             if args.notify_restart:
                 show_restart_notification(exc)
             else:

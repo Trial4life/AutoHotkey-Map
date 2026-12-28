@@ -26,6 +26,21 @@ class ProcessManagerError(ProjectError):
     pass
 
 
+class LaunchError(ProcessManagerError):
+    """Eligible for a local alert, unlike rejected commands or ownership changes."""
+
+
+def _launch_interpreter(family):
+    try:
+        if family == 'v1':
+            from core.v1_interpreter import resolve_v1_executable
+            return resolve_v1_executable()
+        from core.v2_interpreter import resolve_v2_executable
+        return resolve_v2_executable()
+    except (ProjectError, OSError) as exc:
+        raise LaunchError(str(exc)) from exc
+
+
 def _safe_project(pid: str, *, require_selected: bool = True):
     pid = _id(pid)
     registry = _read_registry()
@@ -40,17 +55,17 @@ def _safe_project(pid: str, *, require_selected: bool = True):
     root = _folder(record)
     main = root / 'AHK' / 'Main.ahk'
     if root.is_symlink() or main.is_symlink() or not main.is_file() or not stat.S_ISREG(main.stat().st_mode):
-        raise ProcessManagerError('Unsafe project Main path')
+        raise LaunchError('Unsafe project Main path')
     if main.stat().st_size > 2 * 1024 * 1024:
-        raise ProcessManagerError('Main is too large to start safely')
+        raise LaunchError('Main is too large to start safely')
     beginning = main.read_bytes()[:4096].decode('utf-8-sig', errors='replace')
     if meta['family'] == 'v1':
         # The approved legacy starter predates #Requires and is valid v1.1.
         # Do not add a directive to it merely to start the process.
         if not re.search(r'(?im)^\s*#NoEnv\s*$', beginning) or 'Keymaps_Init()' not in beginning:
-            raise ProcessManagerError('This v1 Main needs a manual compatibility review')
+            raise LaunchError('This v1 Main needs a manual compatibility review')
     elif not re.search(r'(?im)^\s*#Requires\s+AutoHotkey\s+v2(?:\.0)?\b', beginning):
-        raise ProcessManagerError('Main has no matching AutoHotkey v2 requirement')
+        raise LaunchError('Main has no matching AutoHotkey v2 requirement')
     return pid, meta, root, main
 
 
@@ -138,12 +153,14 @@ def _preflight(root: Path, family: str, exe: Path):
             else:
                 from core.v2_interpreter import validate_v2_staged_main
                 validate_v2_staged_main(stage)
-        except ProjectError as error:
-            diagnostic=getattr(error,'ahk_diagnostic',None)
+        except (ProjectError, OSError, UnicodeError) as error:
+            failure = LaunchError(str(error) if isinstance(error, ProjectError)
+                                  else 'Could not validate the project sources')
+            diagnostic = getattr(error, 'ahk_diagnostic', None)
             if diagnostic:
                 from core.ahk_validation_diagnostic import for_project
-                error.ahk_diagnostic=for_project(diagnostic,root)
-            raise
+                failure.ahk_diagnostic = for_project(diagnostic, root)
+            raise failure from error
         if _stage_for_validation(root, None) != staged:
             raise ProcessManagerError("Project sources changed during preflight")
 
@@ -207,7 +224,9 @@ class ManagedProjects:
 
     @staticmethod
     def _spawn(exe: Path, main: Path, cwd: Path):
-        return subprocess.Popen([str(exe), '/ErrorStdOut=UTF-8', str(main)], cwd=str(cwd),
+        # Only the load-only validators redirect diagnostics. If a dependency
+        # changes after validation, leave the real interpreter's dialogs enabled.
+        return subprocess.Popen([str(exe), str(main)], cwd=str(cwd),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -222,12 +241,7 @@ class ManagedProjects:
         pid, meta, root, main = _safe_project(project_id, require_selected=require_selected)
         if _windows_script_exists(main):
             raise ProcessManagerError('This Main appears to be running outside the Map; no new instance launched')
-        if meta['family'] == 'v1':
-            from core.v1_interpreter import resolve_v1_executable
-            exe = resolve_v1_executable()
-        else:
-            from core.v2_interpreter import resolve_v2_executable
-            exe = resolve_v2_executable()
+        exe = _launch_interpreter(meta['family'])
         original = hashlib.sha256(main.read_bytes()).hexdigest()
         _preflight(root, meta['family'], exe)
         if hashlib.sha256(main.read_bytes()).hexdigest() != original:
@@ -238,7 +252,7 @@ class ManagedProjects:
             # No shell association, no shell=True, no pid supplied by the client.
             proc = self._spawn(exe, main, root/'AHK')
         except OSError as exc:
-            raise ProcessManagerError('Verified AutoHotkey interpreter could not start') from exc
+            raise LaunchError('Verified AutoHotkey interpreter could not start') from exc
         self._owned = (proc, pid, meta['name'], meta['family'], original)
         self._last_exit = None
         self._pending_changes = False
@@ -272,12 +286,7 @@ class ManagedProjects:
         _, meta, root, main = _safe_project(pid, require_selected=False)
         if _windows_script_exists(main):
             raise ProcessManagerError('This Main appears to be running outside the Map; no new instance launched')
-        if meta['family'] == 'v1':
-            from core.v1_interpreter import resolve_v1_executable
-            exe = resolve_v1_executable()
-        else:
-            from core.v2_interpreter import resolve_v2_executable
-            exe = resolve_v2_executable()
+        exe = _launch_interpreter(meta['family'])
         original = hashlib.sha256(main.read_bytes()).hexdigest()
         _preflight(root, meta['family'], exe)
         if hashlib.sha256(main.read_bytes()).hexdigest() != original:
@@ -302,7 +311,7 @@ class ManagedProjects:
         try:
             fresh = self._spawn(exe, main, root/'AHK')
         except OSError as exc:
-            raise ProcessManagerError('Old Main stopped, but the destination Main could not start') from exc
+            raise LaunchError('Old Main stopped, but the destination Main could not start') from exc
         self._owned = (fresh, pid, meta['name'], meta['family'], original)
         self._pending_changes = False
         self._last_exit = None
@@ -400,12 +409,7 @@ class ManagedProjects:
         _, meta, root, main = _safe_project(pid, require_selected=False)
         if meta['family'] != family:
             raise ProcessManagerError('Managed interpreter family has changed; no restart performed')
-        if family == 'v1':
-            from core.v1_interpreter import resolve_v1_executable
-            exe = resolve_v1_executable()
-        else:
-            from core.v2_interpreter import resolve_v2_executable
-            exe = resolve_v2_executable()
+        exe = _launch_interpreter(family)
         original=hashlib.sha256(main.read_bytes()).hexdigest()
         source_tree = _stage_for_validation(root, None)
         _preflight(root, family, exe)
@@ -425,7 +429,7 @@ class ManagedProjects:
         try:
             fresh=self._spawn(exe,main,root/'AHK')
         except OSError as exc:
-            raise ProcessManagerError('Validated Main could not restart; the original process has stopped') from exc
+            raise LaunchError('Validated Main could not restart; the original process has stopped') from exc
         self._owned=(fresh,pid,meta['name'],family,original)
         self._pending_changes=False
         self._last_exit=None

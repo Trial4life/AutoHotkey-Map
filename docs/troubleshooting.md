@@ -14,6 +14,10 @@ Use the BAT or documented silent bootstrap. Confirm your default browser works; 
 
 In Settings select the actual executable for the project's AHK family. v1.1 and v2.0 are not interchangeable. Read the interpreter's error text and inspect the identified source. The project may have a missing dependency or unsupported syntax. Do not bypass the validator. If a restart was requested, check the status: a failure before stopping preserves the old Main, but a failure after stopping may leave it stopped.
 
+When a managed launch fails validation, look for a Windows error dialog, including at Windows sign-in. The introduction uses the Map language. AutoHotkey's diagnostic keeps its original wording and line breaks. Temporary validation paths point back to the project. The exit code belongs to the validator, so a warning can block a launch even with code 0. If the interpreter could not start, the dialog reports the launch problem instead.
+
+After validation, AutoHotkey handles its own error dialogs. A script that handles or redirects errors itself can suppress them. Closing Main or returning an exit code alone does not trigger a Map error dialog.
+
 ## A hotkey is missing, read-only or behaves differently
 
 - Check selected hardware, layer, context and actual AHK input.
