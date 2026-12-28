@@ -1738,6 +1738,67 @@ class Contracts(unittest.TestCase):
                 with self.subTest(locale=name.name, folder=folder.name):
                     self.assertEqual(set(json.loads(name.read_text('utf-8'))), set(reference))
 
+    def test_rejected_post_delivery(self):
+        """A split request still receives a complete 403 before socket teardown."""
+        import http.client
+        import socket
+        server = LocalServer('a' * 48)
+        server.daemon_threads = False
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            host = f'127.0.0.1:{server.server_port}'
+            prefix = '/app/' + 'a' * 48 + '/projects/'
+            normal = {'Host':host, 'Origin':'http://' + host, 'X-AHKMap-Control':'close'}
+            for path, headers in [
+                (prefix + 'context-apps', normal | {'Origin':'https://example.invalid'}),
+                (prefix + 'snapshot-list', normal | {'Host':'example.invalid'}),
+                (prefix + 'snapshot-list', {k:v for k,v in normal.items() if k != 'X-AHKMap-Control'}),
+                ('/app/wrong/projects/snapshot-list', normal),
+            ]:
+                with self.subTest(path=path, headers=headers), socket.create_connection(server.server_address, timeout=5) as conn:
+                    lines = [f'POST {path} HTTP/1.1', *(f'{k}: {v}' for k,v in headers.items()),
+                             'Content-Type: application/json', 'Content-Length: 4', '', '']
+                    conn.sendall('\r\n'.join(lines).encode('ascii') + b'{')
+                    with http.client.HTTPResponse(conn) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 403)
+                        self.assertEqual(response.read(), b'Forbidden')
+                    # The denial must arrive even before the rest of the body.
+                    conn.sendall(b'x!}')
+                    self.assertEqual(conn.recv(1), b'')
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(5)
+
+    def test_rejected_post_drain_limits(self):
+        from email.message import Message
+        from unittest.mock import Mock
+        import shell_core
+        handler = Mock()
+        drain = shell_core.ShellHandler._discard_rejected_body
+        for fields in [[], [('Content-Length','1')]*2, [('Content-Length','-1')],
+                       [('Content-Length','65537')], [('Content-Length','8'),('Expect','100-continue')],
+                       [('Content-Length','1'),('Transfer-Encoding','chunked')]]:
+            handler.headers = Message()
+            for k, v in fields:
+                handler.headers[k] = v
+            drain(handler)
+        handler.rfile.read1.assert_not_called()
+        handler.headers = Message()
+        handler.headers['Content-Length'] = '9000'
+        handler.rfile.read1.side_effect = [b'a'*8192, b'b'*808]
+        drain(handler)
+        self.assertEqual([c.args[0] for c in handler.rfile.read1.call_args_list], [8192,808])
+        handler.rfile.read1.reset_mock()
+        handler.rfile.read1.side_effect = [b'x', b'y']
+        with patch('time.monotonic', side_effect=[1.0,1.1,1.6]):
+            drain(handler)
+        self.assertEqual(handler.rfile.read1.call_count, 1)
+        handler.rfile.read1.side_effect = TimeoutError()
+        drain(handler)
+
     def test_http_native_remap_write(self):
         """Real authenticated write endpoint and stale rejection in both families."""
         for family in ('v1', 'v2'):

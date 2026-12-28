@@ -253,6 +253,35 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(labels)
         self._send(404, b"Not found", "text/plain; charset=utf-8")
 
+    def _discard_rejected_body(self):
+        """Let a small POST finish sending before closing the rejected connection.
+
+        The 403 has already been sent. Closing with unread bytes can cause a TCP
+        reset instead of a readable response. Never parse or dispatch this body.
+        """
+        import time
+        lengths = self.headers.get_all('Content-Length', [])
+        if (len(lengths) != 1 or 'Transfer-Encoding' in self.headers
+                or 'Expect' in self.headers or not re.fullmatch(r'[0-9]{1,5}', lengths[0])):
+            return
+        remaining = int(lengths[0])
+        if not 0 < remaining <= 65536:
+            return
+        deadline = time.monotonic() + 0.5
+        try:
+            while remaining:
+                budget = deadline - time.monotonic()
+                if budget <= 0:
+                    break
+                self.connection.settimeout(budget)
+                received = self.rfile.read1(min(8192, remaining))
+                if not received:
+                    break
+                remaining -= len(received)
+        except OSError:
+            # The peer may have already closed. No more requests on this socket.
+            pass
+
     def do_POST(self):
         """Same-origin project mutations; no arbitrary paths except explicit legacy import."""
         from urllib.parse import urlsplit
@@ -264,7 +293,10 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
             or self.headers.get("Origin", "") != origin
             or self.headers.get("X-AHKMap-Control", "") != "close"
             or not suffix.startswith(prefix)):
-            return self._send(403,b"Forbidden","text/plain; charset=utf-8")
+            self.close_connection = True
+            self._send(403, b"Forbidden", "text/plain; charset=utf-8", {"Connection":"close"})
+            self._discard_rejected_body()
+            return
         action=suffix[len(prefix):]
         if action == 'shutdown-managed':
             # One authenticated operation, serialized with all project/process
