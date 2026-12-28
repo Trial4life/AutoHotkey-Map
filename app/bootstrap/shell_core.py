@@ -850,7 +850,9 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                     elif action=='projects/settings':
                         from project_settings import save_content, startup_effect
                         from project_tray import settings
-                        if set(value)!={'id','name','tray_tooltip','expected_token','startup_enabled','expected_startup_id','expected_pid','restart_confirmed'}:
+                        if 'tray_open_map' in value and type(value['tray_open_map']) is not bool:
+                            raise ProjectError('Invalid tray menu setting')
+                        if set(value)-{'tray_open_map'}!={'id','name','tray_tooltip','expected_token','startup_enabled','expected_startup_id','expected_pid','restart_confirmed'}:
                             raise ProjectError('Invalid project settings request')
                         if (value['startup_enabled'] is not None and type(value['startup_enabled']) is not bool or
                             type(value['restart_confirmed']) is not bool or
@@ -868,20 +870,21 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                         from project_store import _name
                         rename=old['name']!=_name(value['name'])
                         tooltip_changed=settings(value['tray_tooltip'])!=old['tray_tooltip']
+                        menu_changed=value.get('tray_open_map',old['tray_open_map'])!=old['tray_open_map']
                         if actual and rename and value['restart_confirmed'] is not True:
                             raise ProjectError('Confirm the managed restart before renaming')
                         # Reject stale startup intent before source commit. The shortcut itself
                         # is still checked by the dedicated Windows ownership implementation.
                         if value['startup_enabled'] is not None and (read_preferences() or {}).get('windows_startup_project_id')!=value['expected_startup_id']:
                             raise ProjectError('Windows startup setting changed; reopen the dialog')
-                        result=save_content(pid,value['name'],value['tray_tooltip'],value['expected_token'])
+                        result=save_content(pid,value['name'],value['tray_tooltip'],value['expected_token'],tray_open_map=value.get('tray_open_map'))
                         # A committed source/metadata transaction must never return a false failed ACK.
                         if value['startup_enabled'] is not None:
                             try:
                                 startup_effect(pid,value['startup_enabled'],value['expected_startup_id'])
                             except (ProjectError,OSError,RuntimeError) as exc:
                                 result['startup_error']=str(exc)
-                        if actual and (rename or tooltip_changed):
+                        if actual and (rename or tooltip_changed or menu_changed):
                             self.server.process_manager.mark_committed_change(pid)
                             try:
                                 auto=rename or (read_preferences() or {}).get('auto_restart_main') is True
@@ -894,11 +897,11 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                                 apply_feedback={'state':'failed','message':str(exc)}
                     elif action=='projects/create':
                         from project_settings import startup_effect
-                        if set(value)-{'name','family','tray_tooltip','startup_enabled','expected_startup_id'} or ('startup_enabled' in value and type(value['startup_enabled']) is not bool):
+                        if set(value)-{'name','family','tray_tooltip','tray_open_map','startup_enabled','expected_startup_id'} or ('startup_enabled' in value and type(value['startup_enabled']) is not bool):
                             raise ProjectError('Invalid project creation settings')
                         if value.get('startup_enabled') and (read_preferences() or {}).get('windows_startup_project_id')!=value.get('expected_startup_id'):
                             raise ProjectError('Windows startup setting changed; reopen the dialog')
-                        result=create_project(value.get('name'),value.get('family'),tray_tooltip=value.get('tray_tooltip'))
+                        result=create_project(value.get('name'),value.get('family'),tray_tooltip=value.get('tray_tooltip'),tray_open_map=value.get('tray_open_map',True))
                         if value.get('startup_enabled'):
                             try:
                                 startup_effect(result['id'],True,value.get('expected_startup_id'))

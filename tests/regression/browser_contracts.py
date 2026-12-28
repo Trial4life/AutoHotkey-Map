@@ -136,6 +136,45 @@ class BrowserContracts(unittest.TestCase):
                         print(f'English profile picker, UK legends and ANSI customization {family}: PASS',flush=True)
             finally:browser.close()
 
+    def test_live_tray_menu_settings(self):
+        import project_settings
+        import project_tray as tray
+        with sync_playwright() as pw:
+            options={'headless':True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path']=os.environ['AHKMAP_CHROMIUM']
+            browser=pw.chromium.launch(**options)
+            try:
+                for family in ('v1','v2'):
+                    with self.subTest(family=family), live_shell(family) as fixture, patch.object(project_settings,'validate_stage'):
+                        _,root,_,other,_,url=fixture
+                        main=root/'AHK/Main.ahk'
+                        initial=main.read_bytes()
+                        other_before=files(other)
+                        page=browser.new_page(viewport={'width':1360,'height':1000})
+                        try:
+                            page.goto(url)
+                            expect(page.locator('#project-settings')).to_be_visible(timeout=30000)
+                            page.locator('#new-project').click()
+                            expect(page.locator('#create-tray-open')).to_be_checked()
+                            page.keyboard.press('Escape')
+                            expect(page.locator('#wizard')).to_be_hidden()
+                            for enable in (False,True):
+                                page.locator('#project-settings').click()
+                                toggle=page.locator('#edit-tray-open')
+                                expect(toggle).to_be_visible()
+                                self.assertEqual(toggle.is_checked(),not enable)
+                                toggle.set_checked(enable)
+                                page.locator('#rename-form button[type=submit]').click()
+                                expect(page.locator('#rename-dialog')).to_be_hidden(timeout=30000)
+                                self.assertEqual(tray.menu_enabled(main.read_bytes(),family),enable)
+                            self.assertEqual(main.read_bytes(),initial)
+                            self.assertEqual(files(other),other_before)
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_live_explicit_library_upload(self):
         from contracts import commented_library
         from core import v2_include_operations as v2

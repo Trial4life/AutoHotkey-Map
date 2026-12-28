@@ -248,8 +248,12 @@ def _project(item):
         result['tray_tooltip']=settings(value.get('tray_tooltip'))
         main=folder/'AHK/Main.ahk'
         result['settings_token']=None
+        result['tray_open_map']=False
         if not any(x.is_symlink() or getattr(x,'is_junction',lambda:False)() for x in (folder,p,main.parent,main)) and main.stat().st_size<=2*1024*1024:
-            result['settings_token']=hashlib.sha256(metadata_bytes+b'\x00'+main.read_bytes()).hexdigest()
+            from project_tray import menu_enabled
+            raw=main.read_bytes()
+            result['tray_open_map']=menu_enabled(raw, result['family'])
+            result['settings_token']=hashlib.sha256(metadata_bytes+b'\x00'+raw).hexdigest()
         return result
     except (OSError, ValueError, KeyError, TypeError):
         return {'id':item['id'], 'name':item['relative_path'], 'folder':item['relative_path'], 'state':'invalid'}
@@ -263,7 +267,7 @@ def list_projects():
     return {'projects': projects, 'selected':selected,
             'projects_detected': len(projects)}
 
-def _create_base(name, family, *, archive_source=None, tray_tooltip=None):
+def _create_base(name, family, *, archive_source=None, tray_tooltip=None, tray_open_map=False):
     name, family = _name(name), _family(family)
     reg = _read_registry()
     pid = str(uuid.uuid4())
@@ -295,6 +299,12 @@ def _create_base(name, family, *, archive_source=None, tray_tooltip=None):
                    'engine':value,'created_at':utc_now()}
         from project_tray import settings, update
         cfg=settings(tray_tooltip)
+        if type(tray_open_map) is not bool:
+            raise ProjectError('Invalid tray menu setting')
+        if tray_open_map:
+            from project_tray import update_menu
+            main=stage/'AHK/Main.ahk'
+            main.write_bytes(update_menu(main.read_bytes(),family,True))
         if cfg['mode']!='default':
             main=stage/'AHK/Main.ahk'
             main.write_bytes(update(main.read_bytes(),family,name,None,name,cfg))
@@ -330,8 +340,8 @@ def _create_base(name, family, *, archive_source=None, tray_tooltip=None):
         if stage.exists():
             shutil.rmtree(stage)
 
-def create_project(name, family, *, tray_tooltip=None):
-    return _create_base(name,family,tray_tooltip=tray_tooltip)
+def create_project(name, family, *, tray_tooltip=None, tray_open_map=True):
+    return _create_base(name,family,tray_tooltip=tray_tooltip,tray_open_map=tray_open_map)
 
 def select_project(pid):
     pid=_id(pid)

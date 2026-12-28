@@ -269,7 +269,10 @@ def capture():
     for family in ('v1', 'v2'):
         for mode in ('blank', 'configured', 'legacy'):
             with disposable():
-                pid, root = project(family)
+                # Preserve the pre-menu golden corpus, including exact Main hashes
+                # and line numbers. Other fixtures use the new project default.
+                item = store.create_project('Baseline ' + family, family, tray_open_map=False)
+                pid, root = item['id'], store.PROJECTS / item['folder']
                 if mode != 'blank':
                     configure(root, family, mode == 'legacy')
                 before = files(root)
@@ -1929,6 +1932,96 @@ class Contracts(unittest.TestCase):
                     self.assertIn('V2D1_main_markers',create('third.exe','Third',digest(invalid),400))
                 main.write_bytes(valid)
                 print(f'Context inventory v2, remap first={remap_first}: PASS',flush=True)
+
+    def test_tray_menu_source(self):
+        import project_tray as tray
+        import re
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable():
+                pid, root = project(family)
+                original = (store.TEMPLATES / family / 'Main.ahk.template').read_bytes()
+                generated = (root / 'AHK/Main.ahk').read_bytes()
+                self.assertTrue(tray.menu_enabled(generated, family))
+                self.assertEqual(tray.update_menu(generated, family, False), original)
+                self.assertEqual(tray.update_menu(generated, family, True), generated)
+                self.assertEqual(generated.count(b'Open AutoHotkey Map'), 1)
+                self.assertIn(rb'\runtime\python\pythonw.exe', generated)
+                self.assertIn(rb'\app\bootstrap\launch.pyw', generated)
+                pattern = re.search(rb'RegExReplace\(A_ScriptDir, "i\)([^"]+)"',generated)[1].decode()
+                portable = r'D:\Portable spazi\Màp 日'
+                self.assertEqual(re.sub(pattern, '', portable+r'\data\projects\Demo 1\AHK', flags=re.I), portable)
+                self.assertNotIn(b'127.0.0.1', generated)
+                off = store.create_project('Opt out', family, tray_open_map=False)
+                self.assertFalse(off['tray_open_map'])
+                self.assertEqual((store.PROJECTS/off['folder']/'AHK/Main.ahk').read_bytes(), original)
+                for bom,nl in ((b'',b'\n'), (tray.BOM,b'\r\n')):
+                    raw = bom + nl.join([b'#SingleInstance Force', b'; caf\xe9', b'return'])
+                    on = tray.update_menu(raw, family, True)
+                    self.assertTrue(on.startswith(bom+b'#SingleInstance Force'+nl+tray.MENU_BEGIN))
+                    self.assertEqual(tray.update_menu(on, family, False), raw)
+                    tip = {'mode':'project','text':''}
+                    both = tray.update(on,family,'A',None,'A',tip)
+                    renamed = tray.update(both,family,'A',tip,'B',tip)
+                    self.assertEqual(tray.update(renamed,family,'B',tip,'B',None),on)
+                    self.assertEqual(tray.update_menu(renamed,family,False),tray.update(raw,family,'A',None,'B',tip))
+                    for invalid in (on+on, on.replace(b'pythonw', b'python'), b'return'+nl+on):
+                        with self.assertRaisesRegex(store.ProjectError, tray.MENU_EDITED):
+                            tray.update_menu(invalid, family, False)
+                for custom in (b'#NoTrayIcon', b'Menu, Tray, Add, Other, MyFunction',
+                               b'Menu Tray, NoStandard', b'A_TrayMenu.Delete()', b'AHKMap_OpenFromTray() {'):
+                    with self.assertRaisesRegex(store.ProjectError, tray.MENU_CONFLICT):
+                        tray.update_menu(custom, family, True)
+
+    def test_tray_menu_settings(self):
+        import project_settings
+        import project_tray as tray
+        for family in ('v1','v2'):
+            with self.subTest(family=family), live_shell(family) as fixture, patch.object(project_settings,'validate_stage') as validate:
+                pid,root,_,other,origin,url=fixture
+                other_before=files(other)
+                main=root/'AHK/Main.ahk'
+                enabled=main.read_bytes()
+                def current():
+                    return next(p for p in store.list_projects()['projects'] if p['id']==pid)
+                def post(**extra):
+                    p=current()
+                    payload=dict(id=pid,name=p['name'],tray_tooltip=p['tray_tooltip'],expected_token=p['settings_token'],
+                                 startup_enabled=None,expected_startup_id=None,expected_pid=None,restart_confirmed=False)
+                    payload.update(extra)
+                    req=Request(url+'projects/settings',data=json.dumps(payload).encode(),
+                                headers={'Origin':origin,'X-AHKMap-Control':'close','Content-Type':'application/json'})
+                    with urlopen(req, timeout=30) as reply:
+                        return json.load(reply)['project']
+                def rejected(**extra):
+                    before=files(root)
+                    with self.assertRaises(HTTPError) as err:
+                        post(**extra)
+                    self.assertEqual(err.exception.code,400)
+                    err.exception.close()
+                    self.assertEqual(before,files(root))
+                token=current()['settings_token']
+                self.assertTrue(post()['tray_open_map'])
+                for invalid in (1, None, 'true'):
+                    rejected(tray_open_map=invalid)
+                validate.assert_not_called()
+                self.assertFalse(post(tray_open_map=False)['tray_open_map'])
+                validate.assert_called_once()
+                disabled=main.read_bytes()
+                self.assertEqual(disabled, (store.TEMPLATES/family/'Main.ahk.template').read_bytes())
+                rejected(tray_open_map=True,expected_token=token)
+                custom=root/'AHK/Lib/Personal.ahk'
+                custom.write_bytes(b'#NoTrayIcon\n')
+                rejected(tray_open_map=True)
+                custom.unlink()
+                validate.side_effect=store.ProjectError('test validation refusal')
+                rejected(tray_open_map=True)
+                validate.side_effect=None
+                self.assertTrue(post(tray_open_map=True)['tray_open_map'])
+                self.assertEqual(main.read_bytes(),enabled)
+                main.write_bytes(enabled.replace(b'pythonw',b'python'))
+                self.assertFalse(current()['tray_open_map'])
+                rejected(tray_open_map=True)
+                self.assertEqual(other_before,files(other))
 
     def test_launch_diagnostic_text(self):
         import shell_core as shell

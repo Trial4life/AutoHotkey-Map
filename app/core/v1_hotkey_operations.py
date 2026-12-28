@@ -663,6 +663,8 @@ def _existing_main_include_slot(parser, root, lines, folder, filename, *, marker
     Pin every source read to justify the insertion until transaction commit.
     """
     error = 'Safe Main insertion marker unavailable; create without #Include and edit Main manually'
+    from project_tray import mask_v1_startup
+    lines = mask_v1_startup(lines)
     if not _closed_source_regions(lines):
         raise HotkeyOperationError(error)
     codes = parser._hotkey_code_lines(lines)

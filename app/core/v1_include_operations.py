@@ -397,6 +397,8 @@ def _legacy_library_slot(lines: list[str]) -> int:
     startup and direct local includes are accepted; no scope guessing, code
     movement, marker repair, or unlink authority. Insert before existing Libs.
     """
+    from project_tray import mask_v1_startup
+    lines = mask_v1_startup(lines)
     headings = (LIB_HEADING, '; GLOBAL / CONTEXTUAL HOTKEYS',
                 '; APPLICATION-SPECIFIC HOTKEYS', FEATURE_MARKER)
     def fail():

@@ -21,6 +21,7 @@ Object.assign(F,{footer:'Trial4life · 2026',exit_managed_title:'Exit AutoHotkey
  Object.assign(F,{project_settings_title:'Project settings',tray_tooltip_label:'Tray icon tooltip',tray_tooltip_default:'Default',tray_tooltip_custom:'Custom',project_startup_label:'Start project with Windows',project_settings_apply:'Apply',project_startup_replace:'This replaces the project currently set to start with Windows.',project_rename_restart:'The Main is running. Apply the changes and restart it?'});
  Object.assign(F,{switch_confirm_title:'Switch running project?',switch_confirm_message:'Stop "{old}" and start "{new}"?',switch_confirm_action:'Stop and start',switch_confirm_stale:'The running project changed. Review its status and try again.'});
  Object.assign(F,{snapshot_restore_stop_confirm:'The Main of project "{project}" is running. Stop it and restore this snapshot? A backup of the current state will be created automatically and the project files replaced.',snapshot_restore_ok:'OK',snapshot_restart_after_restore:'Restart Main after restore',snapshot_restore_restarted:'Snapshot restored; Main restarted',snapshot_restore_restart_failed:'Snapshot restored, but Main could not restart'});
+ Object.assign(F,{"tray_open_map_label": "Show launcher in tray menu", "tray_open_map_conflict": "The script hides its tray icon or already customizes the menu. Check the AHK files.", "tray_open_map_edited": "The tray menu block was moved or edited. Check Main.ahk."});
  let t=F, items=[], selected=null, closed=false, previewProject=null, deletingId=null, deletingName=null;
  let projectSelectionPending=false;
  let pendingSelectionEpoch=0, verifiedSelectionAnalysis=null;
@@ -1229,7 +1230,7 @@ if(projectSelectionPending){
    creatingProject=true;clearTimeout(createNameTimer);++createNameRequest;const controls=[...$('wizard-form').querySelectorAll('input,select,button')];controls.forEach(c=>c.disabled=true);settingsError('create');
    try{
      const family=$('wizard-form').querySelector('input[name=family]:checked').value;
-     const result=await post('projects/create',{name,family,tray_tooltip:readTray('create'),startup_enabled:$('create-startup').checked,expected_startup_id:modalStartup.create});$('wizard').close();$('project-name').value='';await refresh();msg(result.project.startup_error?translated('created')+' — '+translated('windows_startup_failed')+': '+localizeStartupError(result.project.startup_error):translated('created'),!!result.project.startup_error)
+     const result=await post('projects/create',{name,family,tray_tooltip:readTray('create'),tray_open_map:$('create-tray-open').checked,startup_enabled:$('create-startup').checked,expected_startup_id:modalStartup.create});$('wizard').close();$('project-name').value='';await refresh();msg(result.project.startup_error?translated('created')+' — '+translated('windows_startup_failed')+': '+localizeStartupError(result.project.startup_error):translated('created'),!!result.project.startup_error)
    }catch(err){if(err.message==='PROJECT_NAME_TAKEN')warnInline('project-name-warning');else settingsError('create',err.message)}
    finally{controls.forEach(c=>c.disabled=false);creatingProject=false;refreshCreateAvailability()}
  });
@@ -2330,6 +2331,8 @@ if(projectSelectionPending){
  }
  function projectSettingsError(message){
    message=localizeStartupError(message);
+   if(message==='TRAY_MENU_CONFLICT')return translated('tray_open_map_conflict');
+   if(message==='TRAY_MENU_EDITED')return translated('tray_open_map_edited');
    const key= /settings changed|sources changed during settings validation|Managed process changed; reopen/i.test(message)?'project_settings_stale':message==='Invalid tray tooltip setting'?'tray_tooltip_invalid':message==='Tray tooltip must contain at most 127 characters on one line'?'tray_tooltip_length':message==='Enter a custom tray tooltip'?'tray_tooltip_empty':/defines a tray tooltip|Managed tray tooltip was edited manually/i.test(message)?'tray_tooltip_manual':/Unsupported Main encoding for tray tooltip|Unsafe AHK path for tray tooltip/i.test(message)?'tray_tooltip_unsafe':null;
    return key?translated(key):message;
  }
@@ -2341,6 +2344,7 @@ if(projectSelectionPending){
  }
  function resetProjectFields(prefix,p){
    modalStartup[prefix]=startupProject;$(prefix+'-tray-mode').value=p?.tray_tooltip?.mode||'default';$(prefix+'-tray-custom').value=p?.tray_tooltip?.text||'';
+   $(prefix+'-tray-open').checked=prefix==='create'||p?.tray_open_map===true;
    $(prefix+'-startup').checked=!!p&&p.id===startupProject;settingsError(prefix);updateProjectFields(prefix);
  }
  function readTray(prefix){return {mode:$(prefix+'-tray-mode').value,text:$(prefix+'-tray-mode').value==='custom'?$(prefix+'-tray-custom').value:''}}
@@ -2372,10 +2376,10 @@ if(projectSelectionPending){
      const status=await fetch('status.json',{cache:'no-store'});if(!status.ok)throw Error(translated('action_failed'));const fresh=await status.json();
      const pid=fresh.process?.state==='running'&&fresh.process.project_id===p.id?fresh.process.pid:null;
      const restart=!!pid&&name!==p.name;if(restart&&!await confirmSettingsRestart())return;
-     const result=await post('projects/settings',{id:p.id,name,tray_tooltip:readTray('edit'),expected_token:p.settings_token,startup_enabled:$('edit-startup').checked===editInitialStartup?null:$('edit-startup').checked,expected_startup_id:modalStartup.edit,expected_pid:pid,restart_confirmed:restart});
+     const result=await post('projects/settings',{id:p.id,name,tray_tooltip:readTray('edit'),tray_open_map:$('edit-tray-open').checked,expected_token:p.settings_token,startup_enabled:$('edit-startup').checked===editInitialStartup?null:$('edit-startup').checked,expected_startup_id:modalStartup.edit,expected_pid:pid,restart_confirmed:restart});
      $('rename-dialog').close();await refresh();
      const problems=[localizeStartupError(result.project.startup_error),result.apply?.state==='failed'?result.apply.message:null].filter(Boolean);
-     msg(problems.length?((name!==p.name||JSON.stringify(readTray('edit'))!==JSON.stringify(p.tray_tooltip))?translated('saved'):translated('windows_startup_failed'))+' — '+problems.join(' — '):result.apply?.state==='pending'?translated('process_manager_save_pending'):translated('saved'),!!problems.length);
+     msg(problems.length?((name!==p.name||$('edit-tray-open').checked!==p.tray_open_map||JSON.stringify(readTray('edit'))!==JSON.stringify(p.tray_tooltip))?translated('saved'):translated('windows_startup_failed'))+' — '+problems.join(' — '):result.apply?.state==='pending'?translated('process_manager_save_pending'):translated('saved'),!!problems.length);
    }catch(err){if(err.message==='PROJECT_NAME_TAKEN')warnInline('rename-name-warning');else settingsError('edit',err.message)}
    finally{controls.forEach(c=>c.disabled=false);startupBusy=false;managedBusy=false;managedEpoch++;updateManagedPanel();}
  });
