@@ -32,7 +32,7 @@ def _verify(value: object) -> dict:
     """
     if not isinstance(value, dict) or value.get('schema_version') not in (1, 2):
         raise ProjectError('Invalid application settings; restore data/settings.json from a backup')
-    allowed = {'schema_version','language','code_font','restore_session','last_project_id','last_view','editor_executable','ahk_v1_executable','ahk_v2_executable','auto_restart_main','windows_startup_project_id','highlight_outputs'}
+    allowed = {'schema_version','language','code_font','restore_session','last_project_id','last_view','editor_executable','ahk_v1_executable','ahk_v2_executable','auto_restart_main','windows_startup_project_id','highlight_outputs','hotkey_view'}
     if not {'schema_version','language','code_font'} <= set(value) or set(value) - allowed:
         raise ProjectError('Invalid application settings; restore data/settings.json from a backup')
     value = {**value, 'schema_version':2}
@@ -42,6 +42,8 @@ def _verify(value: object) -> dict:
     value.setdefault('restore_session', True)
     value.setdefault('auto_restart_main', True)
     value.setdefault('highlight_outputs', True)
+    if 'hotkey_view' in value and value['hotkey_view'] not in ('body', 'source'):
+        value['hotkey_view'] = 'body'
     value.setdefault('windows_startup_project_id', None)
     value.setdefault('last_project_id', None)
     value.setdefault('last_view', 'project' if value['last_project_id'] else 'home')
@@ -87,31 +89,35 @@ def _verify(value: object) -> dict:
     return value
 
 
-# Keep this optional UI hint out of the strict settings schema so earlier
-# portable versions can still read the same settings after a downgrade.
-def _hotkey_view_path() -> Path:
-    _safe_location()
-    path = DATA / 'hotkey-view.json'
-    if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
-        raise ProjectError('Unsafe hotkey view path')
-    return path
-
-
 def read_hotkey_view() -> str:
+    settings = read_preferences() or _defaults()
+    if 'hotkey_view' in settings:
+        return settings['hotkey_view']
+    # Migrate only the known legacy value. Never delete an unrecognized file.
+    legacy = DATA / 'hotkey-view.json'
     try:
-        path = _hotkey_view_path()
-        if path.is_file() and path.stat().st_size <= 64:
-            if json.loads(path.read_text(encoding='utf-8')) == 'source':
-                return 'source'
-    except (OSError, ValueError, ProjectError):
-        pass
-    return 'body'
+        if legacy.is_symlink() or not legacy.is_file() or legacy.stat().st_size > 64:
+            return 'body'
+        raw = legacy.read_bytes()
+        view = json.loads(raw.decode('utf-8'))
+    except (OSError, ValueError):
+        return 'body'
+    if view not in ('body', 'source'):
+        return 'body'
+    try:
+        write_hotkey_view(view)
+        if not legacy.is_symlink() and legacy.read_bytes() == raw:
+            legacy.unlink()
+    except OSError:
+        pass  # Keep the existing choice if migration cannot finish.
+    return view
 
 
 def write_hotkey_view(view: str) -> str:
     if view not in ('body', 'source'):
         raise ProjectError('Invalid hotkey view')
-    atomic_json(_hotkey_view_path(), view)
+    current = read_preferences() or _defaults()
+    atomic_json(SETTINGS, _verify({**current, 'hotkey_view': view}))
     return view
 
 
@@ -195,7 +201,7 @@ def public_preferences() -> dict | None:
     value=read_preferences()
     if value is None:return None
     return {k:v for k,v in value.items() if k not in (
-        'editor_executable','ahk_v1_executable','ahk_v2_executable')} | {
+        'editor_executable','ahk_v1_executable','ahk_v2_executable','hotkey_view')} | {
         'editor_name':(PureWindowsPath(value['editor_executable']).stem if value.get('editor_executable') else None),
         'ahk_v1_name':(PureWindowsPath(value['ahk_v1_executable']).name if value.get('ahk_v1_executable') else None),
         'ahk_v2_name':(PureWindowsPath(value['ahk_v2_executable']).name if value.get('ahk_v2_executable') else None)}

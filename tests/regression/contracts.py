@@ -584,18 +584,31 @@ class Contracts(unittest.TestCase):
                     with urlopen(req, timeout=20) as r:
                         self.assertTrue(json.load(r)['ok'])
                 self.assertEqual(status(), 'body')
+                path = prefs.DATA / 'hotkey-view.json'
+                self.assertFalse(path.exists())
+                path.write_bytes(b'"source"')
+                with patch.object(prefs, 'atomic_json', side_effect=OSError('read only')):
+                    self.assertEqual(status(), 'source')
+                self.assertTrue(path.exists())
+                self.assertEqual(status(), 'source')
+                self.assertFalse(path.exists())
+                self.assertEqual(prefs.read_preferences()['hotkey_view'], 'source')
+                self.assertNotIn('hotkey_view', prefs.public_preferences())
                 choose({'view': 'source'})
                 for bad in ({'view': 'source', 'code': 'x'}, {'view': True}, {'view': 'invalid'}):
                     with self.assertRaises(HTTPError):
                         choose(bad)
                 self.assertEqual(status(), 'source')
-                path = prefs.DATA / 'hotkey-view.json'
-                self.assertEqual(json.loads(path.read_bytes()), 'source')
                 choose({'view': 'body'})
+                self.assertFalse(path.exists())
+                path.write_bytes(b'"source"')
                 self.assertEqual(status(), 'body')
-                path.write_bytes(b'{')
-                self.assertEqual(status(), 'body')
-                self.assertEqual((files(root), files(other), prefs.SETTINGS.read_bytes()), original)
+                self.assertEqual(path.read_bytes(), b'"source"')
+                prefs.update_preferences('en-US', 'consolas')
+                saved = json.loads(prefs.SETTINGS.read_bytes())
+                self.assertEqual(saved.pop('hotkey_view'), 'body')
+                self.assertEqual(saved, json.loads(original[2]))
+                self.assertEqual((files(root), files(other)), original[:2])
 
     def test_hotkey_body_edit_boundaries(self):
         """Real indexed units, unchanged file surroundings and staged refusal."""
