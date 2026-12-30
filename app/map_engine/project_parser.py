@@ -2131,7 +2131,8 @@ def parse_hotkey_lhs(lhs: str) -> tuple[list[str], str, str]:
     raw = lhs.strip()
     # Remove hook/pass-through flags which are not modifiers.
     clean = raw
-    while clean and clean[0] in "~$*":
+    # A final symbol is a literal key, including + in ^+ and + Up.
+    while len(clean) > 1 and clean[0] in "~$*" and not clean.startswith(("~ & ", "$ & ", "* & ")):
         clean = clean[1:]
 
     # Custom combination: prefix & suffix.
@@ -2169,12 +2170,12 @@ def parse_hotkey_lhs(lhs: str) -> tuple[list[str], str, str]:
         while changed:
             changed = False
             for token, label in directional:
-                if clean.startswith(token):
+                if len(clean) > len(token) and clean.startswith(token):
                     mods.append(label)
                     clean = clean[len(token):]
                     changed = True
                     break
-        while clean and clean[0] in MODIFIER_SYMBOLS:
+        while len(clean) > 1 and clean[0] in MODIFIER_SYMBOLS:
             mods.append(MODIFIER_SYMBOLS[clean[0]])
             clean = clean[1:]
 

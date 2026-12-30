@@ -29,6 +29,22 @@ def main():
         shutil.copytree(PACKAGE/'app', root/'app', ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(PACKAGE/'VERSION.ini',root/'VERSION.ini')
         sys.path[:0]=[str(root/'app/bootstrap'),str(root/'app')]
+        from map_engine import project_parser as parser
+        # Exercise the map projection, not just the raw trigger saved to disk.
+        with patch.object(parser, 'PROJECT_ROOT', root, create=True):
+            for lhs, key, mods in (
+                ('+', '+', []), ('+ Up', '+', []), ('^+', '+', ['Ctrl']),
+                ('++', '+', ['Shift']), ('+j', 'j', ['Shift']),
+                ('<+j', 'j', ['L-Shift']), ('<++', '+', ['L-Shift']),
+                ('+ & j', 'j', ['+']), ('j & +', '+', ['j']),
+                ('~$*^+', '+', ['Ctrl']), ('<^>!+', '+', ['AltGr']),
+                ('!', '!', []), ('#', '#', []), ('^', '^', []),
+                ('*', '*', []), ('~', '~', []), ('$', '$', []),
+            ):
+                entry, = parser.parse_static_hotkeys(root/'Symbols.ahk', [lhs + '::MsgBox, OK'])
+                assert (entry.key, entry.modifiers, entry.layer) == (
+                    key, mods, '+'.join(mods) or 'Base'), (lhs, entry)
+        print('PASS literal key projection, modifiers, key-up and custom combinations')
         import project_store as store
         import core.project_write_adapter as validator
         import core.v1_hotkey_operations as ops
