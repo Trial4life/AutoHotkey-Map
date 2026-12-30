@@ -3273,6 +3273,7 @@ function updateNewSnippetSectionVisibility(){'''
     updateDeviceToolbar();
     if(typeof data.restoreSession==='boolean')sessionToggle.checked=data.restoreSession;
     if(typeof data.autoRestartMain==='boolean')autoRestartToggle.checked=data.autoRestartMain;
+    hotkeyDraft.restoreView(data.hotkeyView);
     if(typeof data.highlightOutputs==='boolean')applyHighlightOutputs(data.highlightOutputs);
   });
 

@@ -568,6 +568,35 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(other),other_before)
                 print(f'Explicit Lib {family}: comment examples, next-line braces, outer declarations, byte-exact upload and negative guards PASS',flush=True)
 
+    def test_hotkey_view_preference(self):
+        """Only explicit view choices persist, independently of the project and port."""
+        import app_preferences as prefs
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), live_shell(family) as fixture:
+                _, root, _, other, origin, url = fixture
+                original = files(root), files(other), prefs.SETTINGS.read_bytes()
+                def status():
+                    with urlopen(url+'status.json', timeout=20) as r:
+                        return json.load(r)['hotkey_view']
+                def choose(payload):
+                    req = Request(url+'settings/hotkey-view', data=json.dumps(payload).encode(),
+                        headers={'Origin': origin, 'X-AHKMap-Control': 'close', 'Content-Type': 'application/json'})
+                    with urlopen(req, timeout=20) as r:
+                        self.assertTrue(json.load(r)['ok'])
+                self.assertEqual(status(), 'body')
+                choose({'view': 'source'})
+                for bad in ({'view': 'source', 'code': 'x'}, {'view': True}, {'view': 'invalid'}):
+                    with self.assertRaises(HTTPError):
+                        choose(bad)
+                self.assertEqual(status(), 'source')
+                path = prefs.DATA / 'hotkey-view.json'
+                self.assertEqual(json.loads(path.read_bytes()), 'source')
+                choose({'view': 'body'})
+                self.assertEqual(status(), 'body')
+                path.write_bytes(b'{')
+                self.assertEqual(status(), 'body')
+                self.assertEqual((files(root), files(other), prefs.SETTINGS.read_bytes()), original)
+
     def test_hotkey_body_edit_boundaries(self):
         """Real indexed units, unchanged file surroundings and staged refusal."""
         from core import v1_hotkey_operations as v1, v2_file_hotkeys as v2

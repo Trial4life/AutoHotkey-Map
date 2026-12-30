@@ -410,6 +410,15 @@ class BrowserContracts(unittest.TestCase):
                                         expect(page.locator('#hotkeyAlert')).to_be_visible()
                                     self.assertEqual(field.input_value(), entry['source_code'])
                                 close.click()
+                            # Restore Body after the explicit v1 inline switch above.
+                            if family=='v1':
+                                page.evaluate('e=>openEditHotkeyModal(e)', named_hotkey_entry(data,rel,'^a'))
+                                expect(full).to_have_attribute('aria-pressed','true')
+                                body.click()
+                                close.click()
+                            page.evaluate('e=>openEditHotkeyModal(e)', named_hotkey_entry(data,rel,'^m'))
+                            expect(body).to_be_disabled()
+                            close.click()
                             page.evaluate("""()=>{setMapTab('keyboard');allLayersToggle.checked=false;
                                 activeModifiers.clear();activeModifiers.add('Ctrl');openAddHotkeyModal('a')}""")
                             self.assertEqual(trigger.input_value().lower(), '^a')
@@ -437,6 +446,9 @@ class BrowserContracts(unittest.TestCase):
                             self.assertEqual(page.evaluate('draftRequests.length'), 0)
                             entry = named_hotkey_entry(data, rel, '^a')
                             page.evaluate('e=>openEditHotkeyModal(e)',entry)
+                            expect(full).to_have_attribute('aria-pressed','true')
+                            expect(change).to_be_hidden()
+                            body.click()
                             change.click()
                             key.locator('[data-target=b]').click()
                             confirm.click()

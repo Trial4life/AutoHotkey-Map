@@ -26,6 +26,7 @@ from project_store import (ProjectError, list_projects, create_project, select_p
                            _id, _read_registry, _project, record_project_change)
 from snapshot_store import create_snapshot, list_snapshots, verify_snapshot, preview_snapshot, restore_snapshot, delete_snapshot, rename_snapshot
 from snapshot_file_viewer import open_snapshot_comparison_file
+from app_preferences import read_hotkey_view, write_hotkey_view
 from app_preferences import read_preferences, update_preferences, update_session, public_preferences, update_auto_restart_main, update_highlight_outputs, set_editor_executable, set_ahk_executable
 # Shared core is independent of the shell's filesystem layout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -229,8 +230,9 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                     report = list_projects()
                     runtime = self.server.process_manager.status(report['selected'])
                     settings = public_preferences()
+                    hotkey_view = read_hotkey_view()
                 return self._json({"step":"06.A3", "version":version(), **report,
-                                   "settings":settings, "windows_startup":startup_status(settings), "process":runtime, "projects_enabled":True})
+                                   "settings":settings, "hotkey_view":hotkey_view, "windows_startup":startup_status(settings), "process":runtime, "projects_enabled":True})
             except ProjectError as e:
                 return self._json({"step":"03", "version":version(), "registry_error":str(e),
                                    "projects":[], "selected":None, "projects_enabled":False})
@@ -346,7 +348,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
             self._json({"closing":True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
-        accepted={'projects/native-remap-write','projects/visual-output-write','projects/visual-layer-write','settings/update','settings/session','settings/auto-restart','settings/highlight-outputs','settings/windows-startup','settings/editor-choose','settings/editor-reset','settings/ahk-choose','settings/ahk-reset','projects/check-name','projects/create','projects/select','projects/rename','projects/settings',
+        accepted={'projects/native-remap-write','projects/visual-output-write','projects/visual-layer-write','settings/hotkey-view','settings/update','settings/session','settings/auto-restart','settings/highlight-outputs','settings/windows-startup','settings/editor-choose','settings/editor-reset','settings/ahk-choose','settings/ahk-reset','projects/check-name','projects/create','projects/select','projects/rename','projects/settings',
                   'projects/inspect-archive','projects/import-archive','projects/import-legacy','projects/legacy-pick-folder','projects/snapshot-create','projects/snapshot-list','projects/snapshot-verify','projects/snapshot-preview','projects/snapshot-open-file','projects/snapshot-delete','projects/snapshot-rename','projects/snapshot-restore','projects/analyze','projects/open-folder','projects/open-source','projects/delete','projects/forget-unavailable',
                   'projects/managed-start','projects/managed-stop','projects/managed-apply','projects/managed-restart','projects/managed-switch','projects/context-apps','projects/context-create','projects/include-scan','projects/include-add','projects/include-sync','projects/include-upload','projects/v2-include-scan','projects/v2-include-sync','projects/v2-include-upload','projects/hotkey-write','projects/keymap-output-write','projects/v2-keymap-output-write','projects/snippet-write','projects/v2-hotstring-preview','projects/v2-hotstring-write','projects/v2-hotkey-preview','projects/v2-hotkey-write','projects/v2-file-hotkey-write','projects/v2-static-hotkey-write','projects/v2-file-create','projects/v1-file-create','projects/layout-write','projects/layout-create','projects/layout-remove','projects/device-select'}
         if action not in accepted:
@@ -484,6 +486,10 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                         if set(value)!={'enabled'} or type(value['enabled']) is not bool:
                             raise ProjectError('Invalid character output highlighting preference')
                         result=update_highlight_outputs(value['enabled'])
+                    elif action=='settings/hotkey-view':
+                        if set(value) != {'view'}:
+                            raise ProjectError('Invalid hotkey view preference')
+                        result = {'view': write_hotkey_view(value['view'])}
                     elif action=='settings/update':
                         result=update_preferences(value.get('language'),value.get('code_font'))
                     elif action=='settings/editor-reset':

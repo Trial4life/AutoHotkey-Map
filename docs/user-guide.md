@@ -132,6 +132,7 @@ To maintain a shared project on multiple PCs, use your own synchronization tool 
 
 - **Global** applies without an application filter. Application contexts use native AHK window conditions; choose an existing context or an open application. Test the match in the intended window.
 - New contexts and files are provisional until save; the writer inserts context sections where safe. When adding, choose an eligible existing file in Hotkeys or Apps, or explicitly select the Category and Context in **+ New…** mode. The upper browse category remains unchanged until that choice is made. Existing destinations remain fixed when editing where necessary. Supported global fallbacks and more-specific conditions can coexist.
+- The editor starts in **Body** when available. Selecting **Source** or **Body** sets the preferred view for both new and existing hotkeys across projects and restarts of this portable installation. Closing without saving still remembers the view. Automatic fallback to **Source** leaves the preference unchanged.
 - Body starts at the left margin. For new multiline definitions the editor supplies four spaces of relative indentation in Source. Tab inserts four spaces. Enter copies the exact leading indentation of the current line, including existing tabs, without automatic syntax indentation. The writer validates and preserves unrelated source where supported.
 - For unsupported or protected source, use a trusted external editor and Refresh. See [Compatibility](ahk-compatibility.md).
 

@@ -39,6 +39,7 @@ Object.assign(F,{footer:'Trial4life · 2026',exit_managed_title:'Exit AutoHotkey
  let currentCodeFont='consolas';
  let editorName=null, editorSelectionBusy=false;
  let ahkNames={v1:null,v2:null}, ahkSelectionBusy=false;
+ let hotkeyView='body', hotkeyViewQueue=Promise.resolve();
  let highlightOutputs=true;
  let preferencesInitialized=false, restoreSession=true, lastSessionProject=null, lastSessionView='home', startupRestored=false;
  try{const stored=localStorage.getItem(PREF_KEY);if(FONT_KEYS.includes(stored))currentCodeFont=stored}catch(_){}
@@ -689,6 +690,7 @@ Object.assign(F,{footer:'Trial4life · 2026',exit_managed_title:'Exit AutoHotkey
  async function refresh(){if(closed||quitting)return;try{const r=await fetch('status.json',{cache:'no-store'});if(!r.ok)throw Error(`HTTP ${r.status}`);const data=await r.json();if(closed||quitting)return;$('version').textContent=`v${data.version}`;
    if(!preferencesInitialized){
      preferencesInitialized=true;
+     hotkeyView=data.hotkey_view==='source'?'source':'body';
      const pref=data.settings;
      if(pref&&LANGS.includes(pref.language)&&FONT_KEYS.includes(pref.code_font)){
        currentCodeFont=pref.code_font;
@@ -1248,7 +1250,7 @@ if(projectSelectionPending){
    const frame=$('preview-frame');
    if(!previewProject||!frame.contentWindow)return;
    sendMapRuntime();
-   frame.contentWindow.postMessage({app:'AutoHotkeyMap',action:'preferences-sync',language:$('language').value,codeFont:currentCodeFont,restoreSession,autoRestartMain,highlightOutputs,editorName,ahkNames},'*');
+   frame.contentWindow.postMessage({app:'AutoHotkeyMap',action:'preferences-sync',language:$('language').value,codeFont:currentCodeFont,restoreSession,autoRestartMain,highlightOutputs,hotkeyView,editorName,ahkNames},'*');
  }
  // Serialize navigational writes: a slow "open" ACK cannot overwrite a
  // later Home command. The actual view is shown independently of the ACK.
@@ -1728,7 +1730,7 @@ if(projectSelectionPending){
    // managed operations. Output events still require physical-key resolution,
    // source/layout SHA-256, stage validation and rollback on the server.
    if(items.some(p=>p.id===previewProject&&p.family==='v2') &&
-      !['native-remap-write','visual-output-write','visual-layer-write','home','app-exit','managed-restart','managed-runtime-toggle','map-refresh','preferences','session-change','auto-restart-change','highlight-outputs-change','layout-create-write','layout-write','layout-delete-write','device-select-write','snippet-write','v2-snippet-write','v2-hotkey-write','v2-file-hotkey-write','v2-static-hotkey-write','v2-file-create','keymap-output-write','source-open','project-folder-open','context-apps-request','new-context-request','editor-choose','editor-reset','ahk-choose','ahk-reset'].includes(event.data.action))return;
+      !['native-remap-write','visual-output-write','visual-layer-write','home','app-exit','managed-restart','managed-runtime-toggle','map-refresh','preferences','session-change','auto-restart-change','highlight-outputs-change','hotkey-view-change','layout-create-write','layout-write','layout-delete-write','device-select-write','snippet-write','v2-snippet-write','v2-hotkey-write','v2-file-hotkey-write','v2-static-hotkey-write','v2-file-create','keymap-output-write','source-open','project-folder-open','context-apps-request','new-context-request','editor-choose','editor-reset','ahk-choose','ahk-reset'].includes(event.data.action))return;
    if(event.data.action==='native-remap-write'){
      const p=event.data.params,projectId=previewProject,frameWindow=$('preview-frame').contentWindow;
      if(!p||typeof p!=='object'||!/^[-A-Za-z0-9_]{1,128}$/.test(p.request_id||''))return;
@@ -2258,6 +2260,15 @@ if(projectSelectionPending){
      else persistPreferences();
      return;
    }
+   if(event.data.action==='hotkey-view-change'){
+     const view=event.data.view;
+     if(closed||quitting||!['body','source'].includes(view))return;
+     hotkeyView=view;
+     // Keep rapid toggles in order, even during navigation to another project.
+     hotkeyViewQueue=hotkeyViewQueue.then(()=>post('settings/hotkey-view',{view}))
+       .catch(error=>msg(error.message,true));
+     return;
+   }
    if(event.data.action==='highlight-outputs-change'){
      if(typeof event.data.enabled!=='boolean')return;
      (async()=>{try{const r=await post('settings/highlight-outputs',{enabled:event.data.enabled});highlightOutputs=r.project.highlight_outputs!==false;}catch(error){msg(error.message,true)}finally{sendMapPreferences()}})();
@@ -2435,6 +2446,7 @@ if(projectSelectionPending){
    quitting=true;
    const b=$('exit');b.disabled=true;$('language').disabled=true;$('home-settings').disabled=true;
    try{
+     await hotkeyViewQueue;
      await post(stopOwnedId?'shutdown-managed':'shutdown',stopOwnedId?{id:stopOwnedId,acknowledged:true}:{});
      if($('exit-managed-dialog').open)$('exit-managed-dialog').close();
      // Closing the app is not navigation to Home. Preserve the last view

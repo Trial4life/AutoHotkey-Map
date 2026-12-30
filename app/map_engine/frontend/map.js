@@ -678,6 +678,15 @@ const hotkeyDraft=(()=>{
   const editor=get('addHotkeyCode'),trigger=get('hotkeyTrigger');
   const bodyButton=get('hotkeyBodyView'),fullButton=get('hotkeyFullView');
   let shape=null, syncSave=()=>{};
+  let preferredView='body', chosenHere=false;
+  function restoreView(view){
+    // A delayed sync must never override a local choice or replace an open draft.
+    if(!chosenHere&&(view==='body'||view==='source'))preferredView=view;
+  }
+  function rememberView(view){
+    preferredView=view;chosenHere=true;
+    window.parent.postMessage({app:'AutoHotkeyMap',action:'hotkey-view-change',view},'*');
+  }
   const v2=()=>Boolean(DATA.v2_index);
   const source=()=>shape?composeHotkeyDraft(shape,originalTrigger??trigger.value,editor.value):editor.value;
 
@@ -972,7 +981,7 @@ const hotkeyDraft=(()=>{
     shape=null;trigger.value='';
     const entry=editingHotkeyEntry;
     const draft=project();
-    if(draft&&(!entry||draft.trigger===entry.raw))enterBody(draft);
+    if(preferredView==='body'&&draft&&(!entry||draft.trigger===entry.raw))enterBody(draft);
     // Keep source provenance, never show the old combination as the draft.
     get('addHotkeyCombo').textContent=entry?[entry.source,entry.source_start_line||entry.line].filter(Boolean).join(':'):'';
     refresh();
@@ -998,12 +1007,12 @@ const hotkeyDraft=(()=>{
     bodyButton.addEventListener('click',()=>{
       if(shape||hotkeyOperationPending||hotkeyContextPicking)return;
       const draft=project();
-      if(draft){enterBody(draft);refresh();editor.focus();}
+      if(draft){enterBody(draft);rememberView('body');refresh();editor.focus();}
     });
     fullButton.addEventListener('click',()=>{
       if(!shape||hotkeyOperationPending||hotkeyContextPicking)return;
       const full=source();
-      shape=null;trigger.value='';editor.value=full;refresh();editor.focus();
+      shape=null;trigger.value='';editor.value=full;rememberView('source');refresh();editor.focus();
     });
     editor.addEventListener('input',refresh);
   }
@@ -1013,7 +1022,7 @@ const hotkeyDraft=(()=>{
     get('hotkeyPrefixes').hidden=true;change.hidden=true;change.setAttribute('aria-expanded','false');
     originalTrigger=null;
   }
-  return {source,refresh,reset,install,blocked:()=>!!chooser.open||!!error(),bindSave:fn=>{syncSave=fn;}};
+  return {source,refresh,reset,install,restoreView,blocked:()=>!!chooser.open||!!error(),bindSave:fn=>{syncSave=fn;}};
 })();
 /* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 function buildHotkeySnippet(key){

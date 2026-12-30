@@ -87,6 +87,34 @@ def _verify(value: object) -> dict:
     return value
 
 
+# Keep this optional UI hint out of the strict settings schema so earlier
+# portable versions can still read the same settings after a downgrade.
+def _hotkey_view_path() -> Path:
+    _safe_location()
+    path = DATA / 'hotkey-view.json'
+    if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
+        raise ProjectError('Unsafe hotkey view path')
+    return path
+
+
+def read_hotkey_view() -> str:
+    try:
+        path = _hotkey_view_path()
+        if path.is_file() and path.stat().st_size <= 64:
+            if json.loads(path.read_text(encoding='utf-8')) == 'source':
+                return 'source'
+    except (OSError, ValueError, ProjectError):
+        pass
+    return 'body'
+
+
+def write_hotkey_view(view: str) -> str:
+    if view not in ('body', 'source'):
+        raise ProjectError('Invalid hotkey view')
+    atomic_json(_hotkey_view_path(), view)
+    return view
+
+
 def read_preferences() -> dict | None:
     _safe_location()
     if not SETTINGS.exists():
