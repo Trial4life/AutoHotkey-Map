@@ -210,6 +210,118 @@ class BrowserContracts(unittest.TestCase):
                         finally:page.close()
             finally:browser.close()
 
+    def test_hotkey_without_selection(self):
+        """An independent draft never inherits a filter or mutates the map."""
+        import base64, gzip
+        from contracts import seed_body_edits
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        seed_body_edits(root, family)
+                        html, _, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width': 1200, 'height': 850})
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        try:
+                            page.set_content(html, wait_until='load')
+                            page.evaluate("""()=>{
+                                window.requests=[];
+                                window.__AHKMAP_PREVIEW_ACTION__=(action,p)=>requests.push(p);
+                                setMapTab('keyboard');selectedKey=null;activeModifiers.clear();
+                                contextSel.value='*';allLayersToggle.checked=false;rerender();
+                            }""")
+                            add = page.locator('#detail #addHotkeyCurrentButton[data-independent]')
+                            expect(add).to_have_count(1)
+                            page.evaluate("setGeneralSettings({language:'it-IT'})")
+                            expect(add).to_have_text('+ Aggiungi hotkey')
+                            page.evaluate("()=>{activeModifiers.add('Ctrl');allLayersToggle.checked=true;rerender()}")
+                            expect(add).to_be_enabled()
+                            add.click()
+                            field = page.locator('#addHotkeyCode')
+                            change = page.locator('#hotkeyChange')
+                            full = page.locator('#hotkeyFullView')
+                            save = page.locator('#saveHotkeyEditor')
+                            trigger = page.locator('#hotkeyTrigger')
+                            confirm = page.locator('#hotkeyKeyApply')
+                            expect(field).to_have_value('')
+                            expect(change).to_be_enabled()
+                            expect(change).to_have_css('border-top-style', 'dashed')
+                            for prop in ('opacity', 'color', 'backgroundColor', 'borderTopColor'):
+                                self.assertEqual(save.evaluate('(el,k)=>getComputedStyle(el)[k]', prop),
+                                    page.locator('#copyHotkeySnippet').evaluate('(el,k)=>getComputedStyle(el)[k]', prop))
+                            change.click()
+                            trigger.fill('F22')
+                            confirm.click()
+                            expect(change).to_have_css('border-top-style', 'solid')
+                            full.click()
+                            expected = 'F22::'+('' if family=='v1' else '{')+'\n    \n'+('return' if family=='v1' else '}')
+                            self.assertEqual(field.input_value(), expected)
+                            self.assertEqual(field.evaluate('e=>e.selectionStart'), expected.rindex('\n'))
+                            page.locator('#hotkeyBodyView').click()
+                            page.locator('#addHotkeyCancel').click()
+                            add.click()
+                            expect(trigger).to_have_value('')
+                            expect(page.locator('#addHotkeyContext')).to_have_value('Global')
+                            first = 'MsgBox, Trial' if family=='v1' else 'MsgBox("Trial")'
+                            field.fill(first)
+                            expect(save).to_be_disabled()
+                            expect(full).to_be_disabled()
+                            expect(page.locator('#copyHotkeySnippet')).to_be_disabled()
+                            field.press('Control+Enter')
+                            change.click()
+                            expect(confirm).to_be_disabled()
+                            page.locator('#hotkeyKey [data-target="j"]').click()
+                            page.keyboard.press('Escape')
+                            expect(change).to_be_focused()
+                            expect(trigger).to_have_value('')
+                            expect(field).to_have_value(first)
+                            expect(save).to_be_disabled()
+                            self.assertEqual(page.evaluate('requests.length'), 0)
+                            change.click()
+                            page.locator('#hotkeyMouse').click()
+                            page.locator('#hotkeyKey [data-target="MButton"]').click()
+                            confirm.click()
+                            expect(trigger).to_have_value('MButton')
+                            expect(save).to_be_enabled()
+                            full.click()
+                            expected = 'MButton::'+('' if family=='v1' else '{')+'\n    '+first+'\n'+('return' if family=='v1' else '}')
+                            self.assertEqual(field.input_value(), expected)
+                            page.locator('#addHotkeyCancel').click()
+                            self.assertTrue(page.evaluate("selectedKey===null&&activeModifiers.has('Ctrl')&&allLayersToggle.checked"))
+                            add.click()
+                            expect(field).to_have_value('')
+                            field.fill(first)
+                            change.click()
+                            trigger.fill('MButton')
+                            confirm.click()
+                            expect(change).to_be_hidden()
+                            expect(field).to_be_focused()
+                            self.assertEqual(field.input_value(), expected)
+                            save.click()
+                            wait_for_js_state(page, '()=>requests.length===1')
+                            req = page.evaluate('requests[0]')
+                            self.assertEqual(req['op'], 'add')
+                            if family=='v1':
+                                payload = req['payload']
+                                code = gzip.decompress(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4))).decode()
+                            else:
+                                code = req['code']
+                            self.assertEqual(code, expected)
+                            self.assertEqual(errors, [])
+                            self.assertEqual(files(root), before)
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_hotkey_body_views(self):
         """One editable draft across views, supported scopes and refusal paths."""
         import base64, gzip

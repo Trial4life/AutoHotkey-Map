@@ -169,10 +169,12 @@ function setGeneralSettings(newFields){
  else rerender();
  if(keyboardEditorState&&document.getElementById('layoutConfigurator').classList.contains('on'))syncKeyboardEditorInspector();
  if(mouseCfgState&&document.getElementById('mouseConfigurator').classList.contains('on'))mouseCfgInspector();
- if(!selectedKey){
+ /* MAP_VARIANT_MANAGED */
+ // Managed details, including modifier-only selections, were refreshed by rerender.
+ /* MAP_VARIANT_STANDALONE  if(!selectedKey){
    const detail=document.getElementById('detail');
    if(detail)detail.innerHTML='<span class="muted">'+t('ui.details.pick_key')+'</span>';
- }
+ } MAP_VARIANT_END */
 
 }
 function openGeneralSettings(){
@@ -707,7 +709,12 @@ const hotkeyDraft=(()=>{
     window.parent.postMessage({app:'AutoHotkeyMap',action:'hotkey-view-change',view},'*');
   }
   const v2=()=>Boolean(DATA.v2_index);
-  const source=()=>shape?composeHotkeyDraft(shape,originalTrigger??trigger.value,editor.value):editor.value;
+  const committedTrigger=()=>originalTrigger??trigger.value;
+  function source(){
+    if(!shape)return editor.value;
+    const value=committedTrigger();
+    return value?composeHotkeyDraft(shape,value,editor.value):'';
+  }
 
   function project(){
     const entry=editingHotkeyEntry;
@@ -719,10 +726,11 @@ const hotkeyDraft=(()=>{
   }
   function fixedTrigger(){
     // A readable body does not imply a renameable trigger.
-    return !!editingHotkeyEntry?.v2_static_source||!hotkeyTriggerParts(trigger.value);
+    return !!editingHotkeyEntry?.v2_static_source||!!trigger.value&&!hotkeyTriggerParts(trigger.value);
   }
   function error(){
     if(!shape)return '';
+    if(!trigger.value)return 'ui.layer.choose_key';
     if(!hotkeyTriggerParts(trigger.value)&&trigger.value!==editingHotkeyEntry?.raw)return 'ui.hotkey.trigger_hint';
     if(!editor.value.trim())return 'ui.hotkey.error_empty';
     const full=source();
@@ -757,7 +765,12 @@ const hotkeyDraft=(()=>{
   // Compute a candidate without mutating either the editor or the main Map.
   function candidate(d,item){
     const inputKey=input(item);
-    if(!d||!inputKey)return null;
+    if(!inputKey)return null;
+    if(!d){
+      if(trigger.value||inputKey.tokens||held)return null;
+      const result=readHotkeyTrigger(inputKey.key);
+      return result?{value:inputKey.key,result,replace:false}:null;
+    }
     const {tokens,key,fixed}=inputKey;
     if(held&&!tokens&&protectedHotkeyPrefix(layoutItemInput(item)))return null;
     let value,replace=false;
@@ -793,7 +806,10 @@ const hotkeyDraft=(()=>{
     if(pending)swap.focus();
     else Array.from(grid.children).find(g=>g.dataset.physical===String(item.physical_id||item.id))?.focus();
   }
+  const hasKeyboard=!!(KEYBOARD_LAYOUT.geometry&&KEYBOARD_LAYOUT.keys?.length);
+  const hasMouse=!!DATA.mouse_layout?.controls?.length;
   function draw(d){
+    if(!hasKeyboard&&!hasMouse){grid.replaceChildren();return;}
     const available=item=>!!candidate(d,item);
     if(mouse){
       renderMousePicker(grid,DATA.mouse_layout?.controls||[],item=>available(item)?'available':'incompatible',
@@ -883,8 +899,8 @@ const hotkeyDraft=(()=>{
   function updateChooser(){
     const d=readHotkeyTrigger(trigger.value);
     const errorLabel=get('hotkeyKeyError');
-    errorLabel.hidden=!!d;errorLabel.textContent=d?'':t('ui.hotkey.trigger_hint');
-    trigger.setAttribute('aria-invalid',String(!d));
+    errorLabel.hidden=!trigger.value||!!d;errorLabel.textContent=d?'':t('ui.hotkey.trigger_hint');
+    trigger.setAttribute('aria-invalid',String(!!trigger.value&&!d));
     apply.disabled=!d||!!pending;
     swap.hidden=!pending;
     if(pending)swap.title=swap.textContent=t('ui.hotkey.replace')+' · '+readHotkeyTrigger(pending).parts.join(' + ');
@@ -898,23 +914,34 @@ const hotkeyDraft=(()=>{
     held=prefix;pending='';
     const d=readHotkeyTrigger(trigger.value);
     const matches=item=>input(item)?.key.toLowerCase()===(held?d.prefix:d.key)?.toLowerCase();
-    mouse=(DATA.mouse_layout?.controls||[]).some(matches)&&!KEYBOARD_LAYOUT.keys.some(matches);
+    mouse=hasMouse&&(!hasKeyboard||(d?DATA.mouse_layout.controls.some(matches)&&
+      !KEYBOARD_LAYOUT.keys.some(matches):currentMapTab==='mouse'));
     updateChooser();chooser.showModal();
     change.setAttribute('aria-expanded','true');
-    get(mouse?'hotkeyMouse':'hotkeyKeyboard').focus();syncSave();
+    (hasKeyboard||hasMouse?get(mouse?'hotkeyMouse':'hotkeyKeyboard'):trigger).focus();syncSave();
   }
   function finishChoice(accept){
     if(!chooser.open||accept&&apply.disabled)return;
     if(!accept)trigger.value=originalTrigger;
+    else if(!originalTrigger&&preferredView==='source'){
+      editor.value=composeHotkeyDraft(shape,trigger.value,editor.value);
+      shape=null;trigger.value='';
+    }
     originalTrigger=null;pending='';chooser.close();
     change.setAttribute('aria-expanded','false');
-    refresh();change.focus();
+    refresh();
+    if(change.hidden){
+      // Source preference restored: focus the first action, not the hidden chip.
+      editor.focus();
+      const start=editor.value.indexOf('\n')+1+HOTKEY_BODY_INDENT.length;
+      editor.setSelectionRange(start,start);
+    }else change.focus();
   }
   function installChooser(){
     change.addEventListener('click',()=>openChoice(false));
     for(const device of ['Keyboard','Mouse']){
       const button=get('hotkey'+device);
-      button.disabled=device==='Mouse'&&!DATA.mouse_layout?.controls?.length;
+      button.disabled=device==='Mouse'?!hasMouse:!hasKeyboard;
       button.addEventListener('click',()=>{mouse=device==='Mouse';pending='';updateChooser();});
     }
     swap.addEventListener('click',()=>{
@@ -946,11 +973,12 @@ const hotkeyDraft=(()=>{
   }
   function refresh(){
     if(chooser.open){updateChooser();syncSave();return;}
-    const parts=shape&&(hotkeyTriggerParts(trigger.value)||[trigger.value]);
+    const parts=shape&&(hotkeyTriggerParts(trigger.value)||[trigger.value||t('ui.layer.choose_key')]);
     const problem=error();
     trigger.disabled=!shape||fixedTrigger()||hotkeyOperationPending;
     trigger.setAttribute('aria-invalid',String(!!shape&&!parts));
     change.hidden=!shape;
+    change.classList.toggle('missing',!!shape&&!trigger.value);
     change.disabled=trigger.disabled||hotkeyContextPicking;
     const display=get('hotkeyTriggerKeys');
     display.replaceChildren();
@@ -965,13 +993,13 @@ const hotkeyDraft=(()=>{
     fullButton.setAttribute('aria-pressed',String(!shape));
     const fullOnly=!shape&&!project();
     bodyButton.disabled=hotkeyOperationPending||!!shape||fullOnly;
-    fullButton.disabled=hotkeyOperationPending||!shape;
+    fullButton.disabled=hotkeyOperationPending||!shape||!trigger.value;
     get('hotkeyViews').title=fullOnly?t('ui.hotkey.full_only'):'';
     get('addHotkeyCodeHint').hidden=true;
     const entry=editingHotkeyEntry;
     const projected=v2()&&entry?.e3_owned&&
       !DATA.v2_file_hotkey_targets?.[entry.source]?.body_view_lines?.includes(entry.line);
-    const warning=projected?'ui.hotkey.formatted':problem&&editor.value.trim()?problem:'';
+    const warning=projected?'ui.hotkey.formatted':problem&&trigger.value&&editor.value.trim()?problem:'';
     get('hotkeyAlert').hidden=!warning;
     const message=warning?t(warning):'';
     get('hotkeyNotice').setAttribute('aria-label',message);
@@ -982,11 +1010,15 @@ const hotkeyDraft=(()=>{
   function enterBody(draft){
     shape=draft.shape;trigger.value=draft.trigger;editor.value=draft.body;
   }
-  function begin(){
+  function begin(independent){
     shape=null;trigger.value='';
     const entry=editingHotkeyEntry;
     const draft=project();
-    if(preferredView==='body'&&draft)enterBody(draft);
+    // No implicit key or AHK declaration. Restore Source after the first choice.
+    if(independent){
+      shape={before:'',after:v2()?'::{\n':'::\n',footer:v2()?'\n}':'\nreturn',
+        indent:HOTKEY_BODY_INDENT,blanks:new Map([[0,HOTKEY_BODY_INDENT]]),blank:v2()?HOTKEY_BODY_INDENT:''};
+    }else if(preferredView==='body'&&draft)enterBody(draft);
     // Keep source provenance, never show the old combination as the draft.
     get('addHotkeyCombo').textContent=entry?[entry.source,entry.source_start_line||entry.line].filter(Boolean).join(':'):'';
     refresh();
@@ -999,7 +1031,7 @@ const hotkeyDraft=(()=>{
       const wasOpen=modal.classList.contains('on');
       if(wasOpen||hotkeyOperationPending)return;
       open(...args);
-      if(modal.classList.contains('on'))begin();
+      if(modal.classList.contains('on'))begin(hotkeyEditorMode==='add'&&args[0]===null);
     };
     openAddHotkeyModal=wrap(openAddHotkeyModal);
     openEditHotkeyModal=wrap(openEditHotkeyModal);
@@ -1015,9 +1047,15 @@ const hotkeyDraft=(()=>{
       if(draft){enterBody(draft);rememberView('body');refresh();editor.focus();}
     });
     fullButton.addEventListener('click',()=>{
-      if(!shape||hotkeyOperationPending||hotkeyContextPicking)return;
+      if(!shape||!trigger.value||hotkeyOperationPending||hotkeyContextPicking)return;
       const full=source();
+      const emptyBlock=!editor.value&&!shape.inline;
       shape=null;trigger.value='';editor.value=full;rememberView('source');refresh();editor.focus();
+      if(emptyBlock){
+        const row=full.split('\n');
+        const caret=full.lastIndexOf('\n');
+        if(row.length>=3&&!row.at(-2).trim())editor.setSelectionRange(caret,caret);
+      }
     });
     editor.addEventListener('input',refresh);
   }
@@ -3051,8 +3089,8 @@ function setAddHotkeyBlockHint(button,reason){
   else{wrap.removeAttribute('title');wrap.removeAttribute('tabindex');wrap.removeAttribute('aria-label');}
 }
 function openAddHotkeyModal(key){
-  if(addHotkeyCustomBlockReason())return;
-  if(/* MAP_VARIANT_MANAGED */(allLayersToggle.checked&&activeModifiers.size)/* MAP_VARIANT_STANDALONE allLayersToggle.checked MAP_VARIANT_END */||hotkeyOperationPending)return;
+  if(/* MAP_VARIANT_MANAGED */key!==null&&/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */addHotkeyCustomBlockReason())return;
+  if(/* MAP_VARIANT_MANAGED */(key!==null&&allLayersToggle.checked&&activeModifiers.size)/* MAP_VARIANT_STANDALONE allLayersToggle.checked MAP_VARIANT_END */||hotkeyOperationPending)return;
   const initialContext=contextSel.value==='*'?'Global':contextSel.value;
 
   hotkeyEditorMode='add';
@@ -3063,10 +3101,10 @@ function openAddHotkeyModal(key){
   selectedKey=key;
   document.getElementById('addHotkeyContextWrap').classList.add('hidden');
   document.getElementById('addHotkeyTitle').textContent=t('ui.details.new_hotkey');
-  document.getElementById('addHotkeyCombo').textContent=currentComboDisplay(key);
+  document.getElementById('addHotkeyCombo').textContent=/* MAP_VARIANT_MANAGED */key===null?'':/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */currentComboDisplay(key);
   document.getElementById('addHotkeyNameWrap').style.display='';
   document.getElementById('addHotkeyName').value='';
-  document.getElementById('addHotkeyCode').value=buildHotkeySnippet(key);
+  document.getElementById('addHotkeyCode').value=/* MAP_VARIANT_MANAGED */key===null?'':/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */buildHotkeySnippet(key);
   document.getElementById('addHotkeyCodeHint').textContent=t('ui.hotkey.new_hint');
   resetHotkeyEditorTargetUi();
   const preferred=preferredHotkeyFileForContext(initialContext);
@@ -5537,8 +5575,17 @@ function rerender(){
     renderDetail(detailKeyMatches(selectedKey),selectedKey);
   }else{
     detailScopeToggleWrap.classList.add('hidden');
-    document.getElementById('detail').innerHTML='<span class="muted">'+t('ui.details.pick_key')+'</span>';
+    document.getElementById('detail').innerHTML='<span class="muted">'+t(/* MAP_VARIANT_MANAGED */'ui.details.pick_key_short'/* MAP_VARIANT_STANDALONE 'ui.details.pick_key' MAP_VARIANT_END */)+'</span>';
   }
+  /* MAP_VARIANT_MANAGED */
+  if(!selectedKey){
+    const detail=document.getElementById('detail');
+    if(!detail.querySelector('.addHotkeyBox')){
+      detail.insertAdjacentHTML('beforeend',`<div class="addHotkeyBox"><div class="addHotkeyText"><span class="muted">${esc(t('ui.details.create_independent'))}</span></div><span class="detailActionWrap"><button id="addHotkeyCurrentButton" data-independent type="button" class="actionButton">${esc(t('ui.details.add_hotkey'))}</button></span></div>`);
+      detail.querySelector('[data-independent]').addEventListener('click',()=>openAddHotkeyModal(null));
+    }
+  }
+  /* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 }
 function setMapTab(name){
   const previous=currentMapTab;

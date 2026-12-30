@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "먼저 특정 레이어를 선택하세요.",
   "ui.details.complex_readonly": "복잡한 제어 흐름: AHK 파일에서 편집하세요.",
   "ui.details.create_code_hint": "코드는 표시된 그대로 기록됩니다.",
+  "ui.details.create_independent": "맵이나 편집기에서 키 조합을 선택하세요.",
   "ui.details.create_hotkey": "단축키 만들기",
   "ui.details.create_layer": "레이어 만들기…",
   "ui.details.delete_hotkey": "단축키 삭제",

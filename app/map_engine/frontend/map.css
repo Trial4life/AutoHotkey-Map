@@ -276,9 +276,12 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #hotkeyModifiers .hotkeyCap:hover .remove,#hotkeyModifiers .hotkeyCap:has(:focus-visible) .remove,#hotkeyModifiers .remove:focus-visible{opacity:1;pointer-events:auto}
 @media(hover:none){#hotkeyModifiers .remove{opacity:1;pointer-events:auto}}
 #hotkeyModifiers button[aria-pressed=true],#hotkeyReplace{background:#285075;border-color:#6599ca;color:#edf6ff}
-#hotkeyModifiers .add{border:1px dashed #7594ad;background:transparent;font-size:18px;padding:0;width:32px;min-width:32px;height:32px;color:#c1d5e6}
+#addHotkeyModal .actionButton:disabled{background:var(--panel2);border-color:var(--line);color:#cbd8e6;opacity:.45;cursor:not-allowed;filter:none}
+#hotkeyChange.missing,#hotkeyModifiers .add{border:1px dashed #7594ad;background:transparent;color:#c1d5e6}
+#hotkeyChange.missing{padding-bottom:5px}
+#hotkeyModifiers .add{font-size:18px;padding:0;width:32px;min-width:32px;height:32px}
 #hotkeyModifiers .add[aria-pressed=true]{background:#285075;color:#edf6ff;border-color:#94c4eb}
-#hotkeyModifiers .add:hover,#hotkeyReplace:hover{background:#315c82;border-color:#a4d5ff}
+#hotkeyChange.missing:hover:not(:disabled),#hotkeyModifiers .add:hover,#hotkeyReplace:hover{background:#315c82;border-color:#a4d5ff}
 #hotkeyKey{display:block;width:100%;height:auto;min-width:800px}
 #hotkeyKey.fittedMouse{min-width:0}
 #hotkeyChooser .newLayerKeyScroll{overscroll-behavior:contain}

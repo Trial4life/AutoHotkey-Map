@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Najpierw wybierz konkretną warstwę.",
   "ui.details.complex_readonly": "Złożony przepływ sterowania: edytuj w pliku AHK.",
   "ui.details.create_code_hint": "Kod zostanie zapisany dokładnie w pokazanej postaci.",
+  "ui.details.create_independent": "Wybierz kombinację na mapie lub w edytorze.",
   "ui.details.create_hotkey": "Utwórz skrót",
   "ui.details.create_layer": "Utwórz warstwę…",
   "ui.details.delete_hotkey": "Usuń skrót",

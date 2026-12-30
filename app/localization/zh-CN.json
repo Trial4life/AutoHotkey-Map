@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "请先选择一个具体的层。",
   "ui.details.complex_readonly": "复杂控制流：请在 AHK 文件中编辑。",
   "ui.details.create_code_hint": "代码将严格按照显示内容写入。",
+  "ui.details.create_independent": "在映射图或编辑器中选择组合键。",
   "ui.details.create_hotkey": "创建热键",
   "ui.details.create_layer": "创建层…",
   "ui.details.delete_hotkey": "删除热键",

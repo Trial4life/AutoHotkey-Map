@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Сначала выберите конкретный слой.",
   "ui.details.complex_readonly": "Сложный поток управления: редактируйте в файле AHK.",
   "ui.details.create_code_hint": "Код будет записан точно в показанном виде.",
+  "ui.details.create_independent": "Выберите сочетание на карте или в редакторе.",
   "ui.details.create_hotkey": "Создать горячую клавишу",
   "ui.details.create_layer": "Создать слой…",
   "ui.details.delete_hotkey": "Удалить горячую клавишу",

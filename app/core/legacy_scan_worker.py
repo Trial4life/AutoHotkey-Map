@@ -3659,6 +3659,7 @@ function updateNewSnippetSectionVisibility(){'''
  };
  const initialOpen=openAddHotkeyModal;
  openAddHotkeyModal=function(key){
+  if(key===null)return initialOpen(key);
   const combo=comboFor(key);
   if(!combo)return;
   initialOpen(key);
@@ -3747,7 +3748,7 @@ function updateNewSnippetSectionVisibility(){'''
  // first UI increment. Unsupported combo/context rows stay visibly locked.
  const allowButton=()=>{
   const button=document.getElementById('addHotkeyCurrentButton');
-  if(!button)return;
+  if(!button||button.hasAttribute('data-independent'))return;
   const key=selectedKey;
   const enabled=!!comboFor(key);
   button.disabled=!enabled;

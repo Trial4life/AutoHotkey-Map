@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Select a specific layer first.",
   "ui.details.complex_readonly": "Complex control flow: edit from the AHK file.",
   "ui.details.create_code_hint": "The code will be written exactly as shown.",
+  "ui.details.create_independent": "Choose the shortcut on the map or in the editor.",
   "ui.details.create_hotkey": "Create hotkey",
   "ui.details.create_layer": "Create layer…",
   "ui.details.delete_hotkey": "Delete hotkey",

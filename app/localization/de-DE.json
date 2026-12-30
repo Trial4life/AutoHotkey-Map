@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Wählen Sie zuerst eine bestimmte Ebene.",
   "ui.details.complex_readonly": "Komplexer Kontrollfluss: in der AHK-Datei bearbeiten.",
   "ui.details.create_code_hint": "Der Code wird genau wie angezeigt geschrieben.",
+  "ui.details.create_independent": "Wähle die Kombination hier oder im Editor.",
   "ui.details.create_hotkey": "Hotkey erstellen",
   "ui.details.create_layer": "Ebene erstellen…",
   "ui.details.delete_hotkey": "Hotkey löschen",

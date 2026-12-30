@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Sélectionnez d'abord une couche précise.",
   "ui.details.complex_readonly": "Flux de contrôle complexe : modifier depuis le fichier AHK.",
   "ui.details.create_code_hint": "Le code sera écrit exactement comme affiché.",
+  "ui.details.create_independent": "Choisissez la combinaison sur la carte ou dans l’éditeur.",
   "ui.details.create_hotkey": "Créer une hotkey",
   "ui.details.create_layer": "Créer une couche…",
   "ui.details.delete_hotkey": "Supprimer la hotkey",

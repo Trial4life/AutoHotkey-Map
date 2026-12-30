@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "Selecciona primero una capa específica.",
   "ui.details.complex_readonly": "Flujo de control complejo: editar desde el archivo AHK.",
   "ui.details.create_code_hint": "El código se escribirá exactamente como se muestra.",
+  "ui.details.create_independent": "Elige la combinación en el mapa o en el editor.",
   "ui.details.create_hotkey": "Crear hotkey",
   "ui.details.create_layer": "Crear capa…",
   "ui.details.delete_hotkey": "Eliminar hotkey",

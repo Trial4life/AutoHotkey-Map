@@ -115,6 +115,7 @@
   "ui.details.choose_layer": "最初に特定のレイヤーを選択してください。",
   "ui.details.complex_readonly": "複雑な制御フロー：AHK ファイルで編集してください。",
   "ui.details.create_code_hint": "コードは表示どおりに書き込まれます。",
+  "ui.details.create_independent": "マップまたはエディターでキーの組み合わせを選択します。",
   "ui.details.create_hotkey": "ホットキーを作成",
   "ui.details.create_layer": "レイヤーを作成…",
   "ui.details.delete_hotkey": "ホットキーを削除",

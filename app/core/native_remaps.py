@@ -1216,7 +1216,7 @@ function openVisualLayerPicker(){
   key=nativeRemapHotkeyTarget(key);""")
     one('concat([keyDisplayName(key)]);', 'concat([nativeRemapForKey(key)?.target||keyDisplayName(key)]);')
     one('function openAddHotkeyModal(key){', """function openAddHotkeyModal(key){
-  if(nativeRemapIsTrigger(key))return;""")
+  if(key!==null&&nativeRemapIsTrigger(key))return;""")
     # The v2 wrapper calculates the suffix before calling the original modal.
     # Pass the AHK target directly, bypassing physical/profile translation.
     if data.get('v2_index'):
