@@ -336,7 +336,7 @@ def _native_cleanup(text):
 
 
 def _body_view_lines(source, spans):
-    """Offer Body only for ordinary rows whose native rendering is lossless.
+    """Identify canonical rows for the formatting notice in the editor.
 
     The E3 editor projects inline actions and noncanonical blocks as braces.
     A projected block alone cannot establish the original source style.

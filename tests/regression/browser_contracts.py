@@ -396,29 +396,34 @@ class BrowserContracts(unittest.TestCase):
                             for key_name in ('^i','^j','^k','^m'):
                                 entry = named_hotkey_entry(data, rel, key_name)
                                 page.evaluate('e=>openEditHotkeyModal(e)',entry)
+                                expect(trigger).to_have_value(key_name)
+                                expect(change).to_be_visible()
+                                original = field.input_value()
+                                full.click()
+                                self.assertEqual(field.input_value(), entry['source_code'])
+                                if key_name=='^m':
+                                    field.fill(entry['source_code']+'\n'+entry['source_code'])
+                                    expect(body).to_be_disabled()
+                                    field.fill(entry['source_code'])
+                                body.click()
+                                self.assertEqual(field.input_value(), original)
                                 if family=='v1' and key_name=='^i':
-                                    expect(trigger).to_have_value(key_name)
                                     field.fill('MsgBox, First\nMsgBox, Second')
                                     expect(save).to_be_disabled()
                                     full.click()
                                     self.assertEqual(field.input_value(), '^i::MsgBox, First\nMsgBox, Second')
-                                else:
-                                    expect(trigger).to_be_disabled()
-                                    expect(body).to_be_disabled()
-                                    expect(change).to_be_hidden()
-                                    if family=='v2' and key_name in ('^i','^j','^k'):
-                                        expect(page.locator('#hotkeyAlert')).to_be_visible()
-                                    self.assertEqual(field.input_value(), entry['source_code'])
+                                    field.fill(entry['source_code'])
+                                    body.click()
+                                if family=='v1' and key_name=='^j':
+                                    field.fill('/*\n^b::\n*/\ndir := A_ScriptDir\nRun, %dir%')
+                                    expect(save).to_be_enabled()
+                                    full.click()
+                                    self.assertEqual(field.input_value(),
+                                        '^j::\n\t  /*\n\t  ^b::\n\t  */\n\t  dir := A_ScriptDir\n\t  Run, %dir%\nreturn')
+                                    body.click()
+                                if family=='v2' and key_name in ('^i','^j','^k'):
+                                    expect(page.locator('#hotkeyAlert')).to_be_visible()
                                 close.click()
-                            # Restore Body after the explicit v1 inline switch above.
-                            if family=='v1':
-                                page.evaluate('e=>openEditHotkeyModal(e)', named_hotkey_entry(data,rel,'^a'))
-                                expect(full).to_have_attribute('aria-pressed','true')
-                                body.click()
-                                close.click()
-                            page.evaluate('e=>openEditHotkeyModal(e)', named_hotkey_entry(data,rel,'^m'))
-                            expect(body).to_be_disabled()
-                            close.click()
                             page.evaluate("""()=>{setMapTab('keyboard');allLayersToggle.checked=false;
                                 activeModifiers.clear();activeModifiers.add('Ctrl');openAddHotkeyModal('a')}""")
                             self.assertEqual(trigger.input_value().lower(), '^a')

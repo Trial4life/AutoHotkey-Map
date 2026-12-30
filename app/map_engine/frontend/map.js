@@ -620,54 +620,73 @@ function hotkeyTriggerParts(value){
   return readHotkeyTrigger(value)?.parts||null;
 }
 
+// The source range belongs to the existing parser. Only decompose the editor
+// envelope. Keep its exact spelling instead of interpreting AHK statements.
 function composeHotkeyDraft(shape,trigger,body){
-  const {style,prefix}=shape;
-  const header=prefix+trigger+'::';
-  if(style==='inline')return header+body;
-  const v2=style==='block';
-  const lines=body.split('\n').map(line=>
-    !line&&!v2&&body!==''?'':prefix+HOTKEY_BODY_INDENT+line);
-  return [header+(v2?'{':''),...lines,prefix+(v2?'}':'return')].join('\n');
+  const header=shape.before+trigger+shape.after;
+  if(shape.inline)return header+body;
+  if(!body&&shape.empty)return header+shape.footer;
+  const rows=body.split('\n').map((line,i)=>
+    line===''?(shape.blanks.get(i)??shape.blank):shape.indent+line);
+  return header+rows.join('\n')+(shape.empty?'\n':'')+shape.footer;
 }
 
-function splitHotkeyDraft(source,v2,prefix){
-  const lines=source.split('\n'),label=lines.shift();
-  if(!label.startsWith(prefix))return null;
-  const end=label.indexOf('::');
-  if(end<0)return null;
-  const trigger=label.slice(prefix.length,end),tail=label.slice(end+2);
-  if(!hotkeyTriggerParts(trigger))return null;
-  const style=v2?'block':tail?'inline':'multiline';
-  const indent=prefix+HOTKEY_BODY_INDENT;
-  if(style==='inline'){
-    if(lines.length)return null;
-    lines.push(tail);
-  }else{
-    if(tail!==(v2?'{':'')||lines.pop()!==prefix+(v2?'}':'return')||!lines.length)return null;
-    for(let i=0;i<lines.length;i++){
-      if(!lines[i]&&!v2)continue;
-      if(!lines[i].startsWith(indent))return null;
-      lines[i]=lines[i].slice(indent.length);
+function splitHotkeyDraft(source,v2,entry){
+  const rows=source.split('\n');
+  // Adjacent notes other than the detached action name remain owned text.
+  let start=0;
+  while(start<rows.length&&/^[ \t]*(?:;.*)?$/.test(rows[start]))start++;
+  if(start===rows.length)return null;
+  const label=rows[start],pad=label.match(/^[ \t]*/)[0];
+  const text=label.slice(pad.length);
+  const knownTrigger=entry?.raw;
+  const known=knownTrigger&&text.startsWith(knownTrigger+'::');
+  const end=known?knownTrigger.length:text.indexOf('::');
+  if(end<1)return null;
+  const trigger=text.slice(0,end).trimEnd();
+  if(!trigger||(trigger!==knownTrigger&&!hotkeyTriggerParts(trigger)))return null;
+  const before=(start?rows.slice(0,start).join('\n')+'\n':'')+pad;
+  const after=text.slice(trigger.length),tail=text.slice(end+2);
+  const inner=rows.slice(start+1);
+  if(!inner.length){
+    if(!tail.trim()||tail.trimStart().startsWith(';')||(v2&&tail.trim()==='{'))return null;
+    return {shape:{before,after:after.slice(0,after.length-tail.length),inline:true},trigger,body:tail};
+  }
+  let opening=after+'\n';
+  if(v2){
+    if(!tail.trim()&&inner[0].trim()==='{')opening+=inner.shift()+'\n';
+    else if(!/^\s*\{\s*(?:;.*)?$/.test(tail))return null;
+  }else if(!/^\s*(?:;.*)?$/.test(tail))return null;
+  const closing=inner.pop();
+  if(!closing||!(v2?/^\s*\}\s*$/:/^\s*return(?:\s+;.*)?\s*$/i).test(closing))return null;
+  // Trust indexed boundaries. In a changed draft, avoid hiding a second
+  // declaration. Match the v1 analysis view for block comments.
+  const indexed=entry&&(v2?entry.source_code.trimEnd():hotkeyEditableDescription(entry).code);
+  if(source!==indexed){
+    let comment=false;
+    for(const line of inner){
+      const code=line.trimStart();
+      if(comment){if(code.startsWith('*/'))comment=false;continue;}
+      if(!v2&&code.startsWith('/*')){comment=!code.slice(2).includes('*/');continue;}
+      if(/^[^\s;:"']+(?:\s+&\s+[^\s:]+)?(?:\s+Up)?::/i.test(code))return null;
     }
   }
-  // Restrict *structure*, never evaluate or rewrite user expressions.
-  // V1 accepts flat commands only, so no branch can own the final return.
-  // V2 admits one call per line with quoted text or simple arguments.
-  let action=false;
-  for(const raw of lines){
-    const line=raw.trim();
-    if(!line&&raw)return null; // A writer may collapse whitespace-only rows.
-    if(!line||line.startsWith(';'))continue;
-    if(line.includes('::')||line.endsWith('`'))return null;
-    if(v2){
-      if(/^(?:if|while|for|switch|return|until|catch)\b/i.test(line)||!/^[a-z_]\w*\((?:"(?:[^"`]|\`.)*"|[\w \t.,+\-])*\)(?:[ \t]+;.*)?$/i.test(line))return null;
-    }else if(!/^(?:MsgBox|Send|SendInput|SendEvent|SendRaw|Run|RunWait|Sleep|ToolTip|SoundBeep|Click|WinActivate|WinClose|SetTimer|FileAppend)\s*,/i.test(line))return null;
-    action=true;
+  const shape={before,after:opening,footer:(inner.length?'\n':'')+closing,
+    inline:false,empty:!inner.length,indent:'',blanks:new Map(),blank:''};
+  // Keep nested and mixed indentation. Only a common literal prefix can
+  // be hidden reversibly. Blank lines retain their own whitespace.
+  let indent;
+  for(const line of inner){
+    if(!line.trim())continue;
+    if(indent===undefined)indent=line.match(/^[ \t]*/)[0];
+    while(indent&&!line.startsWith(indent))indent=indent.slice(0,-1);
   }
-  const body=lines.join('\n'),shape={style,prefix};
-  if(!action&&body!=='')return null;
-  if(style==='inline'&&!action)return null;
-  if(v2&&body&&(!lines[0].trim()||!lines.at(-1).trim()||lines.every(s=>!s.trim()||/^[ \t]/.test(s))))return null;
+  shape.indent=indent??(inner[0]||pad+HOTKEY_BODY_INDENT);
+  shape.blank=v2?shape.indent:'';
+  const body=inner.map((line,i)=>{
+    if(line.trim())return line.slice(shape.indent.length);
+    shape.blanks.set(i,line);return '';
+  }).join('\n');
   return composeHotkeyDraft(shape,trigger,body)===source?{shape,trigger,body}:null;
 }
 
@@ -690,37 +709,21 @@ const hotkeyDraft=(()=>{
   const v2=()=>Boolean(DATA.v2_index);
   const source=()=>shape?composeHotkeyDraft(shape,originalTrigger??trigger.value,editor.value):editor.value;
 
-  function canProject(entry){
-    if(!entry)return hotkeyEditorMode==='add';
-    if(entry.edit_mode!=='static_block'||!entry.source_hash||!entry.source_file_hash)return false;
-    if(v2()){
-      // The E3 preview may have normalized an inline definition or comments.
-      // Other v2 routes have independent ownership and trigger restrictions.
-      const target=DATA.v2_file_hotkey_targets?.[entry.source];
-      return entry.e3_owned&&target?.hash===entry.source_file_hash&&
-        target.body_view_lines?.includes(entry.line);
-    }
-    const scope=entry.source_context||'';
-    if(scope&&!/^#IfWin(?:Not)?(?:Active|Exist)\b/i.test(scope)&&
-        !/^#If(?:\s+WinActive\("[^"]+"\))?$/i.test(scope))return false;
-    return !entry.held_keys?.length&&!entry.exclusions?.length;
-  }
   function project(){
     const entry=editingHotkeyEntry;
-    if(!canProject(entry)||editor.value.length>(v2()?24000:20000))return null;
-    const scoped=!v2()&&entry?.source_context&&!/^#If(?:Win\w*)?\s*$/i.test(entry.source_context);
-    const prefix=scoped?'\t':'';
-    if(entry&&!v2()){
-      const {code,name}=hotkeyEditableDescription(entry);
-      if(!code.startsWith(prefix+entry.raw+'::'))return null;
-      if(name&&!entry.source_code.startsWith(prefix+';'))return null;
-      if(name&&entry.source_code.split('\n').length!==code.split('\n').length+1)return null;
-    }
-    return splitHotkeyDraft(editor.value,v2(),prefix);
+    if(entry){
+      if(entry.edit_mode!=='static_block'||!entry.source_hash||!entry.source_file_hash)return null;
+      if(v2()&&entry.e3_owned&&DATA.v2_file_hotkey_targets?.[entry.source]?.hash!==entry.source_file_hash)return null;
+    }else if(hotkeyEditorMode!=='add')return null;
+    return splitHotkeyDraft(editor.value,v2(),entry);
+  }
+  function fixedTrigger(){
+    // A readable body does not imply a renameable trigger.
+    return !!editingHotkeyEntry?.v2_static_source||!hotkeyTriggerParts(trigger.value);
   }
   function error(){
     if(!shape)return '';
-    if(!hotkeyTriggerParts(trigger.value))return 'ui.hotkey.trigger_hint';
+    if(!hotkeyTriggerParts(trigger.value)&&trigger.value!==editingHotkeyEntry?.raw)return 'ui.hotkey.trigger_hint';
     if(!editor.value.trim())return 'ui.hotkey.error_empty';
     const full=source();
     if(v2()){
@@ -728,8 +731,8 @@ const hotkeyDraft=(()=>{
       if(bytes.encode(full).length>24000||bytes.encode(editor.value).length>20000||
          editor.value.split('\n').length>500)return 'ui.v2_file_hotkey_error_limits';
     }else if(full.length>20000)return 'ui.hotkey.error_length';
-    const parsed=splitHotkeyDraft(full,v2(),shape.prefix);
-    return parsed&&parsed.shape.style===shape.style&&parsed.body===editor.value?'':'ui.hotkey.body_hint';
+    if(shape.inline&&editor.value.includes('\n'))return 'ui.hotkey.body_hint';
+    return '';
   }
   const change=get('hotkeyChange'),chooser=get('hotkeyChooser'),grid=get('hotkeyKey');
   const apply=get('hotkeyKeyApply'),swap=get('hotkeyReplace');
@@ -890,7 +893,7 @@ const hotkeyDraft=(()=>{
     caps(d,true);draw(d);
   }
   function openChoice(prefix){
-    if(!shape||chooser.open||hotkeyOperationPending||hotkeyContextPicking)return;
+    if(!shape||fixedTrigger()||chooser.open||hotkeyOperationPending||hotkeyContextPicking)return;
     originalTrigger=trigger.value;
     held=prefix;pending='';
     const d=readHotkeyTrigger(trigger.value);
@@ -943,9 +946,9 @@ const hotkeyDraft=(()=>{
   }
   function refresh(){
     if(chooser.open){updateChooser();syncSave();return;}
-    const parts=shape&&hotkeyTriggerParts(trigger.value);
+    const parts=shape&&(hotkeyTriggerParts(trigger.value)||[trigger.value]);
     const problem=error();
-    trigger.disabled=!shape||hotkeyOperationPending;
+    trigger.disabled=!shape||fixedTrigger()||hotkeyOperationPending;
     trigger.setAttribute('aria-invalid',String(!!shape&&!parts));
     change.hidden=!shape;
     change.disabled=trigger.disabled||hotkeyContextPicking;
@@ -965,7 +968,9 @@ const hotkeyDraft=(()=>{
     fullButton.disabled=hotkeyOperationPending||!shape;
     get('hotkeyViews').title=fullOnly?t('ui.hotkey.full_only'):'';
     get('addHotkeyCodeHint').hidden=true;
-    const projected=!shape&&v2()&&editingHotkeyEntry?.e3_owned&&!canProject(editingHotkeyEntry);
+    const entry=editingHotkeyEntry;
+    const projected=v2()&&entry?.e3_owned&&
+      !DATA.v2_file_hotkey_targets?.[entry.source]?.body_view_lines?.includes(entry.line);
     const warning=projected?'ui.hotkey.formatted':problem&&editor.value.trim()?problem:'';
     get('hotkeyAlert').hidden=!warning;
     const message=warning?t(warning):'';
@@ -981,7 +986,7 @@ const hotkeyDraft=(()=>{
     shape=null;trigger.value='';
     const entry=editingHotkeyEntry;
     const draft=project();
-    if(preferredView==='body'&&draft&&(!entry||draft.trigger===entry.raw))enterBody(draft);
+    if(preferredView==='body'&&draft)enterBody(draft);
     // Keep source provenance, never show the old combination as the draft.
     get('addHotkeyCombo').textContent=entry?[entry.source,entry.source_start_line||entry.line].filter(Boolean).join(':'):'';
     refresh();

@@ -6,6 +6,17 @@ from core import v2_hotstring_writer as strings, v2_file_hotkeys as keys
 
 
 class V2Writes(unittest.TestCase):
+    def test_native_hotkey_wrapper_survives_projected_edit(self):
+        from core.v2_user_hotkeys import candidate, replace_row
+        for opening in ('::{ ; keep ::', '::\n{'):
+            with self.subTest(opening=opening):
+                original = '; Note\n^j'+opening+'\n\tMsgBox("Old")\n}\n; Next'
+                span = candidate(original.encode(), 2, '^j')
+                edit = dict(span, context='Global', trigger='^k', body='MsgBox("New")')
+                updated = replace_row(original, span, edit)
+                self.assertEqual(updated, original.replace('^j', '^k').replace('Old', 'New'))
+                self.assertEqual(candidate(updated.encode(), 2, '^k')['body'], edit['body'])
+
     def test_hotstrings_add_edit_delete_and_stale_hash(self):
         with disposable(), patch.object(strings, 'validate_v2_staged_main', return_value=None):
             pid, root = project('v2')

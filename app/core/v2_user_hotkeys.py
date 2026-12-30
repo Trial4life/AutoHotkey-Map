@@ -234,11 +234,34 @@ def insert_new_scope(text, row, initial, spans):
     return before+sep+added+after
 
 
+def _edit_native_row(lines, span, row):
+    """Reuse the indexed wrapper, including comments absent from the preview."""
+    start, end = span['start'], span['end']
+    first = lines[start]
+    pad = first[:len(first)-len(first.lstrip(' \t'))]
+    header = pad + row['trigger'] + first[len(pad)+len(span['trigger']):]
+    if row['name'] == span['name']:
+        name = ''.join(lines[span['name_line']:start])
+    else:
+        name = pad + '; ' + row['name'] + '\n' if row['name'] else ''
+    if row['body'] == span['body']:
+        return name + header + ''.join(lines[start+1:end])
+    if end == start + 1:
+        # A new body may need a block even if the old action was inline.
+        return render_row(row)
+    body_start = start + (2 if not first.partition('::')[2].strip() else 1)
+    old = lines[body_start:end-1]
+    margins = [line[:len(line)-len(line.lstrip(' \t'))] for line in old if line.strip()]
+    margin = min(margins, key=len)
+    body = ''.join(margin + line + '\n' if line.strip() else '\n' for line in row['body'].split('\n'))
+    return name + header + ''.join(lines[start+1:body_start]) + body + lines[end-1]
+
+
 def replace_row(text, span, row, initial=""):
     lines=text.splitlines(keepends=True)
     start=span['name_line'];end=span['end']
     if row:
-        replacement=render_row(row)
+        replacement=_edit_native_row(lines, span, row)
         if end==len(lines) and not text.endswith('\n'):replacement=replacement.rstrip('\n')
         return ''.join(lines[:start])+replacement+''.join(lines[end:])
     points=directives(text)

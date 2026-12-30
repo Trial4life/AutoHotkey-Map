@@ -3693,7 +3693,7 @@ function updateNewSnippetSectionVisibility(){'''
   if((hotkeyEditorMode==='add'||editingHotkeyEntry?.e3_owned)&&window.__AHKMAP_E3_SAVE__){event.stopImmediatePropagation();event.preventDefault();window.__AHKMAP_E3_SAVE__();return;}
   event.stopImmediatePropagation();event.preventDefault();
   if(hotkeyOperationPending)return;
-  const code=document.getElementById('addHotkeyCode').value.replace(/\r\n?/g,'\n').trim();
+  const code=hotkeyDraft.source().replace(/\r\n?/g,'\n').trim();
   const match=hotkeyBlock.exec(code);
   if(!code){
    setBackendMessage('addHotkeyStatus',t('ui.v2_hotkey_error_empty'),'error');return;

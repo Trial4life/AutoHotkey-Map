@@ -60,7 +60,7 @@ SCRIPT = r'''<script>
  }
  window.__AHKMAP_V2_STATIC_SAVE__=function(){
    if(hotkeyEditorMode!=='edit'||!editingHotkeyEntry?.v2_static_source)return;
-   const code=document.getElementById('addHotkeyCode').value.replace(/\r\n?/g,'\n');
+   const code=hotkeyDraft.source().replace(/\r\n?/g,'\n');
    if(!code.trim()||new TextEncoder().encode(code).length>4096){
      setBackendMessage('addHotkeyStatus',t('ui.v2_hotkey_error_limits'),'error');return;
    }
