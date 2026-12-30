@@ -4053,6 +4053,7 @@ function updateNewSnippetSectionVisibility(){'''
             # during the success feedback interval), including legacy Escape.
             hotkey_gate = """<script>
 (function(){
+ hotkeyDraft.install();
  const editor=document.getElementById('addHotkeyModal'), deletion=document.getElementById('hotkeyDeleteModal');
  const active=()=>hotkeyOperationPending&&(editor.classList.contains('on')||deletion.classList.contains('on'));
  const gate=event=>{if(active()){event.preventDefault();event.stopImmediatePropagation();}};

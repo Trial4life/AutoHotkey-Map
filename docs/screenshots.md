@@ -37,7 +37,7 @@ Native and custom layers show logical triggers, physical sources and nonzero cou
 
 ## 6. Hotkey editor
 
-Edit a supported native v2 combination. The code field contains the full definition, not just the action. The existing destination is shown. [Learn more](user-guide.md#5-hotkeys-and-application-contexts).
+This version 1.0.0 screenshot shows a complete v2 definition and its destination. In the updated editor, choose **Source** for that view. Supported definitions can also open in **Body** with a separate trigger. [Learn more](user-guide.md#5-hotkeys-and-application-contexts).
 
 ![Hotkey editor in AutoHotkey Map](images/03-hotkey-editor.png)
 

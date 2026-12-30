@@ -48,7 +48,7 @@ SCRIPT = r'''<script>
  };
  window.__AHKMAP_E3_SAVE__=function(){
    if(hotkeyOperationPending||hotkeyEditorMode!=='add'||hotkeyContextPicking)return;
-   const code=document.getElementById('addHotkeyCode').value.replace(/\r\n/g,'\n');
+   const code=hotkeyDraft.source().replace(/\r\n/g,'\n');
    if(!code.trim()||new TextEncoder().encode(code).length>24000){
      setBackendMessage('addHotkeyStatus',t('ui.v2_file_hotkey_error_limits'),'error');return;
    }

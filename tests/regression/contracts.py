@@ -108,6 +108,39 @@ def extend_mouse_fixture(root):
     (root/'Hardware/Layouts/Mice/Mouse.json').write_text(json.dumps(model,ensure_ascii=False),encoding='utf-8')
 
 
+def seed_body_edits(root, family):
+    """Writer-formatted blocks plus editable examples that need full source."""
+    cases = []
+    for scoped in (False, True):
+        category = 'Apps' if scoped else 'Hotkeys'
+        rel = f'AHK/{category}/BodyTrial.ahk'
+        pad = '\t' if scoped else ''
+        v2 = family == 'v2'
+        lines = ['; Before', '']
+        if scoped:
+            lines.append('#HotIf WinActive("ahk_exe notepad.exe")' if v2 else '#IfWinActive ahk_exe notepad.exe')
+        lines.extend([pad+'; Body café', pad+'^a::'+('{' if v2 else ''),
+                      pad+'    ; Keep this comment', '',
+                      pad+'    '+('MsgBox("}")' if v2 else 'MsgBox, OK'), pad+('}' if v2 else 'return'), ''])
+        if v2:
+            lines.extend(['^i::MsgBox("Inline")', '^j::', '{', '\tMsgBox("Next line")', '}',
+                          '^k::{ ; keep', '    MsgBox("Comment")', '}',
+                          '^m::{', '    if (x) {', '        return', '    }', '    MsgBox("}")', '}'])
+        else:
+            lines.extend(['^i::MsgBox, Inline', '^j::', '\t  MsgBox, Mixed', 'return',
+                          '^k::', '    MsgBox, Test', 'return ; keep',
+                          '^m::', '    if (x) {', '        return', '    }', '    MsgBox, End', 'return'])
+        if scoped:
+            lines.append('#HotIf' if v2 else '#IfWinActive')
+        lines.extend(['', '; After'])
+        raw = ('\r\n' if not scoped else '\n').join(lines).encode()
+        (root/rel).write_bytes((b'\xef\xbb\xbf' if not scoped else b'') + raw)
+        main = root/'AHK/Main.ahk'
+        main.write_bytes(main.read_bytes() + f'\n#Include %A_ScriptDir%\\{category}\\BodyTrial.ahk\n'.encode())
+        cases.append((rel, scoped))
+    return cases
+
+
 def seed_named_hotkeys(root,family):
     """Ordinary UTF-8 CRLF named hotkeys, one global and one contextual."""
     fixtures=[]
@@ -535,6 +568,85 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(other),other_before)
                 print(f'Explicit Lib {family}: comment examples, next-line braces, outer declarations, byte-exact upload and negative guards PASS',flush=True)
 
+    def test_hotkey_body_edit_boundaries(self):
+        """Real indexed units, unchanged file surroundings and staged refusal."""
+        from core import v1_hotkey_operations as v1, v2_file_hotkeys as v2
+        from legacy_hotkey import compressed
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk(), patch.object(v2, 'validate_v2_staged_main', return_value=None):
+                pid, root = project(family)
+                add_layouts(root)
+                main = root / 'AHK/Main.ahk'
+                if family == 'v1':
+                    mapping = root / 'AHK/Features/KeymapsData.ahk'
+                    text = mapping.read_text('utf-8')
+                    mapping.write_text(text.replace('    ShiftAltGrMap := {}',
+                        '    ShiftAltGrMap := {}\n    BaseMap["g"] := Chr(233)'), encoding='utf-8')
+                cases = seed_body_edits(root, family)
+                before = files(root)
+                html, data, _, _ = preview(pid)
+                self.assertEqual(files(root), before)
+                self.assertEqual(html.count('hotkeyDraft.install();'), 1)
+                self.assertEqual(html.count('id="hotkeyTrigger"'), 1)
+                self.assertEqual(html.count('id="hotkeyChooser"'), 1)
+                self.assertEqual(html.count('id="hotkeyChange"'), 1)
+                chooser = html.split('<dialog class="modalBox" id="hotkeyChooser"', 1)[1].split('</dialog>', 1)[0]
+                self.assertIn('id="hotkeyTrigger"', chooser)
+                self.assertIn('<svg id="hotkeyKey"', chooser)
+                self.assertNotIn('<select', chooser)
+                self.assertIn('renderMousePicker(grid,', html)
+                self.assertIn('renderPickerLegends(g,item,w,h,false,KEYBOARD_LAYOUT)', html)
+                for rel, scope in cases:
+                    source = root / rel
+                    original = source.read_bytes()
+                    entry = named_hotkey_entry(data, rel, '^a')
+                    self.assertEqual(entry['edit_mode'], 'static_block')
+                    self.assertEqual(entry.get('e3_name') or entry.get('action_name'), 'Body café')
+                    if family == 'v2':
+                        target = data['v2_file_hotkey_targets'][rel]
+                        self.assertIn(entry['line'], target['body_view_lines'])
+                        for other in ('^i', '^j', '^k'):
+                            projected = named_hotkey_entry(data, rel, other)
+                            self.assertTrue(projected['e3_owned'])
+                            self.assertNotIn(projected['line'], target['body_view_lines'])
+                    def edit(trigger):
+                        code = entry['source_code']
+                        if family == 'v1':
+                            code = code.split('\n', 1)[1].replace('^a::', trigger+'::', 1)
+                            return v1.update_static_hotkey(pid, op='edit', source=rel,
+                                start_line=entry['source_start_line'], end_line=entry['source_end_line'],
+                                source_hash=entry['source_hash'], source_file_hash=entry['source_file_hash'],
+                                encoded_payload=compressed(code), action_name='Body café', interpreter=Path('mock'))
+                        return v2.write_file_hotkey(pid, op='edit', source=rel,
+                            main_sha256=digest(main.read_bytes()), source_sha256=entry['source_file_hash'],
+                            context=entry['e3_context'], old_trigger=entry['e3_trigger'],
+                            code=code.replace('^a::', trigger+'::', 1), action_name='Body café',
+                            folder=None, filename=None, include=True)
+                    old = files(root/'AHK')
+                    if not scope:
+                        # Real v1 managed output / v2 existing binding. Do not rely
+                        # on simulated interpreter checks to reject duplicates.
+                        with self.assertRaisesRegex(TransactionError, 'custom output|Duplicate|overlaps'):
+                            edit('g' if family == 'v1' else '^i')
+                        self.assertEqual(files(root/'AHK'), old)
+                    validator = (adapter, 'validate_v1_stage') if family == 'v1' else (v2, 'validate_v2_staged_main')
+                    with patch.object(*validator, side_effect=TransactionError('staged refusal')) as rejected:
+                        with self.assertRaisesRegex(TransactionError, 'staged refusal'):
+                            edit('^b')
+                        rejected.assert_called_once()
+                    self.assertEqual(files(root/'AHK'), old)
+                    edit('^b')
+                    self.assertEqual(source.read_bytes(), original.replace(b'^a::', b'^b::', 1))
+                    after = files(root/'AHK')
+                    self.assertEqual({k for k in old.keys() | after.keys() if old.get(k)!=after.get(k)}, {rel[4:]})
+                    with self.assertRaises(TransactionError):
+                        edit('^c')
+                    self.assertEqual(files(root/'AHK'), after)
+                    updated = named_hotkey_entry(preview(pid)[1], rel, '^b')
+                    self.assertEqual(updated['context'], entry['context'])
+                    self.assertEqual(updated.get('e3_name') or updated.get('action_name'), 'Body café')
+                    print(f'{family} {rel}: only ^a -> ^b, name, scope, bytes, rejection and stale checks PASS', flush=True)
+
     def test_win_hotkey_owned_writes(self):
         from legacy_hotkey import compressed
         from core import v1_hotkey_operations as v1, v2_file_hotkeys as v2
@@ -742,6 +854,10 @@ class Contracts(unittest.TestCase):
             self.assertEqual(document.count('__UI_MESSAGES__'), 1)
         # The managed document owns the shell settings controls and the
         # all-layers base-key exception; the standalone document does not.
+        self.assertNotIn('id="hotkeyBodyView"', standalone)
+        self.assertNotIn('hotkeyDraft.', standalone)
+        self.assertNotIn('id="hotkeyChooser"', standalone)
+        self.assertIn('id="hotkeyBodyView"', managed)
         self.assertNotIn('id="ahkmapRestoreSession"', standalone)
         self.assertIn('id="ahkmapRestoreSession"', managed)
         self.assertIn('id="ahkmapAutoRestartMain"', managed)

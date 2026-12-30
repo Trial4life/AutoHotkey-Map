@@ -120,6 +120,7 @@ function applyGeneralSettings(){
  // Update the currently open editor's UI labels only; do not touch source AHK content or form values.
  const editorTitle=document.getElementById('addHotkeyTitle');
  if(editorTitle&&document.getElementById('addHotkeyModal').classList.contains('on')){
+   /* MAP_VARIANT_MANAGED */hotkeyDraft.refresh();/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
    editorTitle.textContent=t(hotkeyEditorMode==='edit'?'ui.details.edit_hotkey':'ui.details.new_hotkey');
    document.getElementById('saveHotkeyEditor').textContent=hotkeyOperationPending?t('ui.hotkey.saving'):(hotkeyEditorMode==='edit'?t('ui.details.save_changes'):t('ui.add_hotkey'));
    if(hotkeyEditorMode==='edit'&&editingHotkeyEntry){
@@ -560,6 +561,461 @@ function currentComboHotkeys(key){
 }
 
 const HOTKEY_BODY_INDENT='    ';
+/* MAP_VARIANT_MANAGED */
+// The managed editor projects only a small, reversible subset of one owned
+// definition. Anything else stays in the original full-source editor.
+// A short list of native spellings. Do not infer the physical layout from it.
+const hotkeyKeys=[
+  ...'abcdefghijklmnopqrstuvwxyz0123456789',
+  ...Array.from({length:24},(_,i)=>'F'+(i+1)),
+  'Help','Sleep','Enter','Escape','Esc','Tab','Backspace','Delete','Insert','Home','End','PgUp','PgDn',
+  'Up','Down','Left','Right','Space','CapsLock','NumLock','ScrollLock','PrintScreen','Pause','AppsKey',
+  ...[...'0123456789','Add','Sub','Mult','Div','Dot','Enter'].map(name=>'Numpad'+name),
+  'LButton','MButton','RButton','XButton1','XButton2','WheelUp','WheelDown','WheelLeft','WheelRight'
+];
+const hotkeyMods={'^':'Ctrl','!':'Alt','+':'Shift','#':'Win','<^>!':'AltGr'};
+
+function hotkeyAtom(value){
+  if(/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(value)&&value!==':')return value.toLowerCase();
+  return hotkeyKeys.find(k=>k.toLowerCase()===value.toLowerCase());
+}
+// Apply layer source protections only to custom chords, not to ^, +, ! or #.
+function protectedHotkeyPrefix(key){
+  return visualLayerExcluded.has(normKey(key))||/^(?:LButton|WheelUp|WheelDown|WheelLeft|WheelRight)$/i.test(key);
+}
+function readHotkeyTrigger(value){
+  const pair=value.split(' & ');
+  const prefix=pair.length===2?pair[0]:'';
+  if(pair.length>1){
+    if(!hotkeyAtom(prefix)||protectedHotkeyPrefix(prefix)||pair.length!==2)return null;
+    value=pair[1];
+  }
+  const mods=[],parts=[],used=new Set();
+  // A final literal + is a key. Only preceding + tokens denote Shift.
+  while(value.length>1&&!prefix){
+    const match=/^(<\^>!|[<>]?[!^+#])/.exec(value);
+    if(!match)break;
+    const token=match[0],altGr=token==='<^>!';
+    const symbol=altGr?token:token.slice(-1);
+    for(const role of altGr?['^','!']:[symbol]){
+      if(used.has(role))return null;
+      used.add(role);
+    }
+    mods.push(token);
+    const side=token.length===2?(token[0]==='<'?'L':'R'):'';
+    parts.push(side+hotkeyMods[symbol]);
+    value=value.slice(token.length);
+  }
+  const key=hotkeyAtom(value);
+  if(!key)return null;
+  if(prefix){
+    const identity=k=>k.toLowerCase().replace(/^escape$/,'esc');
+    if(mods.length||identity(prefix)===identity(value))return null;
+    parts.push(prefix.length===1?prefix.toUpperCase():prefix);
+  }
+  parts.push(value.length===1?value.toUpperCase():value);
+  return {mods,parts,key,prefix,suffix:value};
+}
+function hotkeyTriggerParts(value){
+  return readHotkeyTrigger(value)?.parts||null;
+}
+
+function composeHotkeyDraft(shape,trigger,body){
+  const {style,prefix}=shape;
+  const header=prefix+trigger+'::';
+  if(style==='inline')return header+body;
+  const v2=style==='block';
+  const lines=body.split('\n').map(line=>
+    !line&&!v2&&body!==''?'':prefix+HOTKEY_BODY_INDENT+line);
+  return [header+(v2?'{':''),...lines,prefix+(v2?'}':'return')].join('\n');
+}
+
+function splitHotkeyDraft(source,v2,prefix){
+  const lines=source.split('\n'),label=lines.shift();
+  if(!label.startsWith(prefix))return null;
+  const end=label.indexOf('::');
+  if(end<0)return null;
+  const trigger=label.slice(prefix.length,end),tail=label.slice(end+2);
+  if(!hotkeyTriggerParts(trigger))return null;
+  const style=v2?'block':tail?'inline':'multiline';
+  const indent=prefix+HOTKEY_BODY_INDENT;
+  if(style==='inline'){
+    if(lines.length)return null;
+    lines.push(tail);
+  }else{
+    if(tail!==(v2?'{':'')||lines.pop()!==prefix+(v2?'}':'return')||!lines.length)return null;
+    for(let i=0;i<lines.length;i++){
+      if(!lines[i]&&!v2)continue;
+      if(!lines[i].startsWith(indent))return null;
+      lines[i]=lines[i].slice(indent.length);
+    }
+  }
+  // Restrict *structure*, never evaluate or rewrite user expressions.
+  // V1 accepts flat commands only, so no branch can own the final return.
+  // V2 admits one call per line with quoted text or simple arguments.
+  let action=false;
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line&&raw)return null; // A writer may collapse whitespace-only rows.
+    if(!line||line.startsWith(';'))continue;
+    if(line.includes('::')||line.endsWith('`'))return null;
+    if(v2){
+      if(/^(?:if|while|for|switch|return|until|catch)\b/i.test(line)||!/^[a-z_]\w*\((?:"(?:[^"`]|\`.)*"|[\w \t.,+\-])*\)(?:[ \t]+;.*)?$/i.test(line))return null;
+    }else if(!/^(?:MsgBox|Send|SendInput|SendEvent|SendRaw|Run|RunWait|Sleep|ToolTip|SoundBeep|Click|WinActivate|WinClose|SetTimer|FileAppend)\s*,/i.test(line))return null;
+    action=true;
+  }
+  const body=lines.join('\n'),shape={style,prefix};
+  if(!action&&body!=='')return null;
+  if(style==='inline'&&!action)return null;
+  if(v2&&body&&(!lines[0].trim()||!lines.at(-1).trim()||lines.every(s=>!s.trim()||/^[ \t]/.test(s))))return null;
+  return composeHotkeyDraft(shape,trigger,body)===source?{shape,trigger,body}:null;
+}
+
+// One textarea. Only the format of the wrapper survives in Body. Full source
+// holds no separate trigger or shadow copy of the previous body.
+const hotkeyDraft=(()=>{
+  const get=id=>document.getElementById(id);
+  const editor=get('addHotkeyCode'),trigger=get('hotkeyTrigger');
+  const bodyButton=get('hotkeyBodyView'),fullButton=get('hotkeyFullView');
+  let shape=null, syncSave=()=>{};
+  const v2=()=>Boolean(DATA.v2_index);
+  const source=()=>shape?composeHotkeyDraft(shape,originalTrigger??trigger.value,editor.value):editor.value;
+
+  function canProject(entry){
+    if(!entry)return hotkeyEditorMode==='add';
+    if(entry.edit_mode!=='static_block'||!entry.source_hash||!entry.source_file_hash)return false;
+    if(v2()){
+      // The E3 preview may have normalized an inline definition or comments.
+      // Other v2 routes have independent ownership and trigger restrictions.
+      const target=DATA.v2_file_hotkey_targets?.[entry.source];
+      return entry.e3_owned&&target?.hash===entry.source_file_hash&&
+        target.body_view_lines?.includes(entry.line);
+    }
+    const scope=entry.source_context||'';
+    if(scope&&!/^#IfWin(?:Not)?(?:Active|Exist)\b/i.test(scope)&&
+        !/^#If(?:\s+WinActive\("[^"]+"\))?$/i.test(scope))return false;
+    return !entry.held_keys?.length&&!entry.exclusions?.length;
+  }
+  function project(){
+    const entry=editingHotkeyEntry;
+    if(!canProject(entry)||editor.value.length>(v2()?24000:20000))return null;
+    const scoped=!v2()&&entry?.source_context&&!/^#If(?:Win\w*)?\s*$/i.test(entry.source_context);
+    const prefix=scoped?'\t':'';
+    if(entry&&!v2()){
+      const {code,name}=hotkeyEditableDescription(entry);
+      if(!code.startsWith(prefix+entry.raw+'::'))return null;
+      if(name&&!entry.source_code.startsWith(prefix+';'))return null;
+      if(name&&entry.source_code.split('\n').length!==code.split('\n').length+1)return null;
+    }
+    return splitHotkeyDraft(editor.value,v2(),prefix);
+  }
+  function error(){
+    if(!shape)return '';
+    if(!hotkeyTriggerParts(trigger.value))return 'ui.hotkey.trigger_hint';
+    if(!editor.value.trim())return 'ui.hotkey.error_empty';
+    const full=source();
+    if(v2()){
+      const bytes=new TextEncoder();
+      if(bytes.encode(full).length>24000||bytes.encode(editor.value).length>20000||
+         editor.value.split('\n').length>500)return 'ui.v2_file_hotkey_error_limits';
+    }else if(full.length>20000)return 'ui.hotkey.error_length';
+    const parsed=splitHotkeyDraft(full,v2(),shape.prefix);
+    return parsed&&parsed.shape.style===shape.style&&parsed.body===editor.value?'':'ui.hotkey.body_hint';
+  }
+  const change=get('hotkeyChange'),chooser=get('hotkeyChooser'),grid=get('hotkeyKey');
+  const apply=get('hotkeyKeyApply'),swap=get('hotkeyReplace');
+  let originalTrigger=null,held=false,mouse=false,pending='';
+  const names={Ctrl:'^',Alt:'!',Shift:'+',Win:'#',AltGr:'<^>!'};
+  function symbol(name){
+    if(names[name])return names[name];
+    const role=names[name.slice(1)];
+    return role&&/^[LR]/.test(name)?(name[0]==='L'?'<':'>')+role:null;
+  }
+  function input(item){
+    const remap=nativeRemapForItem(item);
+    const raw=layoutItemInput(item);
+    const mod=modifierDefForItem(item,raw);
+    const key=remap?.native_target||virtualInputForItem(item)?.target||mod?.token||raw;
+    if(!key||item.configurable===false)return null;
+    const tokens=key.split('+').map(symbol);
+    if(tokens.every(Boolean))return {tokens,key,fixed:!!remap};
+    const value=ahkKeyName(key);
+    return {key:value.length===1?value.toLowerCase():value};
+  }
+  // Compute a candidate without mutating either the editor or the main Map.
+  function candidate(d,item){
+    const inputKey=input(item);
+    if(!d||!inputKey)return null;
+    const {tokens,key,fixed}=inputKey;
+    if(held&&!tokens&&protectedHotkeyPrefix(layoutItemInput(item)))return null;
+    let value,replace=false;
+    if(!held){
+      if(tokens)return null;
+      const next=key===d.key?d.suffix:key.length===1&&/^[A-Z]$/.test(d.suffix)?key.toUpperCase():key;
+      value=(d.prefix?d.prefix+' & ':d.mods.join(''))+next;
+    }else if(tokens){
+      const mods=d.mods.slice();
+      const role=m=>m==='<^>!'?m:m.slice(-1);
+      const remove=tokens.every(m=>mods.includes(m));
+      for(const token of tokens){
+        const generic=role(token),i=mods.findIndex(m=>role(m)===generic);
+        if(remove)mods.splice(i,1);
+        else if(i<0)mods.push(fixed?token:generic);
+        else mods[i]=token;
+      }
+      value=mods.join('')+d.suffix;
+      replace=!!d.prefix;
+    }else{
+      value=d.prefix?.toLowerCase()===key.toLowerCase()?d.suffix:key+' & '+d.suffix;
+      replace=!!d.mods.length;
+    }
+    const result=readHotkeyTrigger(value);
+    return result?{value,replace,result}:null;
+  }
+  function choose(item){
+    const next=candidate(readHotkeyTrigger(trigger.value),item);
+    if(!next)return;
+    pending=next.replace?next.value:'';
+    if(!pending)trigger.value=next.value;
+    updateChooser();
+    if(pending)swap.focus();
+    else Array.from(grid.children).find(g=>g.dataset.physical===String(item.physical_id||item.id))?.focus();
+  }
+  function draw(d){
+    const available=item=>!!candidate(d,item);
+    if(mouse){
+      renderMousePicker(grid,DATA.mouse_layout?.controls||[],item=>available(item)?'available':'incompatible',
+        ()=>false,choose,item=>item.label||item.input,()=>t('ui.reviewed.incompatible'));
+    }else{
+      grid.classList.remove('fittedMouse');
+      grid.style.width=grid.style.height='';
+      const geo=KEYBOARD_LAYOUT.geometry,u=geo.unit_px,gap=geo.key_gap_px;
+      grid.replaceChildren();
+      grid.setAttribute('viewBox',geo.view_box.join(' '));
+      for(const item of KEYBOARD_LAYOUT.keys){
+        const g=document.createElementNS(NS,'g'),ok=available(item);
+        const w=u*Number(item.w||1)-gap,h=u*Number(item.h||1)-gap;
+        g.setAttribute('class','newLayerKey '+(ok?'selectable':'blocked incompatible'));
+        g.setAttribute('transform','translate('+(geo.start_x_px+Number(item.x||0)*u)+','+(geo.start_y_px+Number(item.y||0)*u)+')');
+        const iso=layoutProp(item,'iso_enter','isoEnter');
+        const shape=document.createElementNS(NS,iso?'path':'rect');
+        if(iso)shape.setAttribute('d',isoEnterPathD(item,u,gap));
+        else{shape.setAttribute('width',w);shape.setAttribute('height',h);shape.setAttribute('rx',6);}
+        shape.setAttribute('class','shape');g.append(shape);
+        renderPickerLegends(g,item,w,h,false,KEYBOARD_LAYOUT);
+        g.setAttribute('role','button');g.setAttribute('aria-disabled',String(!ok));
+        if(ok){
+          g.setAttribute('tabindex','0');
+          g.onclick=()=>choose(item);
+          g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(item);}};
+        }
+        grid.append(g);
+      }
+    }
+    const items=mouse?DATA.mouse_layout.controls:KEYBOARD_LAYOUT.keys;
+    Array.from(grid.children).forEach((g,i)=>{
+      const item=items[i],info=input(item),key=info?.key||'';
+      g.dataset.physical=String(item.physical_id||item.id);
+      g.dataset.target=key;
+      const selected=!!d&&!!key&&d.key.toLowerCase()===key.toLowerCase();
+      const prefix=!!d&&!!info&&(info.tokens?info.tokens.every(m=>d.mods.includes(m)||
+        (!info.fixed&&m.length===2&&d.mods.includes(m.slice(-1)))):d.prefix?.toLowerCase()===key.toLowerCase());
+      // An inactive role must not paint an incompatible key purple.
+      const active=available(item)&&(held?!!prefix:selected);
+      g.classList.toggle('selected',active);
+      g.setAttribute('aria-pressed',String(active));
+      const label=[item.label||item.input,key].filter((x,j,a)=>x&&a.indexOf(x)===j).join(' → ');
+      const ok=available(item);
+      g.setAttribute('aria-label',ok?label:label+' · '+t('ui.reviewed.incompatible'));
+      // The shared mouse renderer supplies its own title. Scope removal to this chooser.
+      g.querySelectorAll('title').forEach(node=>node.remove());
+      if(ok){
+        const title=document.createElementNS(NS,'title');
+        title.textContent=label;g.prepend(title);
+      }
+    });
+  }
+  function caps(d,inside){
+    const host=get(inside?'hotkeyModifiers':'hotkeyPrefixes');
+    host.replaceChildren();
+    function button(parent,text,label,fn,cls){
+      const b=document.createElement('button');
+      b.type='button';b.textContent=text;b.title=label;b.className=cls;
+      b.setAttribute('aria-label',label);
+      b.addEventListener('click',fn);parent.append(b);return b;
+    }
+    function role(value){
+      if(!inside){openChoice(value);return;}
+      held=value;pending='';updateChooser();
+      host.querySelector(value?'.prefix':'.final')?.focus();
+    }
+    const parts=d?d.parts.slice(0,-1):[];
+    if(inside&&d&&!parts.length){
+      button(host,'+',t('ui.hotkey.add_prefix'),()=>role(true),'prefix add').setAttribute('aria-pressed',String(held));
+    }
+    parts.forEach((name,i)=>{
+      const wrap=document.createElement('span');wrap.className='hotkeyCap';host.append(wrap);
+      const b=button(wrap,name,t('ui.hotkey.change')+' · '+name,()=>role(true),'prefix');
+      if(inside){
+        b.setAttribute('aria-pressed',String(held));
+        button(wrap,'×',t('ui.hotkey.remove_prefix')+' · '+name,()=>{
+          trigger.value=d.mods.filter((_,j)=>i!==j).join('')+d.suffix;
+          role(parts.length>1);
+        },'remove');
+      }else b.disabled=change.disabled;
+      const plus=document.createElement('span');plus.textContent='+';host.append(plus);
+    });
+    if(inside&&d)button(host,d.parts.at(-1),t('ui.key_08a8b')+' · '+d.parts.at(-1),()=>role(false),'final').setAttribute('aria-pressed',String(!held));
+    host.hidden=!host.children.length;
+  }
+  function updateChooser(){
+    const d=readHotkeyTrigger(trigger.value);
+    const errorLabel=get('hotkeyKeyError');
+    errorLabel.hidden=!!d;errorLabel.textContent=d?'':t('ui.hotkey.trigger_hint');
+    trigger.setAttribute('aria-invalid',String(!d));
+    apply.disabled=!d||!!pending;
+    swap.hidden=!pending;
+    if(pending)swap.title=swap.textContent=t('ui.hotkey.replace')+' · '+readHotkeyTrigger(pending).parts.join(' + ');
+    get('hotkeyKeyboard').setAttribute('aria-pressed',String(!mouse));
+    get('hotkeyMouse').setAttribute('aria-pressed',String(mouse));
+    caps(d,true);draw(d);
+  }
+  function openChoice(prefix){
+    if(!shape||chooser.open||hotkeyOperationPending||hotkeyContextPicking)return;
+    originalTrigger=trigger.value;
+    held=prefix;pending='';
+    const d=readHotkeyTrigger(trigger.value);
+    const matches=item=>input(item)?.key.toLowerCase()===(held?d.prefix:d.key)?.toLowerCase();
+    mouse=(DATA.mouse_layout?.controls||[]).some(matches)&&!KEYBOARD_LAYOUT.keys.some(matches);
+    updateChooser();chooser.showModal();
+    change.setAttribute('aria-expanded','true');
+    get(mouse?'hotkeyMouse':'hotkeyKeyboard').focus();syncSave();
+  }
+  function finishChoice(accept){
+    if(!chooser.open||accept&&apply.disabled)return;
+    if(!accept)trigger.value=originalTrigger;
+    originalTrigger=null;pending='';chooser.close();
+    change.setAttribute('aria-expanded','false');
+    refresh();change.focus();
+  }
+  function installChooser(){
+    change.addEventListener('click',()=>openChoice(false));
+    for(const device of ['Keyboard','Mouse']){
+      const button=get('hotkey'+device);
+      button.disabled=device==='Mouse'&&!DATA.mouse_layout?.controls?.length;
+      button.addEventListener('click',()=>{mouse=device==='Mouse';pending='';updateChooser();});
+    }
+    swap.addEventListener('click',()=>{
+      if(!pending)return;
+      trigger.value=pending;pending='';updateChooser();apply.focus();
+    });
+    trigger.addEventListener('input',()=>{pending='';updateChooser();});
+    apply.addEventListener('click',()=>finishChoice(true));
+    get('hotkeyKeyCancel').addEventListener('click',()=>finishChoice(false));
+    const outside=e=>{
+      if(e.target!==chooser)return false;
+      const r=chooser.getBoundingClientRect();
+      return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;
+    };
+    let backdrop=false;
+    chooser.addEventListener('pointerdown',e=>{backdrop=outside(e);});
+    chooser.addEventListener('click',e=>{
+      if(backdrop&&outside(e))finishChoice(false);
+      backdrop=false;
+    });
+    chooser.addEventListener('cancel',e=>{e.preventDefault();finishChoice(false);});
+    chooser.addEventListener('keydown',e=>{
+      e.stopPropagation();
+      if(e.key==='Escape'){e.preventDefault();finishChoice(false);}
+      else if(e.key==='Enter'&&(e.target===trigger||e.ctrlKey)&&!e.isComposing&&!e.defaultPrevented){
+        e.preventDefault();finishChoice(true);
+      }
+    });
+  }
+  function refresh(){
+    if(chooser.open){updateChooser();syncSave();return;}
+    const parts=shape&&hotkeyTriggerParts(trigger.value);
+    const problem=error();
+    trigger.disabled=!shape||hotkeyOperationPending;
+    trigger.setAttribute('aria-invalid',String(!!shape&&!parts));
+    change.hidden=!shape;
+    change.disabled=trigger.disabled||hotkeyContextPicking;
+    const display=get('hotkeyTriggerKeys');
+    display.replaceChildren();
+    caps(shape?readHotkeyTrigger(trigger.value):null,false);
+    for(const part of (parts||[]).slice(-1)){
+      const chip=document.createElement('kbd');chip.textContent=part;display.appendChild(chip);
+    }
+    const label=shape?t('ui.hotkey.change')+' · '+(parts||[]).join(' + '):'';
+    change.setAttribute('aria-label',label);
+    change.title=label;
+    bodyButton.setAttribute('aria-pressed',String(!!shape));
+    fullButton.setAttribute('aria-pressed',String(!shape));
+    const fullOnly=!shape&&!project();
+    bodyButton.disabled=hotkeyOperationPending||!!shape||fullOnly;
+    fullButton.disabled=hotkeyOperationPending||!shape;
+    get('hotkeyViews').title=fullOnly?t('ui.hotkey.full_only'):'';
+    get('addHotkeyCodeHint').hidden=true;
+    const projected=!shape&&v2()&&editingHotkeyEntry?.e3_owned&&!canProject(editingHotkeyEntry);
+    const warning=projected?'ui.hotkey.formatted':problem&&editor.value.trim()?problem:'';
+    get('hotkeyAlert').hidden=!warning;
+    const message=warning?t(warning):'';
+    get('hotkeyNotice').setAttribute('aria-label',message);
+    get('hotkeyViewHint').textContent=message;
+    get('copyHotkeySnippet').disabled=hotkeyOperationPending||!!problem;
+    syncSave();
+  }
+  function enterBody(draft){
+    shape=draft.shape;trigger.value=draft.trigger;editor.value=draft.body;
+  }
+  function begin(){
+    shape=null;trigger.value='';
+    const entry=editingHotkeyEntry;
+    const draft=project();
+    if(draft&&(!entry||draft.trigger===entry.raw))enterBody(draft);
+    // Keep source provenance, never show the old combination as the draft.
+    get('addHotkeyCombo').textContent=entry?[entry.source,entry.source_start_line||entry.line].filter(Boolean).join(':'):'';
+    refresh();
+  }
+  function install(){
+    installChooser();
+    // Bind after the final family adapters have populated the existing editor.
+    const wrap=open=>function(...args){
+      const modal=get('addHotkeyModal');
+      const wasOpen=modal.classList.contains('on');
+      if(wasOpen||hotkeyOperationPending)return;
+      open(...args);
+      if(modal.classList.contains('on'))begin();
+    };
+    openAddHotkeyModal=wrap(openAddHotkeyModal);
+    openEditHotkeyModal=wrap(openEditHotkeyModal);
+    const busy=setHotkeyEditorBusy;
+    setHotkeyEditorBusy=function(value,...args){
+      const result=busy(value,...args);
+      if(get('addHotkeyModal').classList.contains('on'))refresh();
+      return result;
+    };
+    bodyButton.addEventListener('click',()=>{
+      if(shape||hotkeyOperationPending||hotkeyContextPicking)return;
+      const draft=project();
+      if(draft){enterBody(draft);refresh();editor.focus();}
+    });
+    fullButton.addEventListener('click',()=>{
+      if(!shape||hotkeyOperationPending||hotkeyContextPicking)return;
+      const full=source();
+      shape=null;trigger.value='';editor.value=full;refresh();editor.focus();
+    });
+    editor.addEventListener('input',refresh);
+  }
+  function reset(){
+    shape=null;trigger.value='';editor.value='';
+    if(chooser.open)chooser.close();
+    get('hotkeyPrefixes').hidden=true;change.hidden=true;change.setAttribute('aria-expanded','false');
+    originalTrigger=null;
+  }
+  return {source,refresh,reset,install,blocked:()=>!!chooser.open||!!error(),bindSave:fn=>{syncSave=fn;}};
+})();
+/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 function buildHotkeySnippet(key){
   // The action description is a separate field, never embedded in the code editor.
   const lhs=currentAhkLhs(key);
@@ -2657,13 +3113,14 @@ function closeAddHotkeyModal(force=false){
   const modal=document.getElementById('addHotkeyModal');
   modal.classList.remove('on');
   modal.setAttribute('aria-hidden','true');
+  /* MAP_VARIANT_MANAGED */hotkeyDraft.reset();/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
   editingHotkeyEntry=null;
   hotkeyEditorMode='add';
   setBackendMessage('addHotkeyStatus','');
 }
 
 async function copyHotkeySnippet(){
-  const value=document.getElementById('addHotkeyCode').value;
+  const value=/* MAP_VARIANT_MANAGED */hotkeyDraft.source()/* MAP_VARIANT_STANDALONE document.getElementById('addHotkeyCode').value MAP_VARIANT_END */;
   let copied=false;
   try{
     if(navigator.clipboard?.writeText){
@@ -2686,7 +3143,7 @@ async function copyHotkeySnippet(){
 
 async function saveHotkeyEditor(){
   if(hotkeyOperationPending||hotkeyContextPicking)return;
-  const code=document.getElementById('addHotkeyCode').value.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  const code=/* MAP_VARIANT_MANAGED */hotkeyDraft.source()/* MAP_VARIANT_STANDALONE document.getElementById('addHotkeyCode').value MAP_VARIANT_END */.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
   if(!code.trim()){setBackendMessage('addHotkeyStatus','Inserisci il codice AHK.','error');return}
   if(code.length>20000){setBackendMessage('addHotkeyStatus','Blocco troppo lungo per l’editor rapido (max 20.000 caratteri).','error');return}
 
@@ -5376,7 +5833,8 @@ function init(){
 
     if(e.ctrlKey&&e.key==='Enter'&&hotkeyModal.classList.contains('on')&&!contextModal.classList.contains('on')){
       e.preventDefault();
-      saveHotkeyEditor();
+      // Use the same disabled state and v2 capture routing as a mouse click.
+      /* MAP_VARIANT_MANAGED */document.getElementById('saveHotkeyEditor').click();/* MAP_VARIANT_STANDALONE saveHotkeyEditor(); MAP_VARIANT_END */
       return;
     }
     if(e.ctrlKey&&e.key==='Enter'&&editorModal.classList.contains('on')){

@@ -100,9 +100,11 @@ SCRIPT=r'''<style>
      (choices(file).includes(value)||processChosen(value));
  };
  const syncSave=()=>{
-   if(hotkeyEditorMode==='add'&&!hotkeyOperationPending)
-     saveButton.disabled=!hotkeyContextAllowed(fileSelect.value,hotkeyTargetContext)||hotkeyContextPicking||(newMode()&&(!folderSelect.value||!document.getElementById('addHotkeyNewName').value.trim()));
+   const badTarget=hotkeyEditorMode==='add'&&(!hotkeyContextAllowed(fileSelect.value,hotkeyTargetContext)||
+     (newMode()&&(!folderSelect.value||!document.getElementById('addHotkeyNewName').value.trim())));
+   saveButton.disabled=hotkeyOperationPending||hotkeyContextPicking||badTarget||hotkeyDraft.blocked();
  };
+ hotkeyDraft.bindSave(syncSave);
  const option=(host,value,label,disabled=false)=>{
    const el=document.createElement('option');el.value=value;el.textContent=label;el.disabled=disabled;host.appendChild(el);return el;
  };

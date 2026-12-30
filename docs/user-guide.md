@@ -125,14 +125,14 @@ To maintain a shared project on multiple PCs, use your own synchronization tool 
 1. Choose the key, layer and context.
 2. In Key details, use the add action or an editable binding's pencil/delete controls.
 3. For a new hotkey, choose the context, category and existing or new file. For `+ New…`, the upper filters are disabled; explicitly select context and category in the lower section, then enter a new filename without `.ahk` (the suffix is fixed).
-4. Edit the action **inside the complete prefilled native definition**; preserve the trigger and delimiters. An optional descriptive comment becomes the displayed name.
+4. In **Body**, edit the action lines and click the combination beside **AHK code**. To change Ctrl+A to Ctrl+B, click A, select B on the keyboard and confirm. Click Ctrl to edit held keys. With a single key, open it and click the dashed **+** on its left. Removing the last prefix returns focus to the trigger. Custom prefixes follow layer key exclusions, including left click and wheel events. Standard modifiers remain available. Existing protected combinations can be edited in **Source**. Hover over or focus a prefix to reveal its ×. The **AHK** field is always visible. Click outside the chooser or press Escape to discard the choice. **Source** lets you edit the trigger inside the complete definition. A name entered separately becomes the displayed description. See [Editing a hotkey](ahk-compatibility.md#editing-a-hotkey) for supported forms and formatting limits.
 5. Save, check validation and test the shortcut. See the [first-shortcut tutorial](getting-started.md#a-safe-first-shortcut).
 
-![Hotkey editor with native v2 combination and source destination](images/03-hotkey-editor.png)
+![Version 1.0.0 editor showing a complete v2 definition and its destination](images/03-hotkey-editor.png)
 
 - **Global** applies without an application filter. Application contexts use native AHK window conditions; choose an existing context or an open application. Test the match in the intended window.
 - New contexts and files are provisional until save; the writer inserts context sections where safe. When adding, choose an eligible existing file in Hotkeys or Apps, or explicitly select the Category and Context in **+ New…** mode. The upper browse category remains unchanged until that choice is made. Existing destinations remain fixed when editing where necessary. Supported global fallbacks and more-specific conditions can coexist.
-- New hotkey editor bodies start with four spaces; Tab inserts four spaces. Enter copies the exact leading indentation of the current line, including existing tabs, without automatic syntax indentation. The writer validates and preserves unrelated source where supported.
+- Body starts at the left margin. For new multiline definitions the editor supplies four spaces of relative indentation in Source. Tab inserts four spaces. Enter copies the exact leading indentation of the current line, including existing tabs, without automatic syntax indentation. The writer validates and preserves unrelated source where supported.
 - For unsupported or protected source, use a trusted external editor and Refresh. See [Compatibility](ahk-compatibility.md).
 
 <a name="6-character-outputs-and-snippets"></a>

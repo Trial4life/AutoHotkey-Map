@@ -88,6 +88,13 @@ live named-hotkey test covers the actual shell forwarding and refresh. The
 UI shows the action name or generic Hotkey for ordinary unnamed actions, not
 a redundant technical classification.
 
+The managed hotkey tests compare trigger-only edits byte for byte in global
+and application scopes, including UTF-8 BOM, LF/CRLF, comments, blank lines,
+stale edits, collisions and staged rejection. Chromium checks the two code
+views, exact trigger spelling, fallbacks, focus, keyboard submission and a
+negative acknowledgement. It also checks the visual keyboard and mouse chooser, bracket prefix and activation, modifier cycling, literal plus, backdrop cancellation, stable replacement geometry and incompatible key colors, cancellation, pinned source identity, hidden controls and stable dialog height across views. The original source editor tests explicitly select
+that view when the editor opens in Body.
+
 Visual layers are logical-trigger metadata across both active layouts, not
 separate hooks per control. The tests exercise duplicate trigger rejection,
 mouse-only and shared inputs, protected triggers, effective remapped inputs,
@@ -151,6 +158,11 @@ all other object order, array order and values remain sensitive. The HTML
 envelope is checked separately. Summary hashes use sorted JSON keys; generated
 Python files use universal newlines. Tests also detect changes to the
 normalization scope, script-element escaping and inclusion of staged Main.
+
+The structured editor changes the six HTML envelopes and six strict HTML
+hashes. The six DATA hashes, summaries and three generated scripts remain
+unchanged for this corpus. Its v2 examples are inline, so the positive
+preview hint for reversible native blocks is checked in separate fixtures.
 
 The normal suite never rewrites the reference. `contracts.py --capture` prints
 a snapshot to stdout for deliberate review only. Compare actual differences

@@ -335,6 +335,28 @@ def _native_cleanup(text):
     return text
 
 
+def _body_view_lines(source, spans):
+    """Offer Body only for ordinary rows whose native rendering is lossless.
+
+    The E3 editor projects inline actions and noncanonical blocks as braces.
+    A projected block alone cannot establish the original source style.
+    This preview hint grants no write authority.
+    """
+    from core.v2_user_hotkeys import render_row
+    text, _, _ = source_text(source)
+    if _native_cleanup(text) != text:
+        return []
+    lines = text.split('\n')
+    eligible = []
+    for span in spans:
+        if span['context'] != 'Global' and not CONTEXT.fullmatch(span['context']):
+            continue
+        original = '\n'.join(lines[span['name_line']:span['end']])
+        if render_row(span).removesuffix('\n') == original:
+            eligible.append(span['line'])
+    return eligible
+
+
 def preview_targets(pid: str) -> dict:
     """Read-only destination model from real, reachable v2 sources."""
     root = _v2_root(pid)
@@ -353,6 +375,9 @@ def preview_targets(pid: str) -> dict:
                 rows=[{k:r[k] for k in ('trigger','body','context','name')} for r in spans]
                 result[rel]={'contexts':scopes,'hash':sha256(source),'entries':rows,
                              'managed_start':None,'native_lines':[r['line'] for r in spans]}
+                eligible = _body_view_lines(source, spans)
+                if eligible:
+                    result[rel]['body_view_lines'] = eligible
             else:
                 prefix,rows,_,_= _split_source(source,state['bindings'])
                 normalized=source.decode('utf-8-sig').replace('\r\n','\n')

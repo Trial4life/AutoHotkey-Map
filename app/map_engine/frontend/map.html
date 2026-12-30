@@ -609,7 +609,44 @@
 
 
     <div class="modalField">
-      <label for="addHotkeyCode" data-i18n="ui.ahk_code">Codice AHK</label>
+      <!-- MAP_VARIANT_MANAGED -->
+      <div class="hotkeyToolbar">
+        <label for="addHotkeyCode" data-i18n="ui.ahk_code">AHK code</label>
+        <span id="hotkeyPrefixes" hidden></span>
+        <button type="button" id="hotkeyChange" aria-haspopup="dialog" aria-controls="hotkeyChooser" aria-expanded="false" hidden>
+          <span id="hotkeyTriggerKeys" aria-hidden="true"></span>
+        </button>
+        <span class="hotkeyAlert" id="hotkeyAlert" hidden>
+          <button type="button" id="hotkeyNotice" aria-describedby="hotkeyViewHint">!</button>
+          <span id="hotkeyViewHint" role="status"></span>
+        </span>
+        <div class="segmentedChoice" id="hotkeyViews" role="group" data-i18n-aria="ui.ahk_code" aria-label="AHK code">
+          <button type="button" id="hotkeyBodyView" aria-pressed="false" data-i18n="ui.hotkey.body">Body</button>
+          <button type="button" id="hotkeyFullView" aria-pressed="true" data-i18n="ui.hotkey.full">Source</button>
+        </div>
+      </div>
+      <dialog class="modalBox" id="hotkeyChooser" aria-labelledby="hotkeyChooseTitle">
+        <div class="modalHead hotkeyDevices">
+          <h2 id="hotkeyChooseTitle" data-i18n="ui.hotkey.change">Change trigger</h2>
+          <div class="segmentedChoice">
+            <button type="button" id="hotkeyKeyboard" data-i18n="ui.keyboard">Keyboard</button>
+            <button type="button" id="hotkeyMouse" data-i18n="ui.mouse">Mouse</button>
+          </div>
+        </div>
+        <div id="hotkeyModifiers"></div>
+        <div class="newLayerLegend"><span><i></i><span data-i18n="ui.static.d7f701bdca">Available</span></span><span><i class="selected"></i><span data-i18n="ui.static.1f90756000">Selected</span></span><span><i class="incompatible"></i><span data-i18n="ui.reviewed.incompatible">Incompatible</span></span></div>
+        <div class="newLayerKeyScroll"><div class="devicePickerFrame"><svg id="hotkeyKey" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+        <div id="hotkeyText"><label for="hotkeyTrigger">AHK</label>
+          <input id="hotkeyTrigger" type="text" aria-label="AHK" spellcheck="false" autocomplete="off" disabled aria-describedby="hotkeyKeyError">
+        </div>
+        <div id="hotkeyKeyError" role="status" hidden></div>
+        <div class="modalActions hotkeyConfirm">
+          <button type="button" id="hotkeyReplace" class="secondaryButton" hidden></button>
+          <button type="button" class="secondaryButton" id="hotkeyKeyCancel" data-i18n="ui.cancel">Cancel</button>
+          <button type="button" class="actionButton" id="hotkeyKeyApply" data-i18n="ui.confirm">Confirm</button>
+        </div>
+      </dialog>
+      <!-- MAP_VARIANT_STANDALONE <label for="addHotkeyCode" data-i18n="ui.ahk_code">Codice AHK</label> MAP_VARIANT_END -->
       <textarea id="addHotkeyCode" spellcheck="false"></textarea>
       <div class="configuratorHint hotkeyCodeHint" id="addHotkeyCodeHint" data-i18n="ui.static.18c4ffde85">Il codice verrà scritto esattamente come mostrato.</div>
     </div>

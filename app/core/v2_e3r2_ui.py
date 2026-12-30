@@ -45,7 +45,7 @@ SCRIPT=r'''<script>
    if(hotkeyEditorMode!=='edit'||!editingHotkeyEntry?.e3_owned)return initialSave();
    if(hotkeyOperationPending)return;
    const entry=editingHotkeyEntry;
-   const code=document.getElementById('addHotkeyCode').value.replace(/\r\n?/g,'\n');
+   const code=hotkeyDraft.source().replace(/\r\n?/g,'\n');
    const params={request_id:createActionRequestId(),op:'edit',file:entry.source,
      source_sha256:entry.source_file_hash,main_sha256:DATA.v2_file_hotkey_state?.main_sha256,
      context:entry.e3_context,old_trigger:entry.e3_trigger,code,
