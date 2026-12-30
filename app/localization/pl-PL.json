@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "Już przypisano",
   "ui.native_remap.already_remapped_other_layout": "Już przypisano w innym układzie",
   "ui.native_remap.destination_in_use": "Przycisk myszy jest już używany jako cel",
-  "ui.native_remap.choose_destination": "Wybierz klawisz docelowy z klawiatury",
+  "ui.native_remap.choose_destination": "Wybierz klawisz docelowy",
   "ui.native_remap.combination": "Kombinacja klawiszy",
   "ui.native_remap.combination_hint": "Tylko modyfikatory, maksymalnie trzy fizyczne wejścia (AltGr liczy się jako dwa).",
   "ui.native_remap.function_keys": "Klawisze funkcyjne F13–F24",

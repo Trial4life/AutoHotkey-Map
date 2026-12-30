@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "Bereits neu belegt",
   "ui.native_remap.already_remapped_other_layout": "Bereits in einem anderen Layout neu belegt",
   "ui.native_remap.destination_in_use": "Maustaste als Ziel bereits verwendet",
-  "ui.native_remap.choose_destination": "Ziel auf der Tastatur auswählen",
+  "ui.native_remap.choose_destination": "Zieltaste auswählen",
   "ui.native_remap.combination": "Tastenkombination",
   "ui.native_remap.combination_hint": "Nur Modifikatortasten, maximal drei physische Eingaben (AltGr zählt doppelt).",
   "ui.native_remap.function_keys": "Funktionstasten F13–F24",

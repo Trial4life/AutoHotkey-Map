@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "Ya reasignada",
   "ui.native_remap.already_remapped_other_layout": "Ya reasignada en otro diseño",
   "ui.native_remap.destination_in_use": "Botón del ratón ya utilizado como destino",
-  "ui.native_remap.choose_destination": "Seleccionar destino en el teclado",
+  "ui.native_remap.choose_destination": "Seleccionar tecla de destino",
   "ui.native_remap.combination": "Combinación de teclas",
   "ui.native_remap.combination_hint": "Solo modificadores, hasta tres entradas físicas (AltGr cuenta como dos).",
   "ui.native_remap.function_keys": "Teclas de función F13–F24",

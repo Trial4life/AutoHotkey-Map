@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "Déjà réaffectée",
   "ui.native_remap.already_remapped_other_layout": "Déjà réaffectée dans une autre disposition",
   "ui.native_remap.destination_in_use": "Bouton de souris déjà utilisé comme destination",
-  "ui.native_remap.choose_destination": "Sélectionner la destination sur le clavier",
+  "ui.native_remap.choose_destination": "Sélectionner la touche de destination",
   "ui.native_remap.combination": "Combinaison de touches",
   "ui.native_remap.combination_hint": "Modificateurs uniquement, trois entrées physiques au maximum (AltGr en compte deux).",
   "ui.native_remap.function_keys": "Touches de fonction F13–F24",

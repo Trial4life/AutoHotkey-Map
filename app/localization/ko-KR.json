@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "이미 재할당됨",
   "ui.native_remap.already_remapped_other_layout": "다른 레이아웃에서 이미 재할당됨",
   "ui.native_remap.destination_in_use": "마우스 버튼이 이미 대상으로 사용됨",
-  "ui.native_remap.choose_destination": "키보드에서 대상 키 선택",
+  "ui.native_remap.choose_destination": "대상 키 선택",
   "ui.native_remap.combination": "키 조합",
   "ui.native_remap.combination_hint": "수정 키만, 물리 입력 최대 3개(AltGr은 2개로 계산).",
   "ui.native_remap.function_keys": "기능 키 F13–F24",

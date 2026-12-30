@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "割り当て済み",
   "ui.native_remap.already_remapped_other_layout": "別のレイアウトで割り当て済み",
   "ui.native_remap.destination_in_use": "マウスボタンは割り当て先として使用済み",
-  "ui.native_remap.choose_destination": "キーボードから割り当て先を選択",
+  "ui.native_remap.choose_destination": "割り当て先のキーを選択",
   "ui.native_remap.combination": "キーの組み合わせ",
   "ui.native_remap.combination_hint": "修飾キーのみ、物理入力は最大3つ（AltGrは2つ分）。",
   "ui.native_remap.function_keys": "ファンクションキー F13–F24",

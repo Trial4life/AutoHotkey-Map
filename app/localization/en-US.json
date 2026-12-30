@@ -371,7 +371,7 @@
   "ui.native_remap.already_remapped": "Already remapped",
   "ui.native_remap.already_remapped_other_layout": "Already remapped in another layout",
   "ui.native_remap.destination_in_use": "Mouse-button destination already used",
-  "ui.native_remap.choose_destination": "Select destination from keyboard",
+  "ui.native_remap.choose_destination": "Select destination key",
   "ui.native_remap.combination": "Key combination",
   "ui.native_remap.combination_hint": "Modifiers only, up to three physical inputs (AltGr uses two).",
   "ui.native_remap.function_keys": "Function keys F13–F24",
