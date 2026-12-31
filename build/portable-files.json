@@ -25,6 +25,7 @@
   "app/core/character_output_keys.py",
   "app/core/custom_ahk_interpreter.py",
   "app/core/custom_source_editor.py",
+  "app/core/editor_foreground.py",
   "app/core/external_snippets.py",
   "app/core/fkey_trigger_identity.py",
   "app/core/hotkey_source_format.py",

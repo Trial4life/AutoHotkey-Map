@@ -568,6 +568,79 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(other),other_before)
                 print(f'Explicit Lib {family}: comment examples, next-line braces, outer declarations, byte-exact upload and negative guards PASS',flush=True)
 
+    def test_editor_bootstrap_import(self):
+        # launch.pyw initially adds only bootstrap. The shared core becomes
+        # importable later, after the shell imports snapshot_file_viewer.
+        command = "import sys; sys.path.insert(0,sys.argv[1]); import shell_core"
+        subprocess.run([sys.executable, '-I', '-B', '-c', command,
+                        str(ROOT / 'app/bootstrap')], check=True, timeout=30)
+
+    def test_editor_foreground(self):
+        from core import editor_foreground as fg
+        exe = r'C:\Editors\Code.exe'
+        doc = r'C:\Data\Main.ahk'
+        images = {2: exe, 3: r'C:\Other\Code.exe'}
+        def choose(*rows):
+            return fg._choose(rows, 1, exe, doc, images.get)
+        launched = (10, 1, 'Editor')
+        handed = (20, 2, 'Main.ahk - Visual Studio Code')
+        self.assertEqual(choose(launched, handed), launched)
+        self.assertEqual(choose(handed), handed)
+        self.assertIsNone(choose((31, 3, 'Main.ahk')))
+        self.assertIsNone(choose((32, 2, 'NotMain.ahk')))
+        self.assertIsNone(choose((33, 2, 'Main.ahk.bak')))
+        self.assertIsNone(choose((34, 2, r'C:\Other\Main.ahk')))
+        self.assertIsNone(choose(handed, (35, 2, 'Main.ahk')))
+        exact = (36, 2, doc + ' - editor')
+        self.assertEqual(choose(handed, exact), exact)
+        self.assertIsNone(fg._choose([handed], 1, None, None, images.get))
+        with patch.dict(os.environ, {'SystemRoot': r'C:\Windows'}):
+            self.assertTrue(fg._same_editor(r'C:\Windows\System32\notepad.exe',
+                r'C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe'))
+
+    def test_editor_launch_command(self):
+        from core import editor_foreground as fg
+        from core.project_source_open import source_editor_arguments
+        from unittest.mock import Mock
+        doc = Path('My Folder/Main.ahk')
+        for exe, tail in [('Code.exe', ['--goto', str(doc)+':19']),
+                          ('notepad++.exe', ['-n19', str(doc)]),
+                          ('sublime_text.exe', [str(doc)+':19']),
+                          ('notepad.exe', [str(doc)])]:
+            editor = Path('My Apps') / exe
+            args = source_editor_arguments(editor, doc, 19)
+            stub = Mock(STARTF_USESHOWWINDOW=1, CREATE_NO_WINDOW=0x08000000)
+            stub.STARTUPINFO.return_value.dwFlags = 0
+            stub.Popen.return_value.pid = 88
+            with patch.object(fg, 'subprocess', stub), patch.object(fg, 'request_foreground') as focus:
+                fg.launch_editor(args, doc)
+                self.assertEqual(stub.Popen.call_args.args[0], [str(editor), *tail])
+                self.assertFalse(stub.Popen.call_args.kwargs['shell'])
+                self.assertEqual(stub.Popen.call_args.kwargs['startupinfo'].wShowWindow, 1)
+                focus.assert_called_once_with(88, str(editor), doc)
+                focus.reset_mock()
+                stub.Popen.side_effect = OSError('launch error')
+                with self.assertRaises(OSError):
+                    fg.launch_editor(args, doc)
+                focus.assert_not_called()
+
+    def test_editor_focus_worker(self):
+        from core import editor_foreground as fg
+        from unittest.mock import Mock
+        with patch.object(fg, 'os', Mock(name='windows')) as platform, \
+                patch.object(fg.threading, 'Thread') as thread, \
+                patch.object(fg, '_activate', side_effect=OSError('denied')) as activate:
+            platform.name = 'nt'
+            fg.request_foreground(0)
+            thread.assert_not_called()
+            fg.request_foreground(105, 'editor', 'doc')
+            thread.return_value.start.assert_called_once()
+            self.assertTrue(thread.call_args.kwargs['daemon'])
+            thread.call_args.kwargs['target']()
+            activate.assert_called_once_with(105, 'editor', 'doc')
+            thread.return_value.start.side_effect = RuntimeError('shutdown')
+            fg.request_foreground(105)
+
     def test_preset_browse(self):
         """Authenticated selection returns a path only. No project or preference writes."""
         import shell_core

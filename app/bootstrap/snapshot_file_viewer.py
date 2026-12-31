@@ -13,12 +13,10 @@ import io
 import os
 from pathlib import Path
 import stat
-import subprocess
 import tempfile
 import threading
 import uuid
 import zipfile
-import time
 
 import project_store as store
 from snapshot_store import (_project_root, _snap_dir, _snapshot_file, _verify_bytes,
@@ -44,67 +42,6 @@ def _temporary_view_path(name):
         folder = Path(_view_root.name) / uuid.uuid4().hex
         folder.mkdir(mode=0o700)
         return folder / name
-
-
-def _activate_process_window(pid: int, *, timeout: float = 2.5):
-    """Best-effort native focus request. Never grab arbitrary windows or simulate input.
-
-    Windows may reject SetForegroundWindow while another application is active;
-    that is an OS policy, not a file-opening failure. This function stays in a
-    daemon thread so that the authenticated HTTP request does not block.
-    """
-    if os.name != 'nt' or not pid:
-        return
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.WinDLL('user32', use_last_error=True)
-    enum = user32.EnumWindows
-    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    enum.argtypes = [callback_type, wintypes.LPARAM]
-    enum.restype = wintypes.BOOL
-    get_pid = user32.GetWindowThreadProcessId
-    get_pid.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    get_pid.restype = wintypes.DWORD
-    visible = user32.IsWindowVisible
-    visible.argtypes = [wintypes.HWND]
-    visible.restype = wintypes.BOOL
-    window_text_length = user32.GetWindowTextLengthW
-    window_text_length.argtypes = [wintypes.HWND]
-    window_text_length.restype = ctypes.c_int
-    show = user32.ShowWindowAsync
-    show.argtypes = [wintypes.HWND, ctypes.c_int]
-    show.restype = wintypes.BOOL
-    foreground = user32.SetForegroundWindow
-    foreground.argtypes = [wintypes.HWND]
-    foreground.restype = wintypes.BOOL
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        windows = []
-        def visit(hwnd, _):
-            owner = wintypes.DWORD()
-            get_pid(hwnd, ctypes.byref(owner))
-            if owner.value == pid and visible(hwnd) and window_text_length(hwnd):
-                windows.append(hwnd)
-                return False
-            return True
-        visit_callback = callback_type(visit)
-        enum(visit_callback, 0)
-        if windows:
-            hwnd = windows[0]
-            show(hwnd, 9)   # SW_RESTORE: unminimize/show without synthetic keystrokes
-            foreground(hwnd) # the OS may refuse focus stealing; do not override it
-            return
-        time.sleep(0.06)
-
-
-def _request_viewer_foreground(pid):
-    if os.name == 'nt' and isinstance(pid, int) and pid > 0:
-        def safe_focus():
-            try:
-                _activate_process_window(pid)
-            except (OSError, ValueError, AttributeError):
-                pass # a focus denial must not report the already-opened file as failed
-        threading.Thread(target=safe_focus, name='snapshot-viewer-focus', daemon=True).start()
 
 
 def _launch_passive_document(path):
@@ -149,7 +86,8 @@ def _launch_passive_document(path):
             pid = int(kernel.GetProcessId(request.hProcess))
         finally:
             kernel.CloseHandle(request.hProcess)
-        _request_viewer_foreground(pid)
+        from core.editor_foreground import request_foreground
+        request_foreground(pid)
 
 
 def _launch_viewer(path: Path):
@@ -160,6 +98,7 @@ def _launch_viewer(path: Path):
         return 'default'
     # Do not use file associations for AHK, scripts, executables or unknown types.
     from core.custom_source_editor import checked_editor_executable
+    from core.editor_foreground import launch_editor
     from app_preferences import read_preferences
     windows = Path(os.environ.get('SystemRoot', r'C:\Windows'))
     notepad = windows / 'System32' / 'notepad.exe'
@@ -167,16 +106,7 @@ def _launch_viewer(path: Path):
     editor = checked_editor_executable(configured) if configured else notepad
     if not editor.is_file():
         raise store.ProjectError('No safe text editor is available for this file')
-    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    startup = subprocess.STARTUPINFO()
-    startup.dwFlags |= getattr(subprocess, 'STARTF_USESHOWWINDOW', 1)
-    startup.wShowWindow = 1 # SW_SHOWNORMAL: request a visible editor window
-    process = subprocess.Popen(
-        [str(editor), str(path)], shell=False, stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=flags, startupinfo=startup,
-    )
-    _request_viewer_foreground(process.pid)
+    launch_editor([str(editor), str(path)], path)
     return 'editor'
 
 

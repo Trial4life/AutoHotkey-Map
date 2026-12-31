@@ -1,4 +1,4 @@
-"""Open an existing project-local .ahk source in Windows Notepad, never execute .ahk.
+"""Open an existing project-local .ahk source in the selected editor, never execute .ahk.
 
 Only used on an explicit user click sent by the currently displayed Map.
 The local authenticated server supplies the registered project ID; the browser
@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
-import subprocess
+from core.editor_foreground import launch_editor
 from project_store import ProjectError, _id, _read_registry, _project, _folder
 from core.project_transactions import _path, TransactionError
 from core.custom_source_editor import checked_editor_executable
@@ -72,7 +72,6 @@ def open_project_source(pid: str, file: str, line: int | None = None) -> dict:
     configured=(read_preferences() or {}).get('editor_executable')
     editor=checked_editor_executable(configured) if configured else notepad
     args=source_editor_arguments(editor,path,line)
-    subprocess.Popen(args,shell=False,stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    launch_editor(args, path)
     return {'opened':True, 'editor_name':editor.stem, 'line_requested':line,
             'line_forwarded':line is not None and args[1:] != [str(path)]}
