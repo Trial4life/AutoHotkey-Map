@@ -1,0 +1,110 @@
+[
+  {
+    "id": "message",
+    "group": "basic",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "text",
+        "label": "content",
+        "sample": "Hello!",
+        "default": "",
+        "multi": true
+      }
+    ]
+  },
+  {
+    "id": "wait",
+    "group": "basic",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "integer",
+        "label": "ms",
+        "sample": "500",
+        "default": "500",
+        "min": 1,
+        "max": 3600000
+      }
+    ]
+  },
+  {
+    "id": "text",
+    "group": "input",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "text",
+        "label": "content",
+        "sample": "Hello!",
+        "default": "",
+        "multi": true
+      }
+    ]
+  },
+  {
+    "id": "keys",
+    "group": "input",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "sequence",
+        "label": "sequence",
+        "sample": "^c{Tab}",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "id": "app",
+    "group": "open",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "app",
+        "label": "path",
+        "sample": "C:\\Windows\\notepad.exe",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "id": "file",
+    "group": "open",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "file",
+        "label": "path",
+        "sample": "C:\\Docs\\Notes.txt",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "id": "folder",
+    "group": "open",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "folder",
+        "label": "path",
+        "sample": "C:\\Docs",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "id": "web",
+    "group": "open",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "web",
+        "label": "url",
+        "sample": "https://example.org",
+        "default": ""
+      }
+    ]
+  }
+]

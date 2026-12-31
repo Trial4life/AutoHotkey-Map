@@ -253,7 +253,7 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 .segmentedChoice button:disabled{opacity:.5;cursor:default}
 .segmentedChoice button[aria-pressed="true"]{opacity:1;color:#f2f8ff;background:#274966;box-shadow:inset 0 0 0 1px #416586}
 #hotkeyViews{margin-left:auto}
-.hotkeyToolbar button:focus-visible,#hotkeyChooser :focus-visible{outline:2px solid #8cc4ff;outline-offset:2px}
+.hotkeyToolbar button:focus-visible,:is(#hotkeyChooser,#sendPicker) :focus-visible{outline:2px solid #8cc4ff;outline-offset:2px}
 #hotkeyPrefixes,#hotkeyModifiers{display:flex;align-items:center;gap:9px;color:#a6bad0}
 #hotkeyPrefixes{min-width:0;margin-right:-5px}
 #hotkeyChange,#hotkeyPrefixes button,#hotkeyModifiers button{background:#24374a;border:1px solid #47627b;border-bottom-width:2px;color:#edf6ff;border-radius:6px;cursor:pointer;font-family:inherit;font-weight:600;font-size:13px;line-height:18px;padding:4px 8px;white-space:nowrap}
@@ -264,8 +264,8 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #hotkeyViewHint{position:absolute;top:calc(100% + 4px);left:0;max-width:min(100%,370px);border:1px solid #926b35;padding:9px 12px;border-radius:7px;background:#2e261e;color:#ffe1b8;box-shadow:0 6px 16px #0005;font-size:13px;line-height:1.45;z-index:3}
 #hotkeyAlert:not(:hover):not(:focus-within) #hotkeyViewHint{clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0;border:none}
 /* Use the remap dialog's panel, heading, keyboard scale and state palette. */
-#hotkeyChooser{margin:auto;box-sizing:border-box;width:min(1010px,100vw - 40px);max-width:100%;max-height:min(94vh,100dvh - 40px);overflow:auto;color:var(--text);font:inherit}
-#hotkeyChooser::backdrop{background:rgba(4,8,12,.72)}
+:is(#hotkeyChooser,#sendPicker){margin:auto;box-sizing:border-box;width:min(1010px,100vw - 40px);max-width:100%;max-height:min(94vh,100dvh - 40px);overflow:auto;color:var(--text);font:inherit}
+:is(#hotkeyChooser,#sendPicker)::backdrop{background:rgba(4,8,12,.72)}
 .hotkeyDevices{flex-wrap:wrap}
 #hotkeyModifiers{min-height:38px;flex-wrap:wrap;margin:15px 0}
 #hotkeyModifiers button{padding:7px 12px;min-width:38px}
@@ -284,7 +284,7 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #hotkeyChange.missing:hover:not(:disabled),#hotkeyModifiers .add:hover,#hotkeyReplace:hover{background:#315c82;border-color:#a4d5ff}
 #hotkeyKey{display:block;width:100%;height:auto;min-width:800px}
 #hotkeyKey.fittedMouse{min-width:0}
-#hotkeyChooser .newLayerKeyScroll{overscroll-behavior:contain}
+:is(#hotkeyChooser,#sendPicker) .newLayerKeyScroll{overscroll-behavior:contain}
 #hotkeyChooser .newLayerKey.incompatible .shape{stroke:#d48080;fill:#49292c;stroke-dasharray:none}
 #hotkeyChooser .newLayerKey.incompatible text{fill:#e2afaf}
 #hotkeyChooser .newLayerLegend .incompatible{border-color:#d48080;background:#49292c}
@@ -294,8 +294,8 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #hotkeyTrigger{font-family:var(--code-font)}
 #hotkeyTrigger[aria-invalid="true"]{border-color:#ee8982}
 #hotkeyKeyError{color:#ffb1aa;font-size:13px;margin-top:8px}
-#hotkeyChooser .hotkeyConfirm{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:nowrap}
-#hotkeyChooser .hotkeyConfirm button{height:34px;box-sizing:border-box;white-space:nowrap}
+:is(#hotkeyChooser,#sendPicker) .hotkeyConfirm{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:nowrap}
+:is(#hotkeyChooser,#sendPicker) .hotkeyConfirm button{height:34px;box-sizing:border-box;white-space:nowrap}
 #hotkeyReplace{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #hotkeyChooser .hotkeyConfirm button:not(#hotkeyReplace){flex-shrink:0}
 @media(max-width:600px){
@@ -305,6 +305,83 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
  #hotkeyPrefixes{gap:3px;overflow:auto}#hotkeyPrefixes button,#hotkeyChange{padding:2px 4px}
 }
 #addHotkeyCode{font-size:12px;line-height:1.45;tab-size:4;min-height:220px}.hotkeyContextInfo{color:#b8c8da;font-size:12px;border-left:2px solid #8a9cff;padding:5px 10px;margin:0 0 12px;background:#182331;border-radius:3px}
+
+
+#presetPanel[hidden],#hotkeyViews[hidden],#addHotkeyCode[hidden],#saveHotkeyEditor[hidden],#presetUse[hidden],#presetPanel [hidden]{display:none}
+#presetPanel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;height:var(--preset-height,220px);min-height:220px}
+/* Park focus on the group until Tab. Only label text should activate a field. */
+#presetPanel:focus{outline:none}
+.presetColumn>label,#presetExtra>label{align-self:flex-start;max-width:100%}
+.presetColumn{display:flex;flex-direction:column;min-width:0;min-height:0;gap:7px}
+/* Leave the native focus ring inside the scrollable column. */
+.presetColumn:first-child{overflow:auto;padding:5px;margin:-5px}
+.presetActionRow{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+#presetFilterButton{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0}
+#presetFilterButton svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#presetFilterButton[aria-pressed=true]{color:#e0f3ff;background:#284967;border-color:#76b6e4}
+#presetFilterButton[aria-pressed=true] svg{fill:#76b6e44d}
+#presetFilters{width:420px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);margin:auto;color:var(--text);overflow:auto}
+#presetFilters::backdrop{background:#04080cb8}
+#presetFilterHeading{margin:0 0 12px;font-size:18px}
+#presetFilterOptions{max-height:45vh;overflow:auto}
+#presetFilterOptions label{display:flex;align-items:center;gap:10px;padding:9px 7px;border-radius:6px;cursor:pointer;font:13px Inter,Segoe UI,Arial,sans-serif;color:var(--text)}
+#presetFilterOptions label:hover{background:#203346}
+#presetFilterOptions input[type=checkbox]{width:15px;height:15px;flex:none;margin:0;padding:0;accent-color:#679dcc}
+#presetFilters .modalActions{flex-wrap:wrap;margin-top:16px}
+#presetFilterClear{margin-right:auto}
+#presetFilterClear:disabled{opacity:.42;cursor:default}
+.presetIconField{position:relative;min-width:0;flex:1}
+.presetIconField::after{content:'';position:absolute;right:13px;top:14px;width:6px;height:6px;border:solid #a6bdd1;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+#presetPanel #presetAction{padding:0 32px;cursor:pointer}
+#presetPanel #presetAction[aria-expanded=false]{caret-color:transparent}
+#presetPanel #presetAction[aria-expanded=true]{cursor:text}
+#presetList{box-sizing:border-box;position:fixed;inset:auto;z-index:10000;overflow:auto;overscroll-behavior:contain;margin:0;padding:4px;background:#111b26;color:var(--text);border:1px solid #405669;border-radius:9px;box-shadow:0 10px 24px #0007;font:13px/1.3 Inter,Segoe UI,Arial,sans-serif}
+#presetList>div{display:flex;align-items:center;gap:9px;min-height:32px;padding:5px 9px;border-radius:5px;cursor:pointer}
+#presetList .groupStart:not(:first-child){margin-top:5px;box-shadow:0 -3px 0 -2px #334658}
+#presetList svg{width:16px;height:16px;flex:none;color:#b9d6f1;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#presetList small{margin-left:auto;color:var(--muted);font-size:11px}
+#presetList [aria-selected=true]>span{font-weight:650;color:#cde7ff}
+#presetList .highlight{background:#294760}
+#presetList small{font-weight:400}
+#presetList [role=status]{color:var(--muted);cursor:default}
+.presetTools{display:flex;align-items:center;gap:6px}
+.presetTools button{height:36px;flex:none;display:grid;place-items:center;white-space:nowrap}
+#sendKeyboard,#sendMouse{width:36px;padding:0}
+.presetIconField svg,.presetTools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.presetIconField>svg{position:absolute;z-index:1;left:9px;top:9px;color:#a6c8e8;pointer-events:none}
+#sendPicker .sendLine{display:flex;align-items:center;gap:10px;margin:12px 0 0}
+#sendDraft{flex:1;min-width:0;height:36px;font:13px var(--code-font)}
+#sendError{margin-right:auto;white-space:normal;color:#ffb1aa;font-size:12px}
+#sendGrid{display:block;width:100%;height:auto;min-width:800px}
+#sendGrid.fittedMouse{min-width:0;max-width:100%;max-height:100%}
+#sendGrid .newLayerKey .shape{fill:#1b2936;stroke:#506579}
+#sendGrid .newLayerKey text{fill:#dfebf7}
+#sendGrid text.secondaryLabel,#sendGrid text.ahkmapVirtualIndicator,
+#hotkeyKey text.secondaryLabel,#hotkeyKey text.ahkmapVirtualIndicator{fill:var(--muted);font:600 10px Inter,Segoe UI,Arial,sans-serif;pointer-events:none}
+:is(#sendGrid,#hotkeyKey) text.mouseNativeRemapBadge{fill:#b9d8ef}
+#sendGrid .newLayerKey.blocked{opacity:.35}
+#sendGrid .selectable:is(:hover,:focus) .shape{fill:#294963;stroke:#9bcfff}
+
+#presetExtra{display:contents}
+#presetAction,#presetInput{width:100%;min-width:0;height:36px;font:inherit;font-size:13px}
+
+#presetText{flex:1;min-height:60px;resize:none;font:inherit;font-size:13px;line-height:1.45}
+#presetPanel [aria-invalid=true]{border-color:#d28383}
+#presetPreview{flex:1;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;padding:12px;margin:0;background:#0b141e;border:1px solid var(--line);border-radius:8px;color:#c5e1f8;font:12px/1.5 var(--code-font)}
+#presetPreview.empty{font-size:13px;font-family:inherit;color:var(--muted)}
+#presetPreview.invalid{color:#ffb1aa}
+#presetConfirm{margin:auto;color:var(--text);max-width:calc(100vw - 40px)}
+#presetConfirm::backdrop{background:#04080cb8}
+#presetQuestion{margin:0 0 20px;font-size:17px}
+#addHotkeyModal .hotkeyToolbar{overflow:visible}
+#addHotkeyModal #hotkeyPrefixes{overflow:auto}
+@media(max-width:600px){
+  #presetPanel{grid-template-columns:1fr;grid-template-rows:auto minmax(105px,1fr);height:auto;min-height:300px}
+  #presetText{height:74px}
+  #addHotkeyModal .modalActions{flex-wrap:wrap}
+  #hotkeyModes button,#hotkeyViews button{padding:0 5px}
+  #addHotkeyModal .hotkeyToolbar{height:auto;min-height:34px;flex-wrap:wrap}
+}
 
 /* Step 9A: editor mouse in pixel, native to the keyboard configurator visual system. */
 #mouseConfigurator{z-index:920}

@@ -55,6 +55,7 @@ from core.custom_ahk_interpreter import choose_ahk_executable
 from project_process_manager import LaunchError, ManagedProjects
 from windows_startup import set_windows_startup, startup_status, _is_windows
 from native_folder_picker import choose_folder
+from core.native_executable_picker import choose_file
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 APP_UI = APP_ROOT / "app" / "ui"
@@ -348,7 +349,7 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
             self._json({"closing":True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
-        accepted={'projects/native-remap-write','projects/visual-output-write','projects/visual-layer-write','settings/hotkey-view','settings/update','settings/session','settings/auto-restart','settings/highlight-outputs','settings/windows-startup','settings/editor-choose','settings/editor-reset','settings/ahk-choose','settings/ahk-reset','projects/check-name','projects/create','projects/select','projects/rename','projects/settings',
+        accepted={'projects/preset-browse','projects/native-remap-write','projects/visual-output-write','projects/visual-layer-write','settings/hotkey-view','settings/update','settings/session','settings/auto-restart','settings/highlight-outputs','settings/windows-startup','settings/editor-choose','settings/editor-reset','settings/ahk-choose','settings/ahk-reset','projects/check-name','projects/create','projects/select','projects/rename','projects/settings',
                   'projects/inspect-archive','projects/import-archive','projects/import-legacy','projects/legacy-pick-folder','projects/snapshot-create','projects/snapshot-list','projects/snapshot-verify','projects/snapshot-preview','projects/snapshot-open-file','projects/snapshot-delete','projects/snapshot-rename','projects/snapshot-restore','projects/analyze','projects/open-folder','projects/open-source','projects/delete','projects/forget-unavailable',
                   'projects/managed-start','projects/managed-stop','projects/managed-apply','projects/managed-restart','projects/managed-switch','projects/context-apps','projects/context-create','projects/include-scan','projects/include-add','projects/include-sync','projects/include-upload','projects/v2-include-scan','projects/v2-include-sync','projects/v2-include-upload','projects/hotkey-write','projects/keymap-output-write','projects/v2-keymap-output-write','projects/snippet-write','projects/v2-hotstring-preview','projects/v2-hotstring-write','projects/v2-hotkey-preview','projects/v2-hotkey-write','projects/v2-file-hotkey-write','projects/v2-static-hotkey-write','projects/v2-file-create','projects/v1-file-create','projects/layout-write','projects/layout-create','projects/layout-remove','projects/device-select'}
         if action not in accepted:
@@ -364,13 +365,16 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
             # Native file dialogs are user interactions, NOT project writes.
             # Never hold project_lock across the dialog's OS message loop:
             # doing so would block all Map API requests for the entire wait.
-            if action in ('settings/editor-choose','settings/ahk-choose','projects/legacy-pick-folder'):
+            if action in ('projects/preset-browse','settings/editor-choose','settings/ahk-choose','projects/legacy-pick-folder'):
                 if self.headers.get('Content-Type') != 'application/json':
                     raise ProjectError('Expected JSON request')
                 value=json.loads(content)
                 if not isinstance(value,dict):
                     raise ProjectError('Invalid request')
-                if action=='settings/editor-choose':
+                if action=='projects/preset-browse':
+                    if set(value) != {'kind'} or value['kind'] not in ('app','file','folder'):
+                        raise ProjectError('Expected a preset target type only')
+                elif action=='settings/editor-choose':
                     if value:raise ProjectError('Editor selection takes no browser path')
                 elif action=='projects/legacy-pick-folder':
                     if value:raise ProjectError('Folder selection takes no browser path')
@@ -382,17 +386,24 @@ class ShellHandler(http.server.BaseHTTPRequestHandler):
                 if not self.server.picker_lock.acquire(blocking=False):
                     raise ProjectError('Another native picker is already in progress')
                 try:
-                    chosen=(choose_editor_executable() if action=='settings/editor-choose'
-                            else choose_folder((json.loads((LOCALES / (read_preferences() or {}).get('language','en-US')).with_suffix('.json').read_text('utf-8')).get('legacy_path','Select source folder')))
-                              if action=='projects/legacy-pick-folder'
-                            else choose_ahk_executable(value['family']))
+                    if action=='projects/preset-browse':
+                        kind=value['kind']
+                        language=(read_preferences() or {}).get('language','en-US')
+                        labels=json.loads((LOCALES.parent / (language+'.json')).read_text('utf-8'))
+                        title=labels['ui.preset.'+kind]
+                        chosen=choose_folder(title) if kind=='folder' else choose_file(title,programs_only=kind=='app')
+                    else:
+                        chosen=(choose_editor_executable() if action=='settings/editor-choose'
+                                else choose_folder((json.loads((LOCALES / (read_preferences() or {}).get('language','en-US')).with_suffix('.json').read_text('utf-8')).get('legacy_path','Select source folder')))
+                                  if action=='projects/legacy-pick-folder'
+                                else choose_ahk_executable(value['family']))
                     with self.server.project_lock:
                         if self.server.shutdown_pending:
                             return self._json({'error':'The Map is shutting down'},409)
                         if action=='settings/editor-choose':
                             result=({'cancelled':True} if chosen is None else
                                     set_editor_executable(chosen))
-                        elif action=='projects/legacy-pick-folder':
+                        elif action in ('projects/legacy-pick-folder','projects/preset-browse'):
                             # NO file I/O: the existing import-legacy path is
                             # the only writer and still validates the folder.
                             result=({'cancelled':True} if chosen is None else {'path':chosen})

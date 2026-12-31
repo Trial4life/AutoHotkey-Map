@@ -210,6 +210,282 @@ class BrowserContracts(unittest.TestCase):
                         finally:page.close()
             finally:browser.close()
 
+    def test_command_presets(self):
+        """Preview, reject and adopt an action without writing the project."""
+        from contracts import seed_body_edits, named_hotkey_entry
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        seed_body_edits(root, family)
+                        html, data, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width': 1100, 'height': 820})
+                        errors = []
+                        page.on('pageerror', lambda e: errors.append(str(e)))
+                        try:
+                            page.set_content(html, wait_until='load')
+                            page.evaluate("""() => {
+                                window.requests = [];
+                                window.__AHKMAP_PREVIEW_ACTION__ = (a,p) => requests.push(p);
+                                setGeneralSettings({language:'it-IT'});
+                                openAddHotkeyModal(null);
+                            }""")
+                            tab = page.locator('#hotkeyPresetMode')
+                            use = page.locator('#presetUse')
+                            actions = page.locator('#presetAction')
+                            value = page.locator('#presetInput')
+                            text = page.locator('#presetText')
+                            output = page.locator('#presetPreview')
+                            code = page.locator('#addHotkeyCode')
+                            close = page.locator('#addHotkeyCancel')
+                            def check_parameter_label():
+                                label = page.locator('#presetParam')
+                                field = page.locator('#' + label.get_attribute('for'))
+                                bounds = label.bounding_box()
+                                column = label.locator('..').bounding_box()
+                                x = column['x'] + column['width'] - 18
+                                self.assertLess(bounds['x'] + bounds['width'], x)
+                                page.mouse.click(x, bounds['y'] + bounds['height'] / 2)
+                                expect(field).not_to_be_focused()
+                                label.click()
+                                expect(field).to_be_focused()
+
+                            tab.click()
+                            expect(page.locator('#presetPanel')).to_be_focused()
+                            expect(actions).not_to_be_focused()
+                            page.keyboard.press('Tab')
+                            expect(actions).to_be_focused()
+                            check_parameter_label()
+                            menu = page.locator('#presetList')
+                            self.assertTrue(actions.evaluate('el => el.selectionStart === el.selectionEnd'))
+                            page.locator('#presetActionLabel').click()
+                            expect(menu).to_be_hidden()
+                            button = page.locator('#presetFilterButton')
+                            filters = page.locator('#presetFilters')
+                            clear = page.locator('#presetFilterClear')
+                            apply_filters = page.locator('#presetFilterApply')
+                            button.click()
+                            expect(clear).to_be_disabled()
+                            filters.locator('[value="input"]').check()
+                            filters.locator('[value="open"]').check()
+                            expect(clear).to_be_enabled()
+                            apply_filters.click()
+                            expect(button).to_have_attribute('aria-pressed', 'true')
+                            expect(menu.locator('[role=option]')).to_have_count(6)
+                            actions.fill('Sleep')
+                            expect(menu.locator('[role=status]')).to_be_visible()
+                            actions.press('Escape')
+                            expect(actions).to_have_value('Mostra messaggio')
+                            button.click()
+                            filters.locator('[value="input"]').uncheck()
+                            page.locator('#presetFilterCancel').click()
+                            button.click()
+                            expect(filters.locator('input:checked')).to_have_count(2)
+                            clear.click()
+                            expect(filters).to_be_hidden()
+                            expect(button).to_have_attribute('aria-pressed', 'false')
+                            expect(menu).to_be_hidden()
+                            expect(actions).to_have_value('Mostra messaggio')
+                            button.click()
+                            expect(clear).to_be_disabled()
+                            expect(filters.locator('input:checked')).to_have_count(0)
+                            page.locator('#presetFilterCancel').click()
+                            actions.click()
+                            expect(menu.locator('[role=option]')).to_have_count(8)
+                            expect(menu.locator('.highlight')).to_have_count(0)
+                            expect(menu.locator('[aria-selected=true] small')).to_have_css('font-weight', '400')
+                            menu.locator('[data-action="text"]').hover()
+                            expect(menu.locator('.highlight')).to_have_count(1)
+                            page.locator('#presetActionLabel').hover()
+                            expect(menu.locator('.highlight')).to_have_count(0)
+                            actions.press('ArrowDown')
+                            expect(menu.locator('.highlight')).to_have_count(1)
+                            actions.press('Escape')
+                            # Exercise overflow without shipping extra actions.
+                            page.evaluate("""() => {
+                                const items=commandPresets.catalog;
+                                for(let i=0;i<5;i++)items.push({...items[0],id:'overflow'+i});
+                            }""")
+                            actions.click()
+                            expect(menu.locator('[role=option]')).to_have_count(13)
+                            self.assertTrue(menu.evaluate("""list => {
+                                const box=list.getBoundingClientRect();
+                                const modal=document.querySelector('#addHotkeyModal > .modalBox').getBoundingClientRect();
+                                return list.scrollHeight>list.clientHeight &&
+                                    box.top>=modal.top-1 && box.bottom<=modal.bottom+1 &&
+                                    box.bottom<=list.children[9].getBoundingClientRect().bottom;
+                            }"""))
+                            actions.press('ArrowUp')
+                            expect(menu.locator('.highlight')).to_have_attribute('data-action','overflow4')
+                            actions.press('Escape')
+                            page.evaluate('() => {commandPresets.catalog.length=8;}')
+                            actions.click()
+                            expect(menu.locator('[role=option]')).to_have_count(8)
+                            expect(menu.locator('svg path')).to_have_count(8)
+                            expect(menu.locator('svg').first).to_be_visible()
+                            actions.fill('Apri')
+                            expect(menu.locator('[role=option]')).to_have_count(4)
+                            actions.fill('no-such-action')
+                            expect(menu.locator('[role=status]')).to_be_visible()
+                            actions.press('Escape')
+                            expect(menu).to_be_hidden()
+                            expect(actions).to_have_value('Mostra messaggio')
+                            actions.click()
+                            actions.fill('Sleep')
+                            actions.press('Enter')
+                            expect(actions).to_have_value('Attendi')
+                            expect(value).to_have_value('500')
+                            actions.click()
+                            menu.locator('[data-action="message"]').click()
+                            expect(text).to_be_visible()
+                            expect(use).to_have_text('Usa nell’editor')
+                            expect(use).to_be_disabled()
+                            sample = 'café "50%", ` ; ^+ <b>\nnext'
+                            text.fill(sample)
+                            expect(page.locator('#copyHotkeySnippet')).to_be_disabled()
+                            self.assertEqual(output.locator('b').count(), 0)
+                            self.assertIn('`nnext', output.text_content())
+                            self.assertIn('`` `; ^+', output.text_content())
+                            use.click()
+                            expect(code).to_be_focused()
+                            self.assertTrue(code.input_value().startswith('MsgBox, % ' if family=='v1' else 'MsgBox('))
+                            expect(page.locator('#saveHotkeyEditor')).to_be_disabled()
+                            close.click()
+                            rel = 'AHK/Hotkeys/BodyTrial.ahk'
+                            entry = named_hotkey_entry(data, rel, '^a')
+                            page.evaluate("e=>openEditHotkeyModal(e)", entry)
+                            page.locator('#hotkeyFullView').click()
+                            original = code.input_value()
+                            tab.click()
+                            expect(text).to_have_value('')
+                            for action, bad, good in (
+                                ('app', 'test.exe /q', r'C:\Some App\test.exe'),
+                                ('folder', '..', r'C:\Some App'),
+                                ('file', 'relative.txt', r'C:\Some App\a.txt'),
+                                ('web', 'javascript:1', 'https://example.org'),
+                                ('text', '', sample), ('keys', ' ', '^c{Tab}'),
+                                ('wait', '3600001', '250'),
+                            ):
+                                actions.click()
+                                menu.locator(f'[data-action="{action}"]').click()
+                                expect(menu).to_be_hidden()
+                                check_parameter_label()
+                                if action in ('app','folder','file'):
+                                    expect(page.locator('#presetBrowse')).to_be_visible()
+                                if action=='keys':
+                                    picker = page.locator('#sendPicker')
+                                    draft = page.locator('#sendDraft')
+                                    apply = page.locator('#sendApply')
+                                    keyboard = page.locator('#sendKeyboardTab')
+                                    mouse = page.locator('#sendMouseTab')
+                                    # Exercise the actual role flag, independent of the printed label.
+                                    page.evaluate("""() => {
+                                        const alt=KEYBOARD_LAYOUT.keys.find(k=>k.input==='RAlt');
+                                        alt.alt_gr=true;
+                                        const f=KEYBOARD_LAYOUT.keys.find(k=>k.input==='F1');
+                                        f.secondary_label='Aux';
+                                        DATA.native_remap_state.active_rows.push({
+                                            physical:f.physical_id,source:'F1',target:'F19',native_target:'F19'});
+                                        const btn=DATA.mouse_layout.controls.find(k=>k.input==='RButton');
+                                        btn.secondary_label='Test';
+                                        DATA.native_remap_state.mouse.active_rows.push({
+                                            physical:btn.id,source:'RButton',target:'F20',native_target:'F20'});
+                                    }""")
+                                    page.locator('#sendKeyboard').click()
+                                    expect(page.locator('#sendGrid [data-send="{F19}"] .secondaryLabel')).to_have_text('Aux')
+                                    expect(page.locator('#sendGrid [data-send="{F19}"] .ahkmapVirtualIndicator')).to_be_visible()
+                                    page.locator('#sendGrid [data-send="^!"]').first.click()
+                                    expect(draft).to_have_value('^!')
+                                    mouse.click()
+                                    expect(page.locator('#sendGrid [data-send="{F20}"] .secondaryLabel')).to_have_text('Test')
+                                    expect(page.locator('#sendGrid [data-send="{F20}"] .mouseNativeRemapBadge')).to_be_visible()
+                                    page.locator('#sendCancel').click()
+                                    page.evaluate("""() => {
+                                        KEYBOARD_LAYOUT.keys.find(k=>k.input==='RAlt').alt_gr=false;
+                                        DATA.native_remap_state.active_rows.pop();
+                                        DATA.native_remap_state.mouse.active_rows.pop();
+                                    }""")
+                                    page.locator('#sendKeyboard').click()
+                                    expect(page.locator('#sendGrid [data-send="^!"]')).to_have_count(0)
+                                    page.locator('#sendCancel').click()
+                                    value.fill('ab')
+                                    value.evaluate('el=>el.setSelectionRange(1,1)')
+                                    initial_preview = output.text_content()
+                                    page.locator('#sendKeyboard').click()
+                                    expect(keyboard).to_have_attribute('aria-pressed', 'true')
+                                    page.locator('#sendGrid [data-send="{Tab}"]').click()
+                                    expect(draft).to_have_value('a{Tab}b')
+                                    mouse.click()
+                                    page.locator('#sendGrid [data-send="{LButton}"]').click()
+                                    expect(draft).to_have_value('a{Tab}{LButton}b')
+                                    expect(value).to_have_value('ab')
+                                    self.assertEqual(output.text_content(), initial_preview)
+                                    keyboard.click()
+                                    expect(draft).to_have_value('a{Tab}{LButton}b')
+                                    apply.click()
+                                    expect(picker).to_be_hidden()
+                                    expect(value).to_be_focused()
+                                    expect(value).to_have_value('a{Tab}{LButton}b')
+                                    for cancel in ('button', 'escape', 'outside'):
+                                        value.evaluate('el=>el.setSelectionRange(1,el.value.length-1)')
+                                        page.locator('#sendMouse').click()
+                                        expect(mouse).to_have_attribute('aria-pressed', 'true')
+                                        page.locator('#sendGrid [data-send="{MButton}"]').click()
+                                        expect(draft).to_have_value('a{MButton}b')
+                                        draft.fill(' ')
+                                        expect(apply).to_be_disabled()
+                                        if cancel=='button':
+                                            page.locator('#sendCancel').click()
+                                        elif cancel=='escape':
+                                            page.keyboard.press('Escape')
+                                        else:
+                                            page.mouse.click(3,3)
+                                        expect(picker).to_be_hidden()
+                                        expect(value).to_be_visible()
+                                        expect(value).to_have_value('a{Tab}{LButton}b')
+                                if action=='text':
+                                    text.fill(sample)
+                                    self.assertIn('`` `; ^+', output.text_content())
+                                field = text if action == 'text' else value
+                                field.fill(bad)
+                                expect(use).to_be_disabled()
+                                field.fill(good)
+                                expect(use).to_be_enabled()
+                                self.assertEqual(output.text_content().count('^a::'), 1)
+                            expected = output.text_content()
+                            self.assertIn('Sleep, 250' if family=='v1' else 'Sleep(250)', expected)
+                            expect(page.locator('#saveHotkeyEditor')).to_be_disabled()
+                            value.press('Control+Enter')
+                            use.click()
+                            expect(page.locator('#presetCancel')).to_be_focused()
+                            page.locator('#presetCancel').click()
+                            page.locator('#hotkeyCodeMode').click()
+                            self.assertEqual(code.input_value(), original)
+                            tab.click()
+                            use.click()
+                            page.locator('#presetAccept').click()
+                            self.assertEqual(code.input_value(), expected)
+                            expect(page.locator('#addHotkeyFile')).to_have_value(rel)
+                            expect(page.locator('#addHotkeyName')).to_have_value('Body café')
+                            self.assertTrue(page.evaluate("""() =>
+                                !!commandPresets.generate('missing',{value:'x'},true).error &&
+                                !!commandPresets.generate('text',{value:'x'},'v1').error"""))
+                            close.click()
+                            self.assertEqual(page.evaluate('window.requests'), [])
+                            self.assertEqual(files(root), before)
+                            self.assertEqual(errors, [])
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_hotkey_without_selection(self):
         """An independent draft never inherits a filter or mutates the map."""
         import base64, gzip
@@ -251,6 +527,17 @@ class BrowserContracts(unittest.TestCase):
                             save = page.locator('#saveHotkeyEditor')
                             trigger = page.locator('#hotkeyTrigger')
                             confirm = page.locator('#hotkeyKeyApply')
+                            expect(full).to_be_enabled()
+                            full.click()
+                            expect(field).to_have_value('')
+                            expect(save).to_be_disabled()
+                            expect(page.locator('#copyHotkeySnippet')).to_be_disabled()
+                            manual = 'F21::' + ('MsgBox, Trial' if family=='v1' else 'MsgBox("Trial")')
+                            field.fill(manual)
+                            page.locator('#hotkeyBodyView').click()
+                            expect(trigger).to_have_value('F21')
+                            page.locator('#addHotkeyCancel').click()
+                            add.click()
                             expect(field).to_have_value('')
                             expect(change).to_be_enabled()
                             expect(change).to_have_css('border-top-style', 'dashed')
@@ -273,7 +560,7 @@ class BrowserContracts(unittest.TestCase):
                             first = 'MsgBox, Trial' if family=='v1' else 'MsgBox("Trial")'
                             field.fill(first)
                             expect(save).to_be_disabled()
-                            expect(full).to_be_disabled()
+                            expect(full).to_be_enabled()
                             expect(page.locator('#copyHotkeySnippet')).to_be_disabled()
                             field.press('Control+Enter')
                             change.click()

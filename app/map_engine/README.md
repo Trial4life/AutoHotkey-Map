@@ -12,6 +12,16 @@ user project.
 
 - `frontend/map.html`, `map.css`, `map.js`: original document, style and script,
   assembled into the same inline HTML before the remaining worker patches.
+  `frontend/command_presets.js` builds controls and renders the managed editor's
+  built-in actions locally. It has no project or bridge access. The editor owns
+  the trigger, wrapper and save transaction. To add an action, declare its ID,
+  group and ordered parameters in `app/templates/presets/catalog.json`. Provide
+  a body in each family's `<id>.ahk.template` and list both files in the portable
+  manifest. Localize the action, group, labels and enum choices under `ui.preset`.
+  Each parameter has an ID, type, label and string default. Use min/max for
+  integers and options for enums. The renderer replaces `{{id}}` once with
+  a validated integer or quoted literal. Never wrap slots in extra quotes.
+  Templates are trusted bundled resources. User projects supply no templates.
   `frontend/keyboard_configurator.js` contains keyboard draft rendering,
   pointer and inspector handlers, draft edits and input profile editing.
   Shared geometry, identity and dialog helpers, draft state, and keyboard

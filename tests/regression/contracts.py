@@ -568,6 +568,36 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(files(other),other_before)
                 print(f'Explicit Lib {family}: comment examples, next-line braces, outer declarations, byte-exact upload and negative guards PASS',flush=True)
 
+    def test_preset_browse(self):
+        """Authenticated selection returns a path only. No project or preference writes."""
+        import shell_core
+        import app_preferences as prefs
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), live_shell(family) as fixture:
+                _, root, _, other, origin, url = fixture
+                def snapshot():
+                    return files(root), files(other), prefs.SETTINGS.read_bytes()
+                before = snapshot()
+                def browse(payload):
+                    req = Request(url+'projects/preset-browse', data=json.dumps(payload).encode(),
+                        headers={'Origin': origin, 'X-AHKMap-Control': 'close', 'Content-Type': 'application/json'})
+                    with urlopen(req, timeout=20) as r:
+                        return json.load(r)['project']
+                with patch.object(shell_core, 'choose_file', return_value=r'C:\My App.exe') as file, \
+                     patch.object(shell_core, 'choose_folder', return_value=r'C:\My Folder') as folder:
+                    for invalid in ({}, {'kind':'unknown'}, {'kind':'app','path':'x'}):
+                        with self.assertRaises(HTTPError):
+                            browse(invalid)
+                    file.assert_not_called()
+                    folder.assert_not_called()
+                    for kind in ('app','file'):
+                        self.assertEqual(browse({'kind':kind}), {'path':file.return_value})
+                        self.assertEqual(file.call_args.kwargs, {'programs_only':kind=='app'})
+                    self.assertEqual(browse({'kind':'folder'}), {'path':folder.return_value})
+                    folder.return_value = None
+                    self.assertEqual(browse({'kind':'folder'}), {'cancelled':True})
+                self.assertEqual(before, snapshot())
+
     def test_hotkey_view_preference(self):
         """Only explicit view choices persist, independently of the project and port."""
         import app_preferences as prefs
@@ -637,7 +667,9 @@ class Contracts(unittest.TestCase):
                 self.assertIn('<svg id="hotkeyKey"', chooser)
                 self.assertNotIn('<select', chooser)
                 self.assertIn('renderMousePicker(grid,', html)
-                self.assertIn('renderPickerLegends(g,item,w,h,false,KEYBOARD_LAYOUT)', html)
+                self.assertIn('renderPickerLegends(g,item,w,h,!!alias,KEYBOARD_LAYOUT)', html)
+                self.assertIn('addPickerLabels(g,item,w,h,false,alias)', html)
+                self.assertIn('addPickerLabels(g,item,Number(item.w),Number(item.h),true,pickerAlias(item))', html)
                 for rel, scope in cases:
                     source = root / rel
                     original = source.read_bytes()
@@ -885,6 +917,30 @@ class Contracts(unittest.TestCase):
         # Importing the shared loader does not implicitly bind an actual project.
         self.assertFalse(hasattr(project_parser, 'PROJECT_ROOT'))
 
+    def test_command_preset_templates(self):
+        from core.map_engine_stage import stage_engine
+        from map_engine.map_rendering import load_html_template
+        engine = ROOT / 'app/map_engine'
+        with tempfile.TemporaryDirectory() as td:
+            staged = Path(td) / 'engine'
+            stage_engine(engine / 'build_hotkey_map.py', staged)
+            self.assertEqual(load_html_template(engine, managed=True),
+                             load_html_template(staged, managed=True))
+            folder = staged / 'presets'
+            template = folder / 'v2/message.ahk.template'
+            template.write_text('MsgBox({{missing}})', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                load_html_template(staged, managed=True)
+            template.write_text('MsgBox({{value}}) ; </script>', encoding='utf-8')
+            self.assertNotIn(' ; </script>', load_html_template(staged, managed=True))
+            path = folder / 'catalog.json'
+            items = json.loads(path.read_text('utf-8'))
+            items[0]['id'] = '../outside'
+            path.write_text(json.dumps(items), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                load_html_template(staged, managed=True)
+            self.assertNotIn('const commandPresets=', load_html_template(staged))
+
     def test_explicit_frontend_variants(self):
         from map_engine.map_rendering import load_html_template, select_frontend_variant
         engine = ROOT / 'app/map_engine'
@@ -898,6 +954,10 @@ class Contracts(unittest.TestCase):
         # all-layers base-key exception; the standalone document does not.
         self.assertNotIn('id="hotkeyBodyView"', standalone)
         self.assertNotIn('hotkeyDraft.', standalone)
+        for marker in ('const commandPresets=', 'id="presetPanel"', 'id="presetUse"'):
+            self.assertNotIn(marker, standalone)
+            self.assertEqual(managed.count(marker), 1)
+        self.assertNotIn('MAP_INLINE_COMMAND_PRESETS', managed)
         self.assertNotIn('id="hotkeyChooser"', standalone)
         self.assertIn('id="hotkeyBodyView"', managed)
         self.assertNotIn('id="ahkmapRestoreSession"', standalone)

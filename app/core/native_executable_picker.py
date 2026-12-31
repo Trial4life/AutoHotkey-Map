@@ -1,4 +1,4 @@
-"""Synchronous Win32 Explorer-style .exe chooser, owned by the active window.
+"""Synchronous Win32 Explorer-style file chooser, owned by the active window.
 
 Unlike launching a hidden PowerShell process, the native common dialog has a
 real foreground owner and does not depend on an external shell process or
@@ -48,6 +48,10 @@ class OPENFILENAMEW(ctypes.Structure):
 
 
 def choose_executable(title: str) -> str | None:
+    return choose_file(title, programs_only=True)
+
+
+def choose_file(title: str, *, programs_only: bool) -> str | None:
     if os.name != 'nt':
         raise ProjectError('Windows file picker is available only on Windows')
     user32 = ctypes.WinDLL('user32', use_last_error=True)
@@ -73,7 +77,7 @@ def choose_executable(title: str) -> str | None:
     ofn = OPENFILENAMEW()
     ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
     ofn.hwndOwner = owner or foreground
-    ofn.lpstrFilter = 'Windows programs (*.exe)\0*.exe\0\0'
+    ofn.lpstrFilter = 'Windows programs (*.exe)\0*.exe\0\0' if programs_only else '*.*\0*.*\0\0'
     ofn.lpstrFile = ctypes.cast(file_buffer, wintypes.LPWSTR)
     ofn.nMaxFile = len(file_buffer)
     ofn.lpstrTitle = title

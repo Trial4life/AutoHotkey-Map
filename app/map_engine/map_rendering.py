@@ -63,9 +63,43 @@ def select_frontend_variant(source: str, *, kind: str, managed: bool) -> str:
 
 
 _SCRIPT_FRAGMENTS = (
+    ("/* MAP_INLINE_COMMAND_PRESETS */", "command_presets.js"),
     ("/* MAP_INLINE_KEYBOARD_CONFIGURATOR */", "keyboard_configurator.js"),
     ("/* MAP_INLINE_MOUSE_CONFIGURATOR */", "mouse_configurator.js"),
 )
+
+
+def _preset_data(engine: Path) -> str:
+    """Load trusted body templates in a source checkout or staged engine."""
+    folder = engine / "presets"
+    if not folder.is_dir():
+        folder = engine.parent / "templates" / "presets"
+    catalog = json.loads((folder / "catalog.json").read_text("utf-8"))
+    seen = set()
+    for item in catalog:
+        name = item["id"]
+        if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in seen:
+            raise ValueError("Invalid preset ID")
+        seen.add(name)
+        fields = set()
+        for spec in item["parameters"]:
+            key, kind = spec["id"], spec["type"]
+            if not re.fullmatch("[a-z][a-z0-9_]*", key) or key in fields:
+                raise ValueError("Invalid preset field")
+            fields.add(key)
+            if kind not in {"text", "integer", "enum", "sequence", "app", "file", "folder", "web"}:
+                raise ValueError("Unknown preset type")
+            if kind == "enum" and spec["default"] not in spec["options"]:
+                raise ValueError("Invalid preset option")
+            if kind == "integer" and not spec["min"] <= int(spec["default"]) <= spec["max"]:
+                raise ValueError("Invalid preset bounds")
+        for family in ("v1", "v2"):
+            body = (folder / family / (name + ".ahk.template")).read_text("utf-8").rstrip("\n")
+            slots = re.findall(r"{{([a-z][a-z0-9_]*)}}", body)
+            if not fields or set(slots) != fields or body.count("{{") != len(slots) or body.count("}}") != len(slots):
+                raise ValueError(f"Preset fields differ in {family}/{name}")
+            item[family] = body
+    return json.dumps(catalog, separators=(",", ":")).replace("<", r"\u003c")
 
 
 def load_frontend_script(frontend: Path, *, managed: bool) -> str:
@@ -78,7 +112,13 @@ def load_frontend_script(frontend: Path, *, managed: bool) -> str:
         if any(marker in fragment for marker, _ in _SCRIPT_FRAGMENTS):
             raise RuntimeError(f"Nested Map script slot in {filename}")
         source = source.replace(slot, fragment, 1)
-    return select_frontend_variant(source, kind="js", managed=managed)
+    script = select_frontend_variant(source, kind="js", managed=managed)
+    if managed:
+        marker = "/* MAP_PRESET_DATA */"
+        if script.count(marker) != 1:
+            raise RuntimeError("Missing or repeated preset catalog slot")
+        script = script.replace(marker, _preset_data(frontend.parent))
+    return script
 
 
 def load_html_template(engine_dir: Path, *, managed: bool = False) -> str:

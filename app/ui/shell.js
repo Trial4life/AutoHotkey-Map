@@ -1730,7 +1730,18 @@ if(projectSelectionPending){
    // managed operations. Output events still require physical-key resolution,
    // source/layout SHA-256, stage validation and rollback on the server.
    if(items.some(p=>p.id===previewProject&&p.family==='v2') &&
-      !['native-remap-write','visual-output-write','visual-layer-write','home','app-exit','managed-restart','managed-runtime-toggle','map-refresh','preferences','session-change','auto-restart-change','highlight-outputs-change','hotkey-view-change','layout-create-write','layout-write','layout-delete-write','device-select-write','snippet-write','v2-snippet-write','v2-hotkey-write','v2-file-hotkey-write','v2-static-hotkey-write','v2-file-create','keymap-output-write','source-open','project-folder-open','context-apps-request','new-context-request','editor-choose','editor-reset','ahk-choose','ahk-reset'].includes(event.data.action))return;
+      !['native-remap-write','visual-output-write','visual-layer-write','home','app-exit','managed-restart','managed-runtime-toggle','map-refresh','preferences','session-change','auto-restart-change','highlight-outputs-change','hotkey-view-change','preset-browse','layout-create-write','layout-write','layout-delete-write','device-select-write','snippet-write','v2-snippet-write','v2-hotkey-write','v2-file-hotkey-write','v2-static-hotkey-write','v2-file-create','keymap-output-write','source-open','project-folder-open','context-apps-request','new-context-request','editor-choose','editor-reset','ahk-choose','ahk-reset'].includes(event.data.action))return;
+   if(event.data.action==='preset-browse'){
+     const {kind,request_id}=event.data,frame=event.source,project=previewProject;
+     if(!['app','file','folder'].includes(kind)||typeof request_id!=='string'||!/^[-a-zA-Z0-9_]{1,128}$/.test(request_id))return;
+     const reply=result=>{
+       if(!closed&&previewProject===project&&frame===$('preview-frame').contentWindow&&!$('preview-frame').inert)
+         frame.postMessage({app:'AutoHotkeyMap',action:'preset-browse-result',request_id,...result},'*');
+     };
+     if(closed||projectSelectionPending||hotkeyWritePending){reply({failed:true});return;}
+     void post('projects/preset-browse',{kind}).then(ack=>reply(ack.project)).catch(()=>reply({failed:true}));
+     return;
+   }
    if(event.data.action==='native-remap-write'){
      const p=event.data.params,projectId=previewProject,frameWindow=$('preview-frame').contentWindow;
      if(!p||typeof p!=='object'||!/^[-A-Za-z0-9_]{1,128}$/.test(p.request_id||''))return;

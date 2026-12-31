@@ -611,7 +611,11 @@
     <div class="modalField">
       <!-- MAP_VARIANT_MANAGED -->
       <div class="hotkeyToolbar">
-        <label for="addHotkeyCode" data-i18n="ui.ahk_code">AHK code</label>
+        <label for="addHotkeyCode" hidden data-i18n="ui.ahk_code">AHK code</label>
+        <div class="segmentedChoice" id="hotkeyModes" role="group" data-i18n-aria="ui.ahk_code">
+          <button type="button" id="hotkeyCodeMode" data-i18n="ui.preset.code" aria-pressed="true">Code</button>
+          <button type="button" id="hotkeyPresetMode" data-i18n="ui.preset.preset" aria-pressed="false">Preset</button>
+        </div>
         <span id="hotkeyPrefixes" hidden></span>
         <button type="button" id="hotkeyChange" aria-haspopup="dialog" aria-controls="hotkeyChooser" aria-expanded="false" hidden>
           <span id="hotkeyTriggerKeys" aria-hidden="true"></span>
@@ -644,6 +648,75 @@
           <button type="button" id="hotkeyReplace" class="secondaryButton" hidden></button>
           <button type="button" class="secondaryButton" id="hotkeyKeyCancel" data-i18n="ui.cancel">Cancel</button>
           <button type="button" class="actionButton" id="hotkeyKeyApply" data-i18n="ui.confirm">Confirm</button>
+        </div>
+      </dialog>
+      <div id="presetPanel" role="group" aria-labelledby="hotkeyPresetMode" tabindex="-1" hidden>
+        <div class="presetColumn">
+          <label id="presetActionLabel" data-i18n="ui.preset.action">Action</label>
+          <div class="presetActionRow">
+            <div class="presetIconField">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path id="presetIcon"/></svg>
+              <input id="presetAction" type="text" role="combobox" aria-labelledby="presetActionLabel" autocomplete="off" spellcheck="false"
+                     aria-controls="presetList" aria-expanded="false" aria-autocomplete="list" data-i18n-placeholder="ui.preset.search">
+              <div id="presetList" role="listbox" aria-labelledby="presetActionLabel" popover="manual" hidden></div>
+            </div>
+            <button type="button" class="secondaryButton" id="presetFilterButton" aria-haspopup="dialog"
+                    aria-controls="presetFilters" aria-pressed="false" data-i18n-aria="ui.preset.filter" data-i18n-title="ui.preset.filter">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4H21L14 12V19L10 21V12Z"/></svg>
+            </button>
+          </div>
+          <dialog id="presetFilters" class="modalBox" aria-labelledby="presetFilterHeading">
+            <h3 id="presetFilterHeading" data-i18n="ui.preset.filter">Filter by category</h3>
+            <div id="presetFilterOptions"></div>
+            <div class="modalActions">
+              <button type="button" class="secondaryButton" id="presetFilterClear" data-i18n="ui.preset.clear" disabled>Clear filters</button>
+              <button type="button" class="secondaryButton" id="presetFilterCancel" data-i18n="ui.cancel">Cancel</button>
+              <button type="button" class="actionButton" id="presetFilterApply" data-i18n="ui.confirm">Confirm</button>
+            </div>
+          </dialog>
+          <label id="presetParam" for="presetText"></label>
+          <div class="presetTools" id="presetTools">
+            <input id="presetInput" type="text" autocomplete="off" spellcheck="false">
+            <button type="button" class="secondaryButton" id="presetBrowse" data-i18n="ui.editor.browse">Browse…</button>
+            <button type="button" class="secondaryButton" id="sendKeyboard" data-i18n-aria="ui.keyboard" data-i18n-title="ui.keyboard">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/></svg>
+            </button>
+            <button type="button" class="secondaryButton" id="sendMouse" data-i18n-aria="ui.mouse" data-i18n-title="ui.mouse">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 2v8M5 10h14"/></svg>
+            </button>
+          </div>
+          <dialog id="sendPicker" class="modalBox" aria-labelledby="sendTitle">
+            <div class="modalHead hotkeyDevices">
+              <h2 id="sendTitle" data-i18n="ui.preset.keys">Send keystrokes</h2>
+              <div class="segmentedChoice">
+                <button type="button" id="sendKeyboardTab" data-i18n="ui.keyboard">Keyboard</button>
+                <button type="button" id="sendMouseTab" data-i18n="ui.mouse">Mouse</button>
+              </div>
+            </div>
+            <div class="newLayerKeyScroll"><div class="devicePickerFrame"><svg id="sendGrid" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+            <div class="sendLine">
+              <label for="sendDraft" data-i18n="ui.preset.sequence">AHK sequence (Send)</label>
+              <input id="sendDraft" type="text" autocomplete="off" spellcheck="false" aria-describedby="sendError">
+            </div>
+            <div class="modalActions hotkeyConfirm">
+              <span id="sendError" role="status"></span>
+              <button type="button" class="secondaryButton" id="sendCancel" data-i18n="ui.cancel">Cancel</button>
+              <button type="button" class="actionButton" id="sendApply" data-i18n="ui.confirm">Confirm</button>
+            </div>
+          </dialog>
+          <textarea id="presetText" spellcheck="false"></textarea>
+          <div id="presetExtra"></div>
+        </div>
+        <div class="presetColumn">
+          <label id="presetHeading" for="presetPreview"></label>
+          <pre id="presetPreview" tabindex="0" aria-labelledby="presetHeading"></pre>
+        </div>
+      </div>
+      <dialog id="presetConfirm" class="modalBox modalBoxSmall" aria-labelledby="presetQuestion">
+        <h3 id="presetQuestion" data-i18n="ui.preset.confirm">Replace the current code?</h3>
+        <div class="modalActions">
+          <button id="presetCancel" type="button" class="secondaryButton" data-i18n="ui.cancel">Cancel</button>
+          <button id="presetAccept" type="button" class="actionButton" data-i18n="ui.hotkey.replace">Replace</button>
         </div>
       </dialog>
       <!-- MAP_VARIANT_STANDALONE <label for="addHotkeyCode" data-i18n="ui.ahk_code">Codice AHK</label> MAP_VARIANT_END -->
@@ -705,6 +778,9 @@
       <button class="secondaryButton" id="addHotkeyCancel" type="button" data-i18n="ui.close">Chiudi</button>
       <button class="secondaryButton" id="openHotkeyFile" type="button" disabled data-i18n="ui.open_ahk_file">Apri file AHK</button>
       <button class="secondaryButton" id="copyHotkeySnippet" type="button" data-i18n="ui.copy_code">Copia codice</button>
+      <!-- MAP_VARIANT_MANAGED -->
+      <button class="actionButton" id="presetUse" type="button" hidden data-i18n="ui.preset.use">Use in editor</button>
+      <!-- MAP_VARIANT_STANDALONE  MAP_VARIANT_END -->
       <button class="actionButton" id="saveHotkeyEditor" type="button" data-i18n="ui.add_hotkey">Aggiungi hotkey</button>
     </div>
   </div>

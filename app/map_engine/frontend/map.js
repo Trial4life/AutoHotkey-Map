@@ -692,6 +692,8 @@ function splitHotkeyDraft(source,v2,entry){
   return composeHotkeyDraft(shape,trigger,body)===source?{shape,trigger,body}:null;
 }
 
+/* MAP_INLINE_COMMAND_PRESETS */
+
 // One textarea. Only the format of the wrapper survives in Body. Full source
 // holds no separate trigger or shadow copy of the previous body.
 const hotkeyDraft=(()=>{
@@ -716,7 +718,13 @@ const hotkeyDraft=(()=>{
     return value?composeHotkeyDraft(shape,value,editor.value):'';
   }
 
+  let manualStart=false,sourceAfterChoice=false;
+  function emptyDraft(){
+    return {trigger:'',body:'',shape:{before:'',after:v2()?'::{\n':'::\n',footer:v2()?'\n}':'\nreturn',
+        indent:HOTKEY_BODY_INDENT,blanks:new Map([[0,HOTKEY_BODY_INDENT]]),blank:v2()?HOTKEY_BODY_INDENT:''}};
+  }
   function project(){
+    if(manualStart&&!editor.value)return emptyDraft();
     const entry=editingHotkeyEntry;
     if(entry){
       if(entry.edit_mode!=='static_block'||!entry.source_hash||!entry.source_file_hash)return null;
@@ -729,7 +737,11 @@ const hotkeyDraft=(()=>{
     return !!editingHotkeyEntry?.v2_static_source||!!trigger.value&&!hotkeyTriggerParts(trigger.value);
   }
   function error(){
-    if(!shape)return '';
+    if(!shape){
+      if(manualStart&&!editor.value.split('\n').some(line=>/^[^;\s].*?::/.test(line.trim())))
+        return 'ui.layer.choose_key';
+      return '';
+    }
     if(!trigger.value)return 'ui.layer.choose_key';
     if(!hotkeyTriggerParts(trigger.value)&&trigger.value!==editingHotkeyEntry?.raw)return 'ui.hotkey.trigger_hint';
     if(!editor.value.trim())return 'ui.hotkey.error_empty';
@@ -751,12 +763,20 @@ const hotkeyDraft=(()=>{
     const role=names[name.slice(1)];
     return role&&/^[LR]/.test(name)?(name[0]==='L'?'<':'>')+role:null;
   }
+  function pickerAlias(item){
+    return nativeRemapForItem(item)||virtualInputForItem(item);
+  }
+  function resolveKey(item){
+    if(item.configurable===false)return '';
+    const alias=pickerAlias(item);
+    const raw=layoutItemInput(item);
+    const role=modifierDefForItem(item,raw);
+    return alias?.native_target||alias?.target||role?.token||raw;
+  }
   function input(item){
     const remap=nativeRemapForItem(item);
-    const raw=layoutItemInput(item);
-    const mod=modifierDefForItem(item,raw);
-    const key=remap?.native_target||virtualInputForItem(item)?.target||mod?.token||raw;
-    if(!key||item.configurable===false)return null;
+    const key=resolveKey(item);
+    if(!key)return null;
     const tokens=key.split('+').map(symbol);
     if(tokens.every(Boolean))return {tokens,key,fixed:!!remap};
     const value=ahkKeyName(key);
@@ -808,12 +828,40 @@ const hotkeyDraft=(()=>{
   }
   const hasKeyboard=!!(KEYBOARD_LAYOUT.geometry&&KEYBOARD_LAYOUT.keys?.length);
   const hasMouse=!!DATA.mouse_layout?.controls?.length;
-  function draw(d){
-    if(!hasKeyboard&&!hasMouse){grid.replaceChildren();return;}
-    const available=item=>!!candidate(d,item);
+  // Only the two hotkey editor pickers share these extra legends. Do not
+  // change the layer, remap or layout configurator drawings.
+  function addPickerLabels(g,item,w,h,mouse,alias){
+    const secondary=String(layoutProp(item,'secondary_label','secondaryLabel')||'');
+    if(secondary){
+      const text=document.createElementNS(NS,'text');
+      text.setAttribute('class',mouse?'secondaryLabel mouseBridge':'secondaryLabel');
+      text.setAttribute('text-anchor',mouse?'middle':'start');
+      text.setAttribute('x',String(mouse?w/2:8));
+      const y=mouse?h/2+(alias?3:12):Math.min(32,h-(alias?17:14));
+      text.setAttribute('y',String(y));
+      if(mouse){
+        const name=g.querySelector('text');
+        name.setAttribute('y',String(y-17));
+      }
+      setTrimmedTextWithTooltip(g,text,secondary,Math.max(3,Math.floor((w-10)/6)));
+      g.append(text);
+    }
+    if(!alias)return;
+    const badge=document.createElementNS(NS,'text');
+    badge.setAttribute('class',mouse?'ahkmapVirtualIndicator mouseNativeRemapBadge':'ahkmapVirtualIndicator');
+    badge.setAttribute('text-anchor','end');
+    badge.textContent='→ '+(alias.target||alias.native_target);
+    fitNativeRemapBadge(badge,g,w,h);
+    g.append(badge);
+  }
+  function drawDevice(grid,mouse,available,choose){
     if(mouse){
       renderMousePicker(grid,DATA.mouse_layout?.controls||[],item=>available(item)?'available':'incompatible',
         ()=>false,choose,item=>item.label||item.input,()=>t('ui.reviewed.incompatible'));
+      Array.from(grid.children).forEach((g,i)=>{
+        const item=DATA.mouse_layout.controls[i];
+        addPickerLabels(g,item,Number(item.w),Number(item.h),true,pickerAlias(item));
+      });
     }else{
       grid.classList.remove('fittedMouse');
       grid.style.width=grid.style.height='';
@@ -830,7 +878,9 @@ const hotkeyDraft=(()=>{
         if(iso)shape.setAttribute('d',isoEnterPathD(item,u,gap));
         else{shape.setAttribute('width',w);shape.setAttribute('height',h);shape.setAttribute('rx',6);}
         shape.setAttribute('class','shape');g.append(shape);
-        renderPickerLegends(g,item,w,h,false,KEYBOARD_LAYOUT);
+        const alias=pickerAlias(item);
+        renderPickerLegends(g,item,w,h,!!alias,KEYBOARD_LAYOUT);
+        addPickerLabels(g,item,w,h,false,alias);
         g.setAttribute('role','button');g.setAttribute('aria-disabled',String(!ok));
         if(ok){
           g.setAttribute('tabindex','0');
@@ -840,6 +890,11 @@ const hotkeyDraft=(()=>{
         grid.append(g);
       }
     }
+  }
+  function draw(d){
+    if(!hasKeyboard&&!hasMouse){grid.replaceChildren();return;}
+    const available=item=>!!candidate(d,item);
+    drawDevice(grid,mouse,available,choose);
     const items=mouse?DATA.mouse_layout.controls:KEYBOARD_LAYOUT.keys;
     Array.from(grid.children).forEach((g,i)=>{
       const item=items[i],info=input(item),key=info?.key||'';
@@ -922,8 +977,10 @@ const hotkeyDraft=(()=>{
   }
   function finishChoice(accept){
     if(!chooser.open||accept&&apply.disabled)return;
+    if(accept&&sourceAfterChoice)rememberView('source');
+    sourceAfterChoice=false;
     if(!accept)trigger.value=originalTrigger;
-    else if(!originalTrigger&&preferredView==='source'){
+    else if(!originalTrigger&&preferredView==='source'&&!presets.active()){
       editor.value=composeHotkeyDraft(shape,trigger.value,editor.value);
       shape=null;trigger.value='';
     }
@@ -971,6 +1028,28 @@ const hotkeyDraft=(()=>{
       }
     });
   }
+  let restoreSource=false;
+  const presets=createPresetPanel({
+    get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,current:()=>editor.value,sync:refresh,
+    blocked:()=>hotkeyOperationPending||hotkeyContextPicking||chooser.open,
+    preview:body=>shape&&committedTrigger()?composeHotkeyDraft(shape,committedTrigger(),body):'',
+    enter(){
+      const draft=shape?null:project();
+      if(!shape&&!draft)return false;
+      get('presetPanel').style.setProperty('--preset-height',editor.offsetHeight+'px');
+      restoreSource=!shape||(!trigger.value&&preferredView==='source');
+      if(draft)enterBody(draft);
+      return true;
+    },
+    leave(body){
+      if(body!==undefined)editor.value=body;
+      if(restoreSource&&(trigger.value||manualStart&&!editor.value)){
+        editor.value=source();shape=null;trigger.value='';
+      }
+      restoreSource=false;
+      refresh();editor.focus();
+    }
+  });
   function refresh(){
     if(chooser.open){updateChooser();syncSave();return;}
     const parts=shape&&(hotkeyTriggerParts(trigger.value)||[trigger.value||t('ui.layer.choose_key')]);
@@ -992,8 +1071,8 @@ const hotkeyDraft=(()=>{
     bodyButton.setAttribute('aria-pressed',String(!!shape));
     fullButton.setAttribute('aria-pressed',String(!shape));
     const fullOnly=!shape&&!project();
-    bodyButton.disabled=hotkeyOperationPending||!!shape||fullOnly;
-    fullButton.disabled=hotkeyOperationPending||!shape||!trigger.value;
+    bodyButton.disabled=presets.active()||hotkeyOperationPending||!!shape||fullOnly;
+    fullButton.disabled=presets.active()||hotkeyOperationPending||!shape;
     get('hotkeyViews').title=fullOnly?t('ui.hotkey.full_only'):'';
     get('addHotkeyCodeHint').hidden=true;
     const entry=editingHotkeyEntry;
@@ -1005,6 +1084,7 @@ const hotkeyDraft=(()=>{
     get('hotkeyNotice').setAttribute('aria-label',message);
     get('hotkeyViewHint').textContent=message;
     get('copyHotkeySnippet').disabled=hotkeyOperationPending||!!problem;
+    presets.refresh(!fullOnly);
     syncSave();
   }
   function enterBody(draft){
@@ -1016,15 +1096,14 @@ const hotkeyDraft=(()=>{
     const draft=project();
     // No implicit key or AHK declaration. Restore Source after the first choice.
     if(independent){
-      shape={before:'',after:v2()?'::{\n':'::\n',footer:v2()?'\n}':'\nreturn',
-        indent:HOTKEY_BODY_INDENT,blanks:new Map([[0,HOTKEY_BODY_INDENT]]),blank:v2()?HOTKEY_BODY_INDENT:''};
+      enterBody(emptyDraft());
     }else if(preferredView==='body'&&draft)enterBody(draft);
     // Keep source provenance, never show the old combination as the draft.
     get('addHotkeyCombo').textContent=entry?[entry.source,entry.source_start_line||entry.line].filter(Boolean).join(':'):'';
     refresh();
   }
   function install(){
-    installChooser();
+    installChooser();presets.install();
     // Bind after the final family adapters have populated the existing editor.
     const wrap=open=>function(...args){
       const modal=get('addHotkeyModal');
@@ -1047,7 +1126,14 @@ const hotkeyDraft=(()=>{
       if(draft){enterBody(draft);rememberView('body');refresh();editor.focus();}
     });
     fullButton.addEventListener('click',()=>{
-      if(!shape||!trigger.value||hotkeyOperationPending||hotkeyContextPicking)return;
+      if(!shape||hotkeyOperationPending||hotkeyContextPicking)return;
+      if(!trigger.value){
+        if(editor.value){
+          openChoice(false);sourceAfterChoice=chooser.open;
+          return;
+        }
+        manualStart=true;
+      }
       const full=source();
       const emptyBlock=!editor.value&&!shape.inline;
       shape=null;trigger.value='';editor.value=full;rememberView('source');refresh();editor.focus();
@@ -1060,12 +1146,17 @@ const hotkeyDraft=(()=>{
     editor.addEventListener('input',refresh);
   }
   function reset(){
+    presets.reset();restoreSource=manualStart=sourceAfterChoice=false;
     shape=null;trigger.value='';editor.value='';
     if(chooser.open)chooser.close();
     get('hotkeyPrefixes').hidden=true;change.hidden=true;change.setAttribute('aria-expanded','false');
     originalTrigger=null;
   }
-  return {source,refresh,reset,install,restoreView,blocked:()=>!!chooser.open||!!error(),bindSave:fn=>{syncSave=fn;}};
+  return {source,refresh,reset,install,restoreView,
+    copy:()=>presets.active()?presets.copy():source(),
+    blocked:()=>presets.active()||!!chooser.open||!!error(),
+    bindSave:fn=>{syncSave=fn;}};
+
 })();
 /* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 function buildHotkeySnippet(key){
@@ -3172,7 +3263,7 @@ function closeAddHotkeyModal(force=false){
 }
 
 async function copyHotkeySnippet(){
-  const value=/* MAP_VARIANT_MANAGED */hotkeyDraft.source()/* MAP_VARIANT_STANDALONE document.getElementById('addHotkeyCode').value MAP_VARIANT_END */;
+  const value=/* MAP_VARIANT_MANAGED */hotkeyDraft.copy()/* MAP_VARIANT_STANDALONE document.getElementById('addHotkeyCode').value MAP_VARIANT_END */;
   let copied=false;
   try{
     if(navigator.clipboard?.writeText){
