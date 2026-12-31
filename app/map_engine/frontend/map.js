@@ -5023,7 +5023,7 @@ function detailHotkeyAction(key){
   if(allLayersToggle.checked&&activeModifiers.size)
     return `<span class="muted">${esc(t('ui.details.choose_layer'))}</span>`;
   if(currentComboHotkeys(key).length)return '';
-  return `<span class="detailActionWrap"><button class="actionButton" id="addHotkeyCurrentButton" type="button" ${addHotkeyCustomBlockReason()?'disabled':''}>${esc(t('ui.details.add_hotkey'))}</button></span>`;
+  return `<span class="detailActionWrap"><button class="secondaryButton" id="addHotkeyCurrentButton" type="button" ${addHotkeyCustomBlockReason()?'disabled':''}>${esc(t('ui.details.add_hotkey'))}</button></span>`;
 }
 /* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 function renderDetail(matches,key){

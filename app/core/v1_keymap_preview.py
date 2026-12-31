@@ -583,10 +583,10 @@ function renderDetail(matches,key,modifierTokens=[]){''')
   let html=`<div class="detailHeader"><div class="detailKeycaps">${caps}</div>`;
   html+='<div class="detailHeaderInfo">';''')
     detail=_one(detail,"    html+='</div>';", "    html+='</div></div>';")
-    detail=_one(detail,"  if(item&&String(item.input||'')!=='Pause'", "  if(!modifierView||item){\n  html+='<div class=\"detailHeaderButtons\">';\n  if(!prefixes.length){\n  if(item&&String(item.input||'')!=='Pause'")
+    detail=_one(detail,"  if(item&&String(item.input||'')!=='Pause'", "  if(!modifierView||item){\n  html+='<div class=\"detailHeaderButtons\">';\n  if(!modifierView)html+=detailHotkeyAction(key);\n  if(!prefixes.length){\n  html+='<div class=\"detailPhysicalActions\">';\n  if(item&&String(item.input||'')!=='Pause'")
     detail=_one(detail,'  if(priorAlias)html+=', '  if(priorAlias&&!showAliasRoute)html+=')
-    detail=_one(detail,'  const priorAlias=item?virtualInputForItem(item):null;', '''  }
-  if(!modifierView)html+=detailHotkeyAction(key);
+    detail=_one(detail,'  const priorAlias=item?virtualInputForItem(item):null;', '''  html+='</div>';
+  }
   html+='</div>';
   }
   html+='</div>';
@@ -638,16 +638,16 @@ function renderDetail(matches,key,modifierTokens=[]){''')
   },true);
   allLayersToggle.addEventListener('change',()=>{""")
     return _one(page,'</head>', '''<style>
-#detail .detailHeader{align-items:flex-start}
+#detail .detailHeader{align-items:center}
 #detail .detailDirectSection{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 #detail .detailKeycaps{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:100%}
 #detail .detailRemapRoute{display:flex;align-items:center;gap:10px;flex:none}
 #detail .detailRemapArrow{width:22px;height:22px;flex:none;stroke:var(--muted);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #detail .detailModifierPlus{width:22px;height:22px;flex:none;stroke:var(--muted);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#detail .detailHeaderInfo{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;min-height:56px;min-width:0;max-width:100%;gap:4px}
+#detail .detailHeaderInfo{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:56px;min-width:0;max-width:100%;gap:4px}
 #detail .detailKeycapText{display:block;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal;line-height:1.15}
 #detail .detailKeycapPart{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top}
-#detail .detailHeaderButtons{display:flex;max-width:100%;align-items:flex-end;gap:12px;flex-wrap:wrap}
+#detail .detailHeaderButtons{display:flex;max-width:100%;align-items:center;gap:8px;flex-wrap:wrap}
 #detail .addHotkeyBox{width:max-content;max-width:100%;min-width:0}
 #detail .addHotkeyText{min-width:0;max-width:100%;overflow-wrap:anywhere}
 </style></head>''')

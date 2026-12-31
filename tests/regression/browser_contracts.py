@@ -551,7 +551,11 @@ class BrowserContracts(unittest.TestCase):
                             self.assertTrue(add.evaluate("""button=>{
                                 const prev=button.closest('.detailHeaderButtons').querySelector('#detailCreateLayer');
                                 const a=button.getBoundingClientRect(), b=prev.getBoundingClientRect();
-                                return a.left>b.right && Math.abs(a.bottom-b.bottom)<3;
+                                const k=button.closest('.detailHeader').querySelector('.detailKeycap').getBoundingClientRect();
+                                const icons=[...button.closest('.detailHeaderButtons').querySelectorAll('.detailPhysicalActions button')];
+                                return button.classList.contains('secondaryButton') && a.right<b.left && Math.abs((a.top+a.bottom-k.top-k.bottom)/2)<1 &&
+                                    icons.every(el=>{const style=getComputedStyle(el);return style.borderTopWidth==='0px' && style.backgroundColor==='rgba(0, 0, 0, 0)';}) &&
+                                    icons.every(el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-34)<1 && Math.abs(r.height-34)<1 && Math.abs((r.top+r.bottom-k.top-k.bottom)/2)<1 && el.hasAttribute('aria-label') && el.hasAttribute('title');});
                             }"""))
                             for device, key in [('keyboard','p'), ('mouse','MButton')]:
                                 select(key, ['Ctrl'], device)
@@ -2346,11 +2350,11 @@ class BrowserContracts(unittest.TestCase):
                                 page.evaluate("setGeneralSettings({language:'it-IT'});rerender()")
                                 for width in (1360,480):
                                     page.set_viewport_size({'width':width,'height':1000})
-                                    boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {scope:r('#detail .detailRemapScope').top,actions:r('#detail .detailHeaderButtons').bottom,tiles:r('#detail .detailKeycaps').bottom}}""")
+                                    boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {scope:r('#detail .detailRemapScope').top,actions:r('#detail .detailHeaderButtons').bottom,tiles:r('#detail .detailKeycaps').bottom,actionCenter:(r('#detail .detailHeaderButtons').top+r('#detail .detailHeaderButtons').bottom)/2,tileCenter:(r('#detail .detailKeycaps').top+r('#detail .detailKeycaps').bottom)/2}}""")
                                     self.assertGreaterEqual(boxes['scope']+.5,max(boxes['actions'],boxes['tiles']))
                                     if width == 1360:
-                                        self.assertAlmostEqual(boxes['actions'],boxes['tiles'],delta=1,
-                                                               msg=f'{kind}: scoped actions must align to the bottom of the tiles')
+                                        self.assertAlmostEqual(boxes['actionCenter'],boxes['tileCenter'],delta=1,
+                                                               msg=f'{kind}: scoped actions must align to the center of the tiles')
                                 page.set_viewport_size({'width':1360,'height':1000})
                                 page.locator('#detail #openVirtualInput').click()
                                 expect(page.locator('#nativeRemapLayoutOnly')).to_be_checked()
@@ -2365,8 +2369,8 @@ class BrowserContracts(unittest.TestCase):
                                 page.evaluate('(source)=>{selectedKey=source;rerender()}',global_source)
                                 expect(scope).to_have_count(0)
                                 expect(page.locator('#detail #openVirtualInput')).to_be_enabled()
-                                global_boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return [r('#detail .detailHeaderButtons').bottom,r('#detail .detailKeycaps').bottom]}""")
-                                self.assertAlmostEqual(*global_boxes,delta=1,msg=f'{kind}: global actions must retain bottom alignment')
+                                global_boxes=page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return ['#detail .detailHeaderButtons','#detail .detailKeycaps'].map(s=>(r(s).top+r(s).bottom)/2)}""")
+                                self.assertAlmostEqual(*global_boxes,delta=1,msg=f'{kind}: global actions must retain center alignment')
                                 badge=page.locator('#keyboard .ahkmapVirtualIndicator' if kind=='keyboard' else '#mouseGrid .mouseNativeRemapBadge')
                                 self.assertIn('→ '+target,badge.all_text_contents())
                                 if kind=='keyboard':
