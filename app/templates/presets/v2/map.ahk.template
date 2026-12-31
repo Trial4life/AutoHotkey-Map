@@ -1,0 +1,12 @@
+ahkMapRoot := {{value}}
+if (ahkMapRoot = "")
+    ahkMapRoot := RegExReplace(A_ScriptDir, "i)\\data\\projects\\[^\\]+\\AHK$")
+ahkMapPython := ahkMapRoot . "\runtime\python\pythonw.exe"
+ahkMapLauncher := ahkMapRoot . "\app\bootstrap\launch.pyw"
+if (ahkMapRoot = A_ScriptDir || !FileExist(ahkMapPython) || !FileExist(ahkMapLauncher)) {
+    TrayTip("Portable launcher not found.", "AutoHotkey Map", 2)
+} else {
+    try Run('"' ahkMapPython '" "' ahkMapLauncher '"', ahkMapRoot "\", "Hide")
+    catch
+        TrayTip("Could not start the launcher.", "AutoHotkey Map", 2)
+}

@@ -935,6 +935,20 @@ class Contracts(unittest.TestCase):
             self.assertNotIn(' ; </script>', load_html_template(staged, managed=True))
             path = folder / 'catalog.json'
             items = json.loads(path.read_text('utf-8'))
+            self.assertEqual([(a['id'], a['group']) for a in items[-2:]],
+                             [('map', 'ahkmap'), ('restart', 'ahkmap')])
+            for family in ('v1', 'v2'):
+                launch = (folder / family / 'map.ahk.template').read_text('utf-8')
+                restart = (folder / family / 'restart.ahk.template').read_text('utf-8')
+                for body in (launch, restart):
+                    for marker in ('A_ScriptDir', 'pythonw.exe', 'launch.pyw', 'Hide', 'FileExist'):
+                        self.assertIn(marker, body)
+                    self.assertNotIn('AHKMap_OpenFromTray', body)
+                self.assertNotIn('--restart-managed', launch)
+                self.assertLess(restart.index('KeyWait'), restart.index('--restart-managed'))
+                for marker in ('A_ThisHotkey', 'GetCurrentProcessId', '--expected-pid', '--notify-restart'):
+                    self.assertIn(marker, restart)
+                self.assertNotIn('Reload', restart)
             items[0]['id'] = '../outside'
             path.write_text(json.dumps(items), encoding='utf-8')
             with self.assertRaises(ValueError):

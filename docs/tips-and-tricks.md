@@ -24,6 +24,8 @@ The launcher resolves its location from the standard portable project folder at 
 
 ## Open the Map from your own AutoHotkey hotkey
 
+In the hotkey editor, choose **Preset → AutoHotkey Map → Open AutoHotkey Map**. The project-relative default keeps working if you move the entire portable installation. For a managed restart, choose **Restart managed Main** in the same category. It uses the existing launcher and checks the identity of the running process.
+
 These standalone examples use Ctrl+Alt+F12; pick an unused combination and adapt the path. Put the definition in a trusted script of the corresponding family. The code launches the Map UI through the same bootstrap; it does not choose or start a different project's Main by itself. The usual restore-session preference still applies.
 
 ### AutoHotkey v1.1

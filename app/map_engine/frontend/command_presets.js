@@ -20,6 +20,7 @@ const commandPresets=(()=>{
     const id=action.type;
     if(!action||typeof v2!=='boolean'||typeof value!=='string')return {error:'invalid'};
     const raw=value.replace(/\r\n?/g,'\n');
+    if(id==='maproot'&&!raw.length)return {code:'""'};
     if(!raw.length)return {error:'required'};
     if(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]/u.test(raw)||
         (!action.multi&&/[\n\t]/.test(raw)))return {error:'invalid'};
@@ -37,11 +38,12 @@ const commandPresets=(()=>{
         const url=new URL(raw);
         if(!url.hostname||url.username||url.password)return {error:'url'};
       }catch(_){return {error:'url'};}
-    }else if(['app','file','folder'].includes(id)){
+    }else if(['app','file','folder','maproot'].includes(id)){
       // Accept a single local drive path. Never append a free-form command line.
       if(!/^[a-z]:\\[^<>:"|?*]*$/i.test(raw)||/[. ](?:\\|$)/.test(raw)||
-          (id!=='folder'&&raw.endsWith('\\'))||
+          (!['folder','maproot'].includes(id)&&raw.endsWith('\\'))||
           (id==='app'&&!/\.exe$/i.test(raw)))return {error:id==='app'?'exe':'path'};
+      if(id==='maproot')return {code:literal(raw.replace(/\\+$/,''),v2)};
       arg='"'+raw+'"';
     }
     if(id==='sequence'&&!raw.trim())return {error:'sequence'};
@@ -77,6 +79,8 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
   const browse=get('presetBrowse'),picker=get('sendPicker');
   let pending=null;
   const icons={
+    map:'M3 4H21V20H3ZM3 8H21M6 12H8M11 12H13M16 12H18M8 16H16',
+    restart:'M4 10A8.5 8.5 0 1 1 5 17M4 4V10H10',
     message:'M4 3H20Q22 3 22 5V15Q22 17 20 17H10L4 21V17Q2 17 2 15V5Q2 3 4 3ZM7 8H17M7 12H13',
     wait:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14',
     text:'M4 7V4H20V7M12 4V20M8 20H16',
@@ -377,7 +381,7 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
       if(!active||blocked()||pending||browse.hidden)return;
       pending={id:createActionRequestId(),original:input.value};
       browse.disabled=true;
-      window.parent.postMessage({app:'AutoHotkeyMap',action:'preset-browse',kind:action.id,request_id:pending.id},'*');
+      window.parent.postMessage({app:'AutoHotkeyMap',action:'preset-browse',kind:action.id==='map'?'folder':action.id,request_id:pending.id},'*');
     });
     window.addEventListener('message',e=>{
       const msg=e.data;
@@ -398,8 +402,11 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
     if(action!==item)cancelTools();
     action=item;
     showSelection();
-    browse.hidden=!['app','file','folder'].includes(action.id);
-    get('presetTools').hidden=action.parameters[0].multi||action.parameters[0].type==='enum';
+    browse.hidden=!['app','file','folder','map'].includes(action.id);
+    const hint=get('presetHint');
+    hint.hidden=!action.hint;hint.textContent=action.hint?label(action.hint):'';
+    get('presetParam').hidden=true;
+    get('presetTools').hidden=!action.parameters.length||action.parameters[0].multi||action.parameters[0].type==='enum';
     get('sendKeyboard').hidden=action.id!=='keys'||!hasKeyboard;
     get('sendMouse').hidden=action.id!=='keys'||!hasMouse;
     input.hidden=multi.hidden=true;
@@ -424,7 +431,7 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
       }
       const key=action.id+'.'+spec.id;
       el.inputMode=spec.type==='integer'?'numeric':'text';
-      el.placeholder=spec.sample||'';
+      el.placeholder=spec.type==='maproot'?label('automatic'):spec.sample||'';
       el.value=values.get(key)??spec.default;
       controls.set(spec.id,el);
       el.oninput=()=>{values.set(key,el.value);render();};

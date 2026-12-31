@@ -1,0 +1,17 @@
+ahkMapKeys := StrSplit(RegExReplace(A_ThisHotkey, "i)\s+up$"), [" & "])
+ahkMapKey := RegExReplace(ahkMapKeys[ahkMapKeys.Length], "^[~*$<>^!+#]+(?=.)")
+if !RegExMatch(ahkMapKey, "i)^Wheel(Up|Down|Left|Right)$")
+    KeyWait(ahkMapKey)
+if (ahkMapKeys.Length = 2)
+    KeyWait(RegExReplace(ahkMapKeys[1], "^[~*$]+(?=.)"))
+ahkMapRoot := RegExReplace(A_ScriptDir, "i)\\data\\projects\\[^\\]+\\AHK$")
+ahkMapPython := ahkMapRoot . "\runtime\python\pythonw.exe"
+ahkMapLauncher := ahkMapRoot . "\app\bootstrap\launch.pyw"
+if (ahkMapRoot = A_ScriptDir || !FileExist(ahkMapPython) || !FileExist(ahkMapLauncher)) {
+    TrayTip("Portable launcher not found.", "AutoHotkey Map", 2)
+} else {
+    ahkMapPid := DllCall("GetCurrentProcessId", "UInt")
+    try Run('"' ahkMapPython '" "' ahkMapLauncher '"' ' --restart-managed --expected-pid ' ahkMapPid ' --notify-restart', ahkMapRoot "\", "Hide")
+    catch
+        TrayTip("Could not start the launcher.", "AutoHotkey Map", 2)
+}

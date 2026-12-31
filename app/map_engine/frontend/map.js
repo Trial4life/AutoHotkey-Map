@@ -1029,10 +1029,20 @@ const hotkeyDraft=(()=>{
     });
   }
   let restoreSource=false;
+  // Multi-line presets need a block even when the previous action was inline.
+  // Leave the original wrapper untouched until the user accepts replacement.
+  function presetShape(body){
+    if(!shape?.inline||!body.includes('\n'))return shape;
+    const block=emptyDraft().shape;
+    const pad=shape.before.slice(shape.before.lastIndexOf('\n')+1);
+    block.before=shape.before;block.indent=pad+block.indent;
+    block.footer='\n'+pad+block.footer.slice(1);
+    return block;
+  }
   const presets=createPresetPanel({
     get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,current:()=>editor.value,sync:refresh,
     blocked:()=>hotkeyOperationPending||hotkeyContextPicking||chooser.open,
-    preview:body=>shape&&committedTrigger()?composeHotkeyDraft(shape,committedTrigger(),body):'',
+    preview:body=>shape&&committedTrigger()?composeHotkeyDraft(presetShape(body),committedTrigger(),body):'',
     enter(){
       const draft=shape?null:project();
       if(!shape&&!draft)return false;
@@ -1042,7 +1052,7 @@ const hotkeyDraft=(()=>{
       return true;
     },
     leave(body){
-      if(body!==undefined)editor.value=body;
+      if(body!==undefined){shape=presetShape(body);editor.value=body;}
       if(restoreSource&&(trigger.value||manualStart&&!editor.value)){
         editor.value=source();shape=null;trigger.value='';
       }

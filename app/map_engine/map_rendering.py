@@ -87,7 +87,7 @@ def _preset_data(engine: Path) -> str:
             if not re.fullmatch("[a-z][a-z0-9_]*", key) or key in fields:
                 raise ValueError("Invalid preset field")
             fields.add(key)
-            if kind not in {"text", "integer", "enum", "sequence", "app", "file", "folder", "web"}:
+            if kind not in {"text", "integer", "enum", "sequence", "app", "file", "folder", "web", "maproot"}:
                 raise ValueError("Unknown preset type")
             if kind == "enum" and spec["default"] not in spec["options"]:
                 raise ValueError("Invalid preset option")
@@ -96,7 +96,7 @@ def _preset_data(engine: Path) -> str:
         for family in ("v1", "v2"):
             body = (folder / family / (name + ".ahk.template")).read_text("utf-8").rstrip("\n")
             slots = re.findall(r"{{([a-z][a-z0-9_]*)}}", body)
-            if not fields or set(slots) != fields or body.count("{{") != len(slots) or body.count("}}") != len(slots):
+            if not body.strip() or set(slots) != fields or body.count("{{") != len(slots) or body.count("}}") != len(slots):
                 raise ValueError(f"Preset fields differ in {family}/{name}")
             item[family] = body
     return json.dumps(catalog, separators=(",", ":")).replace("<", r"\u003c")

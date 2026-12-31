@@ -106,5 +106,24 @@
         "default": ""
       }
     ]
+  },
+  {
+    "id": "map",
+    "group": "ahkmap",
+    "parameters": [
+      {
+        "id": "value",
+        "type": "maproot",
+        "label": "root",
+        "default": "",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "id": "restart",
+    "group": "ahkmap",
+    "parameters": [],
+    "hint": "managed"
   }
 ]
