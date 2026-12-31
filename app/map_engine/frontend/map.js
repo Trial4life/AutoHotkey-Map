@@ -5018,6 +5018,14 @@ async function saveOutputEditor(){
   }catch(error){setOutputEditorBusy(false);setBackendMessage('outputEditorStatus',error?.message||String(error),'error')}
 }
 
+/* MAP_VARIANT_MANAGED */
+function detailHotkeyAction(key){
+  if(allLayersToggle.checked&&activeModifiers.size)
+    return `<span class="muted">${esc(t('ui.details.choose_layer'))}</span>`;
+  if(currentComboHotkeys(key).length)return '';
+  return `<span class="detailActionWrap"><button class="actionButton" id="addHotkeyCurrentButton" type="button" ${addHotkeyCustomBlockReason()?'disabled':''}>${esc(t('ui.details.add_hotkey'))}</button></span>`;
+}
+/* MAP_VARIANT_STANDALONE  MAP_VARIANT_END */
 function renderDetail(matches,key){
   const d=document.getElementById('detail');
   const item=keyboardLayoutItem(key)||mouseLayoutItem(key);
@@ -5085,12 +5093,13 @@ function renderDetail(matches,key){
     }
   }
 
-  if(/* MAP_VARIANT_MANAGED */allLayersToggle.checked&&activeModifiers.size/* MAP_VARIANT_STANDALONE allLayersToggle.checked MAP_VARIANT_END */){
+  /* MAP_VARIANT_MANAGED *//* MAP_VARIANT_STANDALONE   if(allLayersToggle.checked){
     html+=`<div class="addHotkeyBox"><div class="addHotkeyText"><b>${t('ui.details.create_hotkey')}</b><span class="muted">${t('ui.details.choose_layer')}</span></div></div>`;
   }else if(currentComboHotkeys(key).length===0){
     html+=`<div class="addHotkeyBox"><div class="addHotkeyText"><b>${esc(currentComboDisplay(key))}</b><span class="muted">${t('ui.details.no_hotkeys_combo')}</span></div><span class="detailActionWrap"><button class="actionButton" id="addHotkeyCurrentButton" type="button" ${addHotkeyCustomBlockReason()?'disabled':''}>${t('ui.details.add_hotkey')}</button></span></div>`;
   }
 
+ MAP_VARIANT_END */
   d.innerHTML=html;
 
   const virtualButton=document.getElementById('openVirtualInput');

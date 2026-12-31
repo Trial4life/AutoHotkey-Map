@@ -507,6 +507,84 @@ class BrowserContracts(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_key_detail_actions(self):
+        """Keep creation in the header. Physical actions belong to single keys."""
+        from contracts import seed_body_edits
+        with sync_playwright() as pw:
+            options = {'headless': True}
+            if os.environ.get('AHKMAP_CHROMIUM'):
+                options['executable_path'] = os.environ['AHKMAP_CHROMIUM']
+            browser = pw.chromium.launch(**options)
+            try:
+                for family in ('v1', 'v2'):
+                    with self.subTest(family=family), disposable(), simulated_ahk():
+                        pid, root = project(family)
+                        add_layouts(root)
+                        seed_body_edits(root, family)
+                        html, _, _, _ = preview(pid)
+                        before = files(root)
+                        page = browser.new_page(viewport={'width': 1911, 'height': 898})
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        try:
+                            page.set_content(html, wait_until='load')
+                            detail = page.locator('#detail')
+                            header = detail.locator('.detailHeader')
+                            add = header.locator('#addHotkeyCurrentButton')
+                            caps = header.locator('.detailKeycap')
+
+                            def select(key, mods, device='keyboard', all_layers=False):
+                                page.evaluate("""([device,key,mods,all])=>{
+                                    setMapTab(device);
+                                    contextSel.value='*';
+                                    activeModifiers.clear();
+                                    mods.forEach(m=>activeModifiers.add(m));
+                                    selectedKey=key;
+                                    allLayersToggle.checked=all;
+                                    rerender();
+                                }""", [device, key, mods, all_layers])
+
+                            select('p', [])
+                            expect(add).to_be_enabled()
+                            expect(header.locator('#detailCreateLayer')).to_be_visible()
+                            expect(detail.locator('.addHotkeyBox')).to_have_count(0)
+                            self.assertTrue(add.evaluate("""button=>{
+                                const prev=button.closest('.detailHeaderButtons').querySelector('#detailCreateLayer');
+                                const a=button.getBoundingClientRect(), b=prev.getBoundingClientRect();
+                                return a.left>b.right && Math.abs(a.bottom-b.bottom)<3;
+                            }"""))
+                            for device, key in [('keyboard','p'), ('mouse','MButton')]:
+                                select(key, ['Ctrl'], device)
+                                expect(caps).to_have_count(2)
+                                expect(caps.first).to_have_attribute('aria-label','Ctrl')
+                                expect(caps.last).to_have_attribute('aria-label',key)
+                                expect(header.locator('button')).to_have_count(1)
+                                expect(detail.locator('.addHotkeyBox')).to_have_count(0)
+                                expect(add).to_be_enabled()
+                                add.click()
+                                expect(page.locator('#addHotkeyModal')).to_be_visible()
+                                self.assertEqual(page.locator('#hotkeyTrigger').input_value().lower(), '^'+key.lower())
+                                page.locator('#addHotkeyCancel').click()
+                            select('p', ['Shift','Ctrl'])
+                            expect(caps).to_have_count(3)
+                            expect(header.locator('.detailModifierPlus')).to_have_count(2)
+                            select('a', ['Ctrl'])
+                            expect(header.locator('button')).to_have_count(0)
+                            select('p', ['Ctrl'], all_layers=True)
+                            expect(caps).to_have_count(1)
+                            expect(add).to_have_count(0)
+                            select('p', [])
+                            expect(header.locator('#detailCreateLayer')).to_be_visible()
+                            expect(add).to_be_enabled()
+                            select(None, [])
+                            expect(detail.locator('.addHotkeyBox [data-independent]')).to_be_visible()
+                            self.assertEqual(errors, [])
+                            self.assertEqual(files(root), before)
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_hotkey_without_selection(self):
         """An independent draft never inherits a filter or mutates the map."""
         import base64, gzip

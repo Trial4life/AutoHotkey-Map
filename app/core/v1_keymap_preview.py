@@ -576,19 +576,22 @@ function renderDetail(matches,key,modifierTokens=[]){''')
   const showAliasRoute=Boolean(detailAliasRoute&&(!modifierView||modifierTokens.some(token=>normKey(token)===normKey(aliasToken))));
   const routeArrow='<svg class="detailRemapArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
   const route=showAliasRoute?`<span class="detailRemapRoute">${detailKeycap(detailAliasRoute.source)}${routeArrow}${detailKeycap(detailAliasRoute.target)}</span>`:'';
-  const caps=modifierView?modifierTokens.map(token=>showAliasRoute&&normKey(token)===normKey(aliasToken)?route:detailKeycap(token)).join(plus):(showAliasRoute?route:detailKeycap(detailInputLabel(item,key)));
+  // A modifier-only view may expose a physical source for alias restoration.
+  // Only a prefix plus a separate final key represents a combination here.
+  const prefixes=modifierView||item?.configurable===false?[]:detailModifierTokens();
+  const caps=modifierView?modifierTokens.map(token=>showAliasRoute&&normKey(token)===normKey(aliasToken)?route:detailKeycap(token)).join(plus):[...prefixes.map(detailKeycap),showAliasRoute?route:detailKeycap(detailInputLabel(item,key))].join(plus);
   let html=`<div class="detailHeader"><div class="detailKeycaps">${caps}</div>`;
   html+='<div class="detailHeaderInfo">';''')
     detail=_one(detail,"    html+='</div>';", "    html+='</div></div>';")
-    detail=_one(detail,"  if(item&&String(item.input||'')!=='Pause'", "  if(!modifierView||item){\n  html+='<div class=\"detailHeaderButtons\">';\n  if(item&&String(item.input||'')!=='Pause'")
+    detail=_one(detail,"  if(item&&String(item.input||'')!=='Pause'", "  if(!modifierView||item){\n  html+='<div class=\"detailHeaderButtons\">';\n  if(!prefixes.length){\n  if(item&&String(item.input||'')!=='Pause'")
     detail=_one(detail,'  if(priorAlias)html+=', '  if(priorAlias&&!showAliasRoute)html+=')
-    detail=_one(detail,'  const priorAlias=item?virtualInputForItem(item):null;', '''  html+='</div>';
+    detail=_one(detail,'  const priorAlias=item?virtualInputForItem(item):null;', '''  }
+  if(!modifierView)html+=detailHotkeyAction(key);
+  html+='</div>';
   }
   html+='</div>';
   const priorAlias=item?virtualInputForItem(item):null;''')
     detail=_one(detail,"      const actions=e.kind==='hotkey'", "      const sourcePath=v=>String(v||'').replace(/\\\\/g,'/').toLowerCase();\n      const keymapSource=e.visual_output===true||(Boolean(DATA.keymap_editor?.file)&&sourcePath(e.source)===sourcePath(DATA.keymap_editor.file));\n      const actions=e.kind==='hotkey'&&!keymapSource")
-    detail=_one(detail,"  if(allLayersToggle.checked&&activeModifiers.size){\n    html+=", "  if(!modifierView&&allLayersToggle.checked&&activeModifiers.size){\n    html+=")
-    detail=_one(detail,'  }else if(currentComboHotkeys(key).length===0){','  }else if(!modifierView&&currentComboHotkeys(key).length===0){')
     # Keep edit/delete indices in the existing ordered array even when rows
     # are projected into two independent sections. Direct means no modifiers
     # or held-key requirements; Ctrl+trigger remains an other-layer hotkey.
@@ -644,7 +647,7 @@ function renderDetail(matches,key,modifierTokens=[]){''')
 #detail .detailHeaderInfo{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;min-height:56px;min-width:0;max-width:100%;gap:4px}
 #detail .detailKeycapText{display:block;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal;line-height:1.15}
 #detail .detailKeycapPart{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top}
-#detail .detailHeaderButtons{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+#detail .detailHeaderButtons{display:flex;max-width:100%;align-items:flex-end;gap:12px;flex-wrap:wrap}
 #detail .addHotkeyBox{width:max-content;max-width:100%;min-width:0}
 #detail .addHotkeyText{min-width:0;max-width:100%;overflow-wrap:anywhere}
 </style></head>''')
