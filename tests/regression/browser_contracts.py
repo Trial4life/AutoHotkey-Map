@@ -1421,7 +1421,7 @@ class BrowserContracts(unittest.TestCase):
                                 page.evaluate('(loc)=>setGeneralSettings({language:loc})',loc.stem)
                                 for text,reason in [('LButton','primary'),('Wheel ↑','wheel')]:
                                     page.locator('#mouseGrid .mouseName').get_by_text(text,exact=True).click()
-                                    expect(page.locator('#detail button[disabled][title]').filter(has_text=catalog['ui.virtual_input.reassign'])).to_have_attribute('title',catalog['ui.native_remap.source_disabled.'+reason])
+                                    expect(page.locator('#detail button[disabled][title]').and_(page.get_by_role('button',name=catalog['ui.virtual_input.reassign'],exact=True))).to_have_attribute('title',catalog['ui.native_remap.source_disabled.'+reason])
                                     page.locator('#mouseGrid .mouseName').get_by_text(text,exact=True).click()
                             for text in ('RButton','MButton','Back','Forward'):
                                 page.locator('#mouseGrid .mouseName').get_by_text(text,exact=True).click()
@@ -1851,7 +1851,7 @@ class BrowserContracts(unittest.TestCase):
                                 catalog=json.loads(loc.read_text('utf-8'))
                                 page.evaluate('(loc)=>setGeneralSettings({language:loc})',loc.stem)
                                 page.evaluate("renderDetail([],'InvalidInput')")
-                                expect(page.locator('#detail button[disabled][title]').filter(has_text=catalog['ui.virtual_input.reassign'])).to_have_attribute('title',catalog['ui.native_remap.source_disabled.unsupported'])
+                                expect(page.locator('#detail button[disabled][title]').and_(page.get_by_role('button',name=catalog['ui.virtual_input.reassign'],exact=True))).to_have_attribute('title',catalog['ui.native_remap.source_disabled.unsupported'])
                             self.assertEqual(errors,[])
                         finally:page.close()
                         self.assertEqual(files(root),before)
