@@ -990,6 +990,58 @@ class Contracts(unittest.TestCase):
         # Importing the shared loader does not implicitly bind an actual project.
         self.assertFalse(hasattr(project_parser, 'PROJECT_ROOT'))
 
+    def test_helper_projection(self):
+        from core.helper_model import groups, initial_tab, project_entry
+        from core.project_analysis import helper_hotkeys
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk():
+                pid, root = project(family)
+                seed_named_hotkeys(root, family)
+                orphan = root/'AHK/Hotkeys/Orphan.ahk'
+                orphan.write_text('F7::Return\n', encoding='utf-8')
+                self.assertEqual(project_entry(str(root/'AHK'))['id'], pid)
+                with self.assertRaises(ValueError):
+                    project_entry(str(root/'AHK/Apps'))
+                before = files(root)
+                rows = helper_hotkeys(pid)
+                self.assertEqual(before, files(root))
+                app, base = groups(rows, 'NOTEPAD.EXE')
+                self.assertEqual(app, [('Ctrl+Alt+k', 'Command prompt', False)])
+                self.assertEqual(base, [('Ctrl+Alt+j', 'Open café', False)])
+                self.assertEqual(groups(rows, 'Other.exe'), ([], base))
+                self.assertEqual(groups(rows, '', 'CAFÉ'), ([], base))
+                self.assertEqual(groups(rows, 'notepad.exe', '^!k'), (app, []))
+                self.assertEqual(initial_tab('auto', app), 'application')
+                self.assertEqual(initial_tab('auto', []), 'global')
+                self.assertEqual(initial_tab('application', []), 'application')
+                self.assertEqual(initial_tab('global', app), 'global')
+                source = root/'AHK/Hotkeys/NamedTrial.ahk'
+                source.write_bytes(source.read_bytes().replace(b'Open caf', b'Changed caf'))
+                self.assertEqual(groups(helper_hotkeys(pid), '')[1][0][1], 'Changed café')
+
+    def test_helper_scope(self):
+        from core.helper_model import application, groups, inventory, options
+        for value in ('!WinActive("ahk_exe a.exe")', '#If F()', '#IfWinNotActive ahk_exe a.exe',
+                      'WinActive("ahk_exe a.exe") && Foo()', '#IfWinActive ahk_exe %x%.exe'):
+            self.assertIsNone(application(value))
+        self.assertEqual(application('#IfWinActive, ahk_exe A B.exe'), 'a b.exe')
+        row = dict(source='x', raw='^j', combo='Ctrl+j', line=1, kind='hotkey')
+        app = dict(row, line=2, source_context='#IfWinActive ahk_exe test.exe')
+        items = [row, row, app, dict(row, line=3, generated_from='a'),
+                 dict(row, line=4, required_keyboards=['Other']), dict(row, kind='hotstring'),
+                 dict(row, line=6, excluded_mice=['Mouse']), dict(row, line=7, source_context='#If foo()')]
+        entries = inventory(items, ['x'], {'mouse':'Mouse'})
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(groups(entries, 'test.exe')[1][0][2])
+        self.assertFalse(groups(entries, 'other.exe')[1][0][2])
+        argv = ['folder', '123', '345', 'auto', 'right', 'on', 'on', 'off']
+        self.assertEqual(options(argv).hwnd, 123)
+        import io
+        with patch('sys.stderr', io.StringIO()):
+            for bad in (argv+['--run'], argv[:-1]+['maybe'], argv[:4]+['here']+argv[5:]):
+                with self.assertRaises(SystemExit):
+                    options(bad)
+
     def test_command_preset_templates(self):
         from core.map_engine_stage import stage_engine
         from map_engine.map_rendering import load_html_template

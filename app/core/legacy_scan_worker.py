@@ -108,7 +108,7 @@ def _add_external_v1_hotstrings(mod, data: dict, reachable: set[str]):
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 6 or argv[3] not in ("summary", "preview"):
+    if len(argv) != 6 or argv[3] not in ("summary", "preview", "helper"):
         return 2
     builder, result = (Path(a).resolve() for a in argv[1:3])
     sys.dont_write_bytecode = True
@@ -448,6 +448,8 @@ def main(argv: list[str]) -> int:
                     record.source_code=static_item['code']
                     record.source_hash=static_item['block_sha256']
                     record.source_file_hash=static_item['source_sha256']
+                if argv[3] == 'helper':
+                    record.source_context = item['context']
                 projected.append(mod.asdict(record) | {'combo':record.combo,
                     'v2_static_source':bool(static_item and record.source_hash==static_item['block_sha256'])})
             for rel,info in e3_targets.items():
@@ -754,6 +756,9 @@ def main(argv: list[str]) -> int:
             v2_projection['ahkmap_browser_tree'] if v2_projection is not None and argv[3]=='preview'
             else preview_tree(mod.PROJECT_ROOT) if v2_projection is None and argv[3]=='preview'
             else {'directories': [], 'files': []})
+        if argv[3] == 'helper':
+            from core.helper_model import inventory
+            summary = inventory(entries, data['active_hotkey_sources'], data.get('active_devices', {}))
         if argv[3] == 'preview':
             # A staged SHA-256 is bound to this exact Map rendering, so a stale
             # snippet editor cannot overwrite subsequent external edits.

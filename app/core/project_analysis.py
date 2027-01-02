@@ -259,6 +259,16 @@ def render_project_preview(pid: str) -> bytes:
     actions are intercepted; only allowlisted project operations may
     be sent by message to the project-aware parent, which checks real AHK v1.
     """
+    return _project_projection(pid, 'preview')
+
+
+def helper_hotkeys(pid: str, *, with_sources=False) -> list:
+    """Same staged inputs as Map, without the HTML or editor payload."""
+    rows = _project_projection(pid, 'helper')
+    return rows if with_sources else [row[:4] for row in rows]
+
+
+def _project_projection(pid, mode):
     pid = _id(pid)
     entry = next((item for item in _read_registry()['projects'] if item['id'] == pid), None)
     if entry is None:
@@ -341,5 +351,5 @@ def render_project_preview(pid: str) -> bytes:
             and not report['managed_hotstrings']['legacy_migration_pending'] else None)
         report['external_snippets']=preview_sources(root,main_raw,
             [e['file'] for e in report['bindings'] if e['kind']=='hotstring'],'v2')
-        return _staged_v1(pid, mode='preview', v2_projection=report)
-    return _staged_v1(pid, mode='preview')
+        return _staged_v1(pid, mode=mode, v2_projection=report)
+    return _staged_v1(pid, mode=mode)
