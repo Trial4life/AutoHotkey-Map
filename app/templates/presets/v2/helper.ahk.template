@@ -1,0 +1,18 @@
+ahkMapWindow := DllCall("GetForegroundWindow", "Ptr")
+ahkMapPid := 0
+DllCall("GetWindowThreadProcessId", "Ptr", ahkMapWindow, "UInt*", &ahkMapPid)
+ahkMapOptions := {{tab}} . " " . {{position}} . " " . {{pin}} . " " . {{close}} . " " . {{follow}} . " " . {{rows}}
+ahkMapRoot := RegExReplace(A_ScriptDir, "i)\\data\\projects\\[^\\]+\\AHK$")
+ahkMapPython := ahkMapRoot . "\runtime\python\pythonw.exe"
+ahkMapLauncher := ahkMapRoot . "\app\bootstrap\helper_window.pyw"
+if (ahkMapRoot = A_ScriptDir || !FileExist(ahkMapPython) || !FileExist(ahkMapLauncher)) {
+    TrayTip("Portable launcher not found.", "AutoHotkey Map", 2)
+} else {
+    try Run('"' ahkMapPython '" "' ahkMapLauncher '"' ' "' A_ScriptDir '" ' ahkMapWindow ' ' ahkMapPid ' ' ahkMapOptions, ahkMapRoot "\", "Hide")
+    catch
+        TrayTip("Could not start the launcher.", "AutoHotkey Map", 2)
+}
+ahkMapKeys := StrSplit(RegExReplace(A_ThisHotkey, "i)\s+up$"), [" & "])
+ahkMapKey := RegExReplace(ahkMapKeys[ahkMapKeys.Length], "^[~*$<>^!+#]+(?=.)")
+if !RegExMatch(ahkMapKey, "i)^Wheel(Up|Down|Left|Right)$")
+    KeyWait(ahkMapKey)

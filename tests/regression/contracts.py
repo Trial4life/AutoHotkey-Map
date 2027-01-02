@@ -1042,6 +1042,33 @@ class Contracts(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     options(bad)
 
+    def test_helper_preset_save(self):
+        from core import v1_hotkey_operations as v1, v2_file_hotkeys as v2
+        from legacy_hotkey import compressed
+        from core.project_analysis import helper_hotkeys
+        from map_engine.map_rendering import _preset_data
+        preset = next(x for x in json.loads(_preset_data(ROOT/'app/map_engine')) if x['id']=='helper')
+        for family in ('v1', 'v2'):
+            with self.subTest(family=family), disposable(), simulated_ahk(), patch.object(v2, "validate_v2_staged_main"):
+                pid, root = project(family)
+                body = preset[family]
+                for spec in preset['parameters']:
+                    replacement = spec['default'] if spec['type']=='integer' else json.dumps(spec['default'])
+                    body = body.replace('{{'+spec['id']+'}}', replacement)
+                code = '^F7::'+('{' if family=='v2' else '')+'\n    '+body.replace('\n','\n    ')
+                code += '\n'+('}' if family=='v2' else 'return')
+                args = dict(folder='AHK/Hotkeys', filename='Guide.ahk', context='Global', action_name='Guide')
+                checksum = digest((root/'AHK/Main.ahk').read_bytes())
+                if family == 'v1':
+                    v1.add_new_static_hotkey(pid, include='1', main_source_hash=checksum,
+                        encoded_payload=compressed(code), interpreter=Path('mock'), **args)
+                else:
+                    v2.write_file_hotkey(pid, op='add-new', main_sha256=checksum, source=None,
+                        source_sha256=None, include=True, code=code, **args)
+                entry = named_hotkey_entry(preview(pid)[1], 'AHK/Hotkeys/Guide.ahk', '^F7')
+                self.assertEqual(entry['edit_mode'], 'static_block')
+                self.assertIn(['', 'Ctrl+F7', 'Guide', '^F7'], helper_hotkeys(pid))
+
     def test_command_preset_templates(self):
         from core.map_engine_stage import stage_engine
         from map_engine.map_rendering import load_html_template
@@ -1060,11 +1087,26 @@ class Contracts(unittest.TestCase):
             self.assertNotIn(' ; </script>', load_html_template(staged, managed=True))
             path = folder / 'catalog.json'
             items = json.loads(path.read_text('utf-8'))
-            self.assertEqual([(a['id'], a['group']) for a in items[-2:]],
-                             [('map', 'ahkmap'), ('restart', 'ahkmap')])
+            self.assertEqual([(a['id'], a['group']) for a in items[-3:]],
+                             [('map', 'ahkmap'), ('restart', 'ahkmap'), ('helper', 'ahkmap')])
+            from core.helper_model import TABS, POSITIONS, options
+            params = items[-1]['parameters']
+            self.assertEqual(tuple(params[0]['options']), TABS)
+            self.assertEqual(tuple(params[1]['options']), POSITIONS)
+            defaults = [f['default'] for f in params]
+            self.assertEqual(defaults, ['auto', 'center', 'off', 'on', 'on', '7'])
+            self.assertEqual((params[-1]['min'],params[-1]['max']),(3,20))
+            self.assertEqual(options(['folder','0','0',*defaults[:-1]]).rows,7)
+            for value in ('3','20'):
+                self.assertEqual(options(['folder','0','0',*defaults[:-1],value]).rows,int(value))
+            options(['folder', '0', '0', *defaults])
             for family in ('v1', 'v2'):
                 launch = (folder / family / 'map.ahk.template').read_text('utf-8')
                 restart = (folder / family / 'restart.ahk.template').read_text('utf-8')
+                helper = (folder / family / 'helper.ahk.template').read_text('utf-8')
+                self.assertLess(helper.index('GetForegroundWindow'), helper.index('helper_window.pyw'))
+                self.assertIn('GetWindowThreadProcessId', helper)
+                self.assertNotIn('--restart-managed', helper)
                 for body in (launch, restart):
                     for marker in ('A_ScriptDir', 'pythonw.exe', 'launch.pyw', 'Hide', 'FileExist'):
                         self.assertIn(marker, body)

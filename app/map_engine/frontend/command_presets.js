@@ -80,6 +80,7 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
   let pending=null;
   const icons={
     map:'M3 4H21V20H3ZM3 8H21M6 12H8M11 12H13M16 12H18M8 16H16',
+    helper:'M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21',
     restart:'M4 10A8.5 8.5 0 1 1 5 17M4 4V10H10',
     message:'M4 3H20Q22 3 22 5V15Q22 17 20 17H10L4 21V17Q2 17 2 15V5Q2 3 4 3ZM7 8H17M7 12H13',
     wait:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14',
@@ -264,7 +265,69 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
     window.addEventListener('resize',placeList);
     window.addEventListener('scroll',placeList,true);
   }
+  function positionField(spec,key){
+    const caption=document.createElement('label'),trigger=document.createElement('button');
+    const menu=document.createElement('div'),items=[];
+    trigger.type='button';trigger.id='presetField_position';
+    caption.htmlFor=trigger.id;caption.textContent=label(spec.label);
+    menu.id='presetPositions';menu.setAttribute('popover','auto');
+    menu.setAttribute('role','group');menu.setAttribute('aria-label',caption.textContent);
+    trigger.setAttribute('aria-controls',menu.id);
+    trigger.setAttribute('aria-expanded','false');
+    controls.set(spec.id,trigger);
+    const choose=id=>{
+      trigger.value=id;trigger.textContent=label(id);
+      trigger.setAttribute('aria-label',caption.textContent+' · '+label(id));
+      for(const b of items)b.setAttribute('aria-pressed',String(b.value===id));
+    };
+    const close=()=>{menu.hidePopover();trigger.focus({preventScroll:true});};
+    spec.options.forEach((id,i)=>{
+      const b=document.createElement('button');
+      b.type='button';b.value=id;b.title=label(id);b.tabIndex=-1;
+      b.setAttribute('aria-label',b.title);
+      if(id==='cursor')b.textContent=b.title;
+      else{
+        const monitor=document.createElement('span');
+        monitor.style.setProperty('--x',(i%3)*50+'%');
+        monitor.style.setProperty('--y',Math.floor(i/3)*50+'%');
+        b.append(monitor);
+      }
+      b.onclick=()=>{choose(id);values.set(key,id);render();close();};
+      items.push(b);menu.append(b);
+    });
+    function place(){
+      const r=trigger.getBoundingClientRect();
+      menu.style.width=r.width+'px';
+      const h=menu.offsetHeight||130;
+      menu.style.left=Math.max(4,Math.min(innerWidth-r.width-4,r.left))+'px';
+      menu.style.top=Math.max(4,r.bottom+h+5<=innerHeight?r.bottom+4:r.top-h-4)+'px';
+    }
+    menu.ontoggle=()=>{
+      const open=menu.matches(':popover-open');
+      if(open){
+        place();items.find(b=>b.value===trigger.value).focus({preventScroll:true});
+      }
+      trigger.setAttribute('aria-expanded',String(open));
+      for(const event of ['resize','scroll'])
+        window[open?'addEventListener':'removeEventListener'](event,place,true);
+    };
+    trigger.popoverTargetElement=menu;
+    menu.onbeforetoggle=e=>{if(e.newState==='open')place();};
+    menu.onkeydown=e=>{
+      e.stopPropagation();
+      if(e.key==='Tab'){close();return;}
+      if(e.key==='Escape'){e.preventDefault();close();return;}
+      const i=items.indexOf(e.target);
+      const next={ArrowLeft:i-1,ArrowRight:i+1,ArrowDown:Math.min(i+3,9),
+        ArrowUp:i===9?7:i-3,Home:0,End:9}[e.key];
+      if(next!==undefined){e.preventDefault();items[next]?.focus({preventScroll:true});}
+    };
+    choose(values.get(key)??spec.default);
+    extra.append(caption,trigger,menu);
+  }
   function cancelTools(){
+    const positions=get('presetPositions');
+    if(positions?.matches?.(':popover-open'))positions.hidePopover();
     closeList();
     pending=null;browse.disabled=false;
     if(filters.open)filters.close();
@@ -411,7 +474,45 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
     get('sendMouse').hidden=action.id!=='keys'||!hasMouse;
     input.hidden=multi.hidden=true;
     controls.clear();extra.replaceChildren();
+    if(action.id==='helper'){
+      extra.className='helperFields';
+    }else extra.className='';
     action.parameters.forEach((spec,index)=>{
+      const key=action.id+'.'+spec.id;
+      if(spec.type==='integer'&&spec.slider){
+        const field=document.createElement('div'),caption=document.createElement('label');
+        const value=document.createElement('output'),el=document.createElement('input');
+        field.className='presetCount';
+        el.id='presetField_'+spec.id;el.type='range';
+        el.min=spec.min;el.max=spec.max;el.step=1;
+        caption.htmlFor=el.id;caption.textContent=label(spec.label);
+        value.setAttribute('for',el.id);
+        el.value=values.get(key)??spec.default;
+        controls.set(spec.id,el);
+        const update=()=>{
+          value.value=el.value;
+          el.style.setProperty('--progress',100*(Number(el.value)-spec.min)/(spec.max-spec.min)+'%');
+        };
+        el.oninput=()=>{update();values.set(key,el.value);render();};
+        update();
+        field.append(caption,value,el);extra.append(field);
+        return;
+      }
+      if(action.id==='helper'&&spec.id==='position')return positionField(spec,key);
+      if(spec.checkbox){
+        const row=document.createElement('label'),el=document.createElement('input');
+        el.id='presetField_'+spec.id;el.type='checkbox';
+        el.value=values.get(key)??spec.default;
+        el.checked=el.value==='on';
+        controls.set(spec.id,el);
+        el.onchange=()=>{
+          el.value=el.checked?'on':'off';
+          values.set(key,el.value);render();
+        };
+        row.append(el,document.createTextNode(label(spec.label)));
+        extra.append(row);
+        return;
+      }
       const base=index===0&&spec.type!=='enum';
       const labelEl=base?get('presetParam'):document.createElement('label');
       if(!index)get('presetParam').hidden=!base;
@@ -429,7 +530,6 @@ function createPresetPanel({get,v2,drawDevice,resolveKey,hasKeyboard,hasMouse,cu
           option.value=value;option.textContent=label(value);el.append(option);
         }
       }
-      const key=action.id+'.'+spec.id;
       el.inputMode=spec.type==='integer'?'numeric':'text';
       el.placeholder=spec.type==='maproot'?label('automatic'):spec.sample||'';
       el.value=values.get(key)??spec.default;

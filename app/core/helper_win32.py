@@ -293,10 +293,15 @@ def placement(work, point, position, scale, height):
     x,y = (work.left+work.right-width)//2,(work.top+work.bottom-height)//2
     if position=='cursor':
         x,y = point.x+12,point.y+12
-    elif position=='left':
-        x = work.left+16
-    elif position=='right':
-        x = work.right-width-16
+    else:
+        if position.endswith('left'):
+            x = work.left+16
+        elif position.endswith('right'):
+            x = work.right-width-16
+        if position.startswith('top'):
+            y = work.top+16
+        elif position.startswith('bottom'):
+            y = work.bottom-height-16
     return (max(work.left,min(x,work.right-width)),max(work.top,min(y,work.bottom-height)),
             width,height)
 

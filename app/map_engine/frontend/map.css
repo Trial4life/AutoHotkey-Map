@@ -304,11 +304,11 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
  .segmentedChoice button{padding:0 7px}
  #hotkeyPrefixes{gap:3px;overflow:auto}#hotkeyPrefixes button,#hotkeyChange{padding:2px 4px}
 }
-#addHotkeyCode{font-size:12px;line-height:1.45;tab-size:4;min-height:220px}.hotkeyContextInfo{color:#b8c8da;font-size:12px;border-left:2px solid #8a9cff;padding:5px 10px;margin:0 0 12px;background:#182331;border-radius:3px}
+#addHotkeyCode{font-size:12px;line-height:1.45;tab-size:4;min-height:242px}.hotkeyContextInfo{color:#b8c8da;font-size:12px;border-left:2px solid #8a9cff;padding:5px 10px;margin:0 0 12px;background:#182331;border-radius:3px}
 
 
 #presetPanel[hidden],#hotkeyViews[hidden],#addHotkeyCode[hidden],#saveHotkeyEditor[hidden],#presetUse[hidden],#presetPanel [hidden]{display:none}
-#presetPanel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;height:var(--preset-height,220px);min-height:220px}
+#presetPanel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;height:var(--preset-height,242px);min-height:242px}
 /* Park focus on the group until Tab. Only label text should activate a field. */
 #presetPanel:focus{outline:none}
 .presetColumn>label,#presetExtra>label{align-self:flex-start;max-width:100%}
@@ -362,7 +362,40 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #sendGrid .newLayerKey.blocked{opacity:.35}
 #sendGrid .selectable:is(:hover,:focus) .shape{fill:#294963;stroke:#9bcfff}
 
+#presetField_position{grid-row:2;grid-column:2;position:relative;min-width:0;height:36px;padding:0 24px 0 10px;text-align:left;background:#111923;color:#e5edf6;border:1px solid var(--line);border-radius:8px;font:13px Inter,Segoe UI,Arial,sans-serif;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#presetField_position:after{content:"";position:absolute;right:9px;top:13px;width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+#presetField_position[aria-expanded=true]{border-color:#85bdec}
+#presetPositions{position:fixed;inset:auto;margin:0;padding:4px;background:#101922;color:var(--text);border:1px solid #405263;border-radius:9px;box-shadow:0 8px 20px #0006;max-height:calc(100vh - 8px)}
+#presetPositions:popover-open{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+#presetPositions button{display:grid;place-items:center;min-width:0;min-height:26px;padding:3px;background:#192531;border:1px solid transparent;border-radius:5px;cursor:pointer;color:#c4d5e5;font:12px Inter,Segoe UI,Arial,sans-serif}
+#presetPositions button:last-child{grid-column:1/-1;margin-top:3px;min-height:29px}
+#presetPositions button:hover{background:#233746}
+#presetPositions button[aria-pressed=true]{background:#294963;border-color:#48729a;color:#ecf6ff}
+#presetPositions button:focus-visible{outline:1px solid #9ed1ff;outline-offset:-2px}
+#presetPositions span{display:block;width:21px;height:15px;border:1px solid #688096;border-radius:3px;padding:2px;background:linear-gradient(currentColor,currentColor) var(--x) var(--y)/6px 4px no-repeat content-box}
+#presetPositions button[aria-pressed=true] span{border-color:#aed6fa}
 #presetExtra{display:contents}
+#presetExtra.helperFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;align-items:end}
+#presetExtra.helperFields select{width:100%;min-width:0;grid-row:2}
+#presetExtra.helperFields label:has(input){grid-column:1/-1;display:flex;align-items:center;gap:7px;cursor:pointer}
+#presetExtra.helperFields input[type=checkbox]{width:14px;height:14px;margin:0;flex:none}
+#presetExtra.helperFields .presetCount{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:auto 2ch minmax(72px,1fr);align-items:center;gap:8px;font-size:12px}
+#presetExtra .presetCount label{margin:0;min-width:0}
+#presetExtra .presetCount output{color:#c5e1f8;font:inherit;font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
+#presetExtra .presetCount input[type=range]{
+  --rail:linear-gradient(to right,#73afe1 var(--progress),#384b5c var(--progress));
+  --dot:#92caff;
+  appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;height:24px;
+  padding:0;margin:0;background:transparent;border:none;border-radius:4px;box-shadow:none;cursor:pointer
+}
+#presetExtra .presetCount input[type=range]:hover{--dot:#b6dcff}
+#presetExtra .presetCount input[type=range]:active{--dot:#e1f2ff}
+#presetExtra .presetCount input[type=range]:focus:not(:focus-visible){outline:none}
+#presetExtra .presetCount input[type=range]:focus-visible{outline:1px solid #81bfff;outline-offset:1px}
+#presetExtra .presetCount input::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:var(--rail)}
+#presetExtra .presetCount input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:11px;height:11px;margin-top:-4px;border:0;border-radius:50%;background:var(--dot);box-shadow:none}
+#presetExtra .presetCount input::-moz-range-track{height:3px;border-radius:3px;background:var(--rail)}
+#presetExtra .presetCount input::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--dot);box-shadow:none}
 #presetAction,#presetInput{width:100%;min-width:0;height:36px;font:inherit;font-size:13px}
 
 #presetText{flex:1;min-height:60px;resize:none;font:inherit;font-size:13px;line-height:1.45}
@@ -376,7 +409,8 @@ button.layer{background:var(--panel2);color:#dbe8f4;border:1px solid var(--line)
 #addHotkeyModal .hotkeyToolbar{overflow:visible}
 #addHotkeyModal #hotkeyPrefixes{overflow:auto}
 @media(max-width:600px){
-  #presetPanel{grid-template-columns:1fr;grid-template-rows:auto minmax(105px,1fr);height:auto;min-height:300px}
+  #addHotkeyCode{min-height:363px}
+  #presetPanel{grid-template-columns:1fr;grid-template-rows:242px minmax(105px,1fr);min-height:363px}
   #presetText{height:74px}
   #addHotkeyModal .modalActions{flex-wrap:wrap}
   #hotkeyModes button,#hotkeyViews button{padding:0 5px}

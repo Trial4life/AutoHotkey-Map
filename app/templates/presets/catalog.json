@@ -125,5 +125,82 @@
     "group": "ahkmap",
     "parameters": [],
     "hint": "managed"
+  },
+  {
+    "id": "helper",
+    "group": "ahkmap",
+    "parameters": [
+      {
+        "id": "tab",
+        "type": "enum",
+        "label": "tab",
+        "options": [
+          "auto",
+          "application",
+          "global"
+        ],
+        "default": "auto"
+      },
+      {
+        "id": "position",
+        "type": "enum",
+        "label": "position",
+        "options": [
+          "top_left",
+          "top",
+          "top_right",
+          "left",
+          "center",
+          "right",
+          "bottom_left",
+          "bottom",
+          "bottom_right",
+          "cursor"
+        ],
+        "default": "center"
+      },
+      {
+        "id": "pin",
+        "type": "enum",
+        "label": "pin",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "off",
+        "checkbox": true
+      },
+      {
+        "id": "close",
+        "type": "enum",
+        "label": "close",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on",
+        "checkbox": true
+      },
+      {
+        "id": "follow",
+        "type": "enum",
+        "label": "follow",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on",
+        "checkbox": true
+      },
+      {
+        "id": "rows",
+        "type": "integer",
+        "label": "rows",
+        "min": 3,
+        "max": 20,
+        "default": "7",
+        "slider": true
+      }
+    ]
   }
 ]
